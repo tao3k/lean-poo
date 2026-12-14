@@ -167,7 +167,7 @@ partial def QntRunStep.emit : QntRunStep → String
         | .step => "step"
         | .expect cond => cond.emit
         | .reps _ _ => body.emit
-      s!".reps({n}, _ => {inner})"
+      s!".then({n}.reps(_ => {inner}))"
 
 /-- Emit one typed deterministic `run` trace / refutation test. -/
 def QntRun.emit (r : QntRun) : String :=
@@ -425,8 +425,18 @@ private def emitArtifacts (artifacts : List QntArtifact) (rootDir : String) : IO
     let p := joinPath rootDir a.relPath
     if let some dir := p.parent then
       IO.FS.createDirAll dir
-    IO.FS.writeFile p a.render
-    IO.println s!"EMITTED {p} (module={a.positive.moduleName}, mutants={a.mutants.length})"
+    let rendered := a.render
+    let unchanged ←
+      if ← p.pathExists then
+        let existing ← IO.FS.readFile p
+        pure (existing == rendered)
+      else
+        pure false
+    if unchanged then
+      IO.println s!"UNCHANGED {p} (module={a.positive.moduleName}, mutants={a.mutants.length})"
+    else
+      IO.FS.writeFile p rendered
+      IO.println s!"EMITTED {p} (module={a.positive.moduleName}, mutants={a.mutants.length})"
   pure 0
 
 private def checkArtifacts (artifacts : List QntArtifact) (rootDir : String) : IO UInt32 := do
@@ -450,9 +460,23 @@ private def checkArtifacts (artifacts : List QntArtifact) (rootDir : String) : I
     IO.eprintln s!"LEANPOO_QUINT_DRIFT_CHECK_FAILED (drifted={drifted}/{artifacts.length})"
     pure 1
 
+/-- Lazy emit target backed by a `Thunk QntArtifact` so unfiltered specifications
+are never forced during atomic single-spec emission or drift checks. -/
+structure LazyQntArtifact where
+  relPath : String
+  moduleName : String
+  artifact : Thunk QntArtifact
+
+private def lazyMatches (filter? : Option String) (t : LazyQntArtifact) : Bool :=
+  match filter? with
+  | none => true
+  | some needle =>
+      (t.relPath.splitOn needle).length > 1 || (t.moduleName.splitOn needle).length > 1
+
 /-- Reusable CLI driver for downstream Lean+Quint repositories:
 - `--list`: list registered artifacts, module names, and mutant counts.
-- `--emit [rootDir]`: render and write all `.qnt` files deterministically.
+- `--emit [rootDir]`: render and write changed `.qnt` files deterministically (preserving
+  mtime on byte-identical files).
 - `--check [rootDir]`: assert every checked-in `.qnt` file is byte-identical
   to its Lean POO prototype (exits `1` on any missing or drifted file).
 - `--print <relPath>`: print one rendered artifact to stdout. -/
@@ -476,6 +500,45 @@ def runCli (artifacts : List QntArtifact) (args : List String) : IO UInt32 := do
           pure 1
   | _ =>
       IO.eprintln "Usage: [--list | --emit [rootDir] | --check [rootDir] | --print <relPath>]"
+      pure 2
+
+/-- Lazy atomic CLI driver backed by `Thunk QntArtifact` (only forces matching targets).
+Supports `--list`, `--emit [rootDir] [--only <substr>]`, `--write [rootDir] [--only <substr>]`,
+`--check [rootDir] [--only <substr>]`, and `--print <relPath>`. -/
+def runLazyCli (targets : List LazyQntArtifact) (args : List String) : IO UInt32 := do
+  let rec splitOnly : List String → Option String × List String
+    | [] => (none, [])
+    | "--only" :: needle :: rest =>
+        let (_, pos) := splitOnly rest
+        (some needle, pos)
+    | x :: rest =>
+        let (f, pos) := splitOnly rest
+        (f, x :: pos)
+  let (filter?, positional) := splitOnly args
+  let selected := targets.filter (lazyMatches filter?)
+  match positional with
+  | ["--list"] =>
+      for t in selected do
+        IO.println s!"{t.relPath}\tmodule={t.moduleName}"
+      pure 0
+  | ["--emit"] | ["--write"] =>
+      emitArtifacts (selected.map (fun t => t.artifact.get)) "."
+  | ["--emit", rootDir] | ["--write", rootDir] =>
+      emitArtifacts (selected.map (fun t => t.artifact.get)) rootDir
+  | ["--check"] =>
+      checkArtifacts (selected.map (fun t => t.artifact.get)) "."
+  | ["--check", rootDir] =>
+      checkArtifacts (selected.map (fun t => t.artifact.get)) rootDir
+  | ["--print", target] =>
+      match targets.find? (fun t => t.relPath == target || t.moduleName == target) with
+      | some t =>
+          IO.print t.artifact.get.render
+          pure 0
+      | none =>
+          IO.eprintln s!"UNKNOWN_ARTIFACT {target}"
+          pure 1
+  | _ =>
+      IO.eprintln "Usage: [--list | --emit [rootDir] | --write [rootDir] | --check [rootDir] | --print <relPath>] [--only <substr>]"
       pure 2
 
 end LeanPoo.Quint

@@ -1,4 +1,5 @@
 import LeanPoo.Quint.Emit
+import LeanPoo.Quint.Runner
 
 /-!
 End-to-end executable dual-projection example (`lake exe quintProjection`):
@@ -196,7 +197,11 @@ def composedLedgerAuditSpec : QntSpec :=
                 .call "beginAcquire",
                 .call "recordAudit" [.int 1],
                 .call "finishAcquire",
-                .expect (v "invAll") ] } ] ]
+                .expect (v "invAll") ] },
+          { name := "repeatedAuditTrace",
+            steps :=
+              [ .reps 3 (.call "recordAudit" [.int 1]),
+                .expect (.conj [v "invAll", (v "auditEpoch").eq (.int 3)]) ] } ] ]
     (QntSpec.product positiveLedgerSpec auditSubsysSpec "conserved_ledger_audit")
 
 /-! ## 3. Three Surgical 3-Line Red-Team Negative Mutants (Zero Boilerplate!) -/
@@ -239,6 +244,24 @@ def demoArtifacts : List QntArtifact :=
 #guard composedLedgerAuditSpec.invariants.length == 4
 #guard mutantForgetOddSeq.vars.length == positiveLedgerSpec.vars.length
 #guard mutantForgetOddSeq.invariants.length == positiveLedgerSpec.invariants.length
+#guard (LeanPoo.Quint.hashString128 "alpha").length == 32
+#guard LeanPoo.Quint.hashString128 "alpha" != LeanPoo.Quint.hashString128 "beta"
+#guard LeanPoo.Quint.extractQuintImportTargets
+  "// comment\nimport foo.* from \"../common/foo\"\nimport bar.* from \"bar.qnt\"\n" ==
+  ["../common/foo", "bar.qnt"]
+#guard (dualProjection.toArtifact "conserved_ledger_suite.qnt").toCheckJobs.length == 5
+
+#print axioms LeanPoo.Quint.quint_cache_admitted_reuse
+#print axioms LeanPoo.Quint.quint_cache_invalidated_by_spec_change
+#print axioms LeanPoo.Quint.quint_cache_invalidated_by_imports_change
+#print axioms LeanPoo.Quint.quint_cache_invalidated_by_toolchain_change
+#print axioms LeanPoo.Quint.serverPool_trace_bounded
+
+def demoLazyVerifyTargets : List LeanPoo.Quint.LazyVerifyTarget :=
+  [ { relPath := "conserved_ledger_suite.qnt"
+      moduleName := "conserved_ledger"
+      maxSteps := 10
+      artifact := Thunk.mk fun _ => dualProjection.toArtifact "conserved_ledger_suite.qnt" } ]
 
 end LeanPoo.Examples.QuintProjection
 
@@ -247,6 +270,8 @@ def main (args : List String) : IO UInt32 := do
   | [] =>
       IO.print LeanPoo.Examples.QuintProjection.dualProjection.emitQuintFile
       pure 0
+  | "--verify" :: rest =>
+      LeanPoo.Quint.runVerifyCli LeanPoo.Examples.QuintProjection.demoLazyVerifyTargets rest
   | ["--list"] | ["--emit"] | ["--emit", _] | ["--check"] | ["--check", _] | ["--print", _] =>
       LeanPoo.Quint.runCli LeanPoo.Examples.QuintProjection.demoArtifacts args
   | [outPath] =>
