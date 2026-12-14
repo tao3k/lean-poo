@@ -359,6 +359,10 @@ private def runSingleQuintJob (cfg : RunnerConfig) (endpoint? : Option String)
     match job.mainModule? with
     | some m => #[s!"--main={m}"]
     | none => #[]
+  let optStepAction : Array String :=
+    match job.stepAction? with
+    | some s => #[s!"--step={s}"]
+    | none => #[]
   let optEp : Array String :=
     match endpoint? with
     | some ep => #[s!"--server-endpoint={ep}"]
@@ -386,13 +390,13 @@ private def runSingleQuintJob (cfg : RunnerConfig) (endpoint? : Option String)
     | .test =>
         #["test"] ++ optTs ++ optMain ++ #[effectiveSpecPath]
     | .sim maxSamples =>
-        #["run"] ++ optTs ++ optMain ++ #[s!"--invariant={job.invariant}"] ++ optSteps ++
+        #["run"] ++ optTs ++ optMain ++ optStepAction ++ #[s!"--invariant={job.invariant}"] ++ optSteps ++
           #[s!"--max-samples={maxSamples}", effectiveSpecPath]
     | .tlc =>
-        #["verify", "--backend=tlc"] ++ optEp ++ optMain ++
+        #["verify", "--backend=tlc"] ++ optEp ++ optMain ++ optStepAction ++
           #[s!"--invariant={job.invariant}", effectiveSpecPath]
     | .apalache =>
-        #["verify"] ++ optEp ++ optMain ++ #[s!"--invariant={job.invariant}"] ++
+        #["verify"] ++ optEp ++ optMain ++ optStepAction ++ #[s!"--invariant={job.invariant}"] ++
           optSteps ++ #[effectiveSpecPath]
   let out ←
     try
@@ -536,6 +540,7 @@ def runQuintJobs (cfg : RunnerConfig) (jobs : List QuintCheckJob) : IO RunnerSum
         importsHash := importsHash
         backend := job.backend
         mainModule? := job.mainModule?
+        stepAction? := job.stepAction?
         invariant := job.invariant
         maxSteps? := job.maxSteps?
         expect := job.expect }

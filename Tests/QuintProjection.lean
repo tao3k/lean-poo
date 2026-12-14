@@ -333,6 +333,32 @@ private def defaultRunnerCfg : LeanPoo.Quint.RunnerConfig := {}
 #guard !(LeanPoo.Quint.needsBigIntBackendFallback (.sim 500) false false 1 "[violation] Found an issue" "")
 #guard !(LeanPoo.Quint.needsBigIntBackendFallback .apalache true false 124 "" "")
 
+-- Regression: single-module specs using `stepSafe` and inline negative-mutant step
+-- actions (`stepMut1`, `negMutant1Step`, `stepWithNegMutant1`, `stepWithMutants`)
+-- derive both positive (`--step=stepSafe`) and red-team (`--step=<mut>`) jobs while
+-- ignoring ordinary helper actions (`stepAdvanceLayer`) and internal `__mut` helpers.
+private def sampleInlineMutQnt : String :=
+  "module inline_decoupling_spec {\n" ++
+  "  var x: int\n" ++
+  "  action init = all { x' = 0 }\n" ++
+  "  action stepAdvanceLayer = all { x' = x }\n" ++
+  "  action stepSafe = all { x' = x }\n" ++
+  "  action stepMut1 = all { x' = -1 }\n" ++
+  "  action negMutant2Step = all { x' = -2 }\n" ++
+  "  action stepHelper__mut = all { x' = -3 }\n" ++
+  "  val InvSafe = x >= 0\n" ++
+  "}\n"
+
+private def sampleInlineJobs : List LeanPoo.Quint.QuintCheckJob :=
+  (LeanPoo.Quint.scanQuintSource "sample/inline.qnt" sampleInlineMutQnt).toCheckJobs
+
+#guard sampleInlineJobs.length == 3
+#guard sampleInlineJobs.any (fun j => j.stepAction? == some "stepSafe" && j.invariant == "InvSafe" && j.expect == .pass)
+#guard sampleInlineJobs.any (fun j => j.stepAction? == some "stepMut1" && j.invariant == "InvSafe" && j.expect == .fail)
+#guard sampleInlineJobs.any (fun j => j.stepAction? == some "negMutant2Step" && j.invariant == "InvSafe" && j.expect == .fail)
+#guard !(sampleInlineJobs.any (fun j => j.stepAction? == some "stepAdvanceLayer"))
+#guard !(sampleInlineJobs.any (fun j => j.stepAction? == some "stepHelper__mut"))
+
 #print axioms beginAcquire_frame_disjoint
 #print axioms mutantForgetOddSeq_preserves_oracle
 #print axioms product_ledger_actions_frame_audit_vars
@@ -340,6 +366,9 @@ private def defaultRunnerCfg : LeanPoo.Quint.RunnerConfig := {}
 #print axioms LeanPoo.Quint.isNegativeModuleName_negPrefix
 #print axioms LeanPoo.Quint.pickMasterInvariant_prefers_invAll
 #print axioms LeanPoo.Quint.inheritFromFile_moduleKind
+#print axioms LeanPoo.Quint.isPositiveStepAlias_stepSafe
+#print axioms LeanPoo.Quint.isInlineMutantStepName_excludes_internal_mut
+#print axioms LeanPoo.Quint.quint_cache_invalidated_by_step_change
 #print axioms LeanPoo.Quint.jobGuard_trace_sound
 
 end LeanPoo.Tests.QuintProjection

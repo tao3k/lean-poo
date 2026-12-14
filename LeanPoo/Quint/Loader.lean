@@ -172,6 +172,8 @@ structure QntModuleInfo where
   hasConst : Bool := false
   hasInit : Bool := false
   hasStep : Bool := false
+  positiveStepAction? : Option String := none
+  inlineMutantSteps : List String := []
   localImports : List String := []
   hasExternalImport : Bool := false
   vars : List String := []
@@ -207,10 +209,26 @@ def isInvariantIdent (name : String) : Bool :=
   else if name.endsWith "Inv" || name.endsWith "Invariant" || name.endsWith "Invariants" then true
   else false
 
+/-- True iff `name` is an accepted positive step-action alias when `action step`
+is absent (`stepSafe` or `step_safe`). -/
+def isPositiveStepAlias (name : String) : Bool :=
+  name == "stepSafe" || name == "step_safe"
+
+/-- True iff `name` is a zero-argument inline red-team mutant step action inside a
+single-module spec (invoked via `quint run --step=<name>`). Explicitly excludes
+internal delta-suite overrides suffixed with `__mut`. -/
+def isInlineMutantStepName (name : String) : Bool :=
+  if name.isEmpty || name.endsWith "__mut" then false
+  else if name.startsWith "stepMut" || name.startsWith "stepNeg" ||
+          name.startsWith "stepWithNeg" || name.startsWith "stepWithMutant" ||
+          name.startsWith "step_mut" || name.startsWith "step_neg" then true
+  else if name.endsWith "Step" && (name.startsWith "neg" || name.startsWith "mutant") then true
+  else false
+
 /-- Canonical master-invariant preference order when a module declares multiple
 invariants. -/
 private def masterInvariantPriority : List String :=
-  [ "invAll", "InvAll", "invAllSafety", "invMaster", "inv_all", "invAllSafe",
+  [ "invAll", "InvAll", "invAllSafety", "invMaster", "inv_all", "invAllSafe", "invSafeAll",
     "allSafetyInvariants", "allInvariants", "AllInvariants",
     "noDeadlockOrRaceInv", "InvSafe", "Safety", "safetyInv", "safetyInvariant", "allSafe", "inv" ]
 
@@ -231,6 +249,8 @@ private def analyzeModuleBytes (modName : String) (bs : ByteArray) (lo hi : Nat)
     let mut hasConst := false
     let mut hasInit := false
     let mut hasStep := false
+    let mut positiveStepAction? : Option String := none
+    let mut inlineMutantSteps : Array String := #[]
     let mut localImports : Array String := #[]
     let mut hasExternalImport := false
     let mut vars : Array String := #[]
@@ -279,8 +299,17 @@ private def analyzeModuleBytes (modName : String) (bs : ByteArray) (lo hi : Nat)
         else if tok == "action" then
           let j := skipWsB bs nextI
           let (nm, afterNm) := readIdentB bs j
-          if nm == "init" then hasInit := true
-          else if nm == "step" then hasStep := true
+          let k := skipWsB bs afterNm
+          let isParameterized := k < n && bs.get! k == 40 -- '('
+          if nm == "init" && !isParameterized then hasInit := true
+          else if nm == "step" && !isParameterized then
+            hasStep := true
+            positiveStepAction? := some "step"
+          else if !isParameterized && isPositiveStepAlias nm then
+            if positiveStepAction?.isNone then
+              positiveStepAction? := some nm
+          else if !isParameterized && isInlineMutantStepName nm then
+            inlineMutantSteps := pushUnique inlineMutantSteps nm
           prevTok := tok
           i := afterNm
         else if tok == "run" then
@@ -344,6 +373,8 @@ private def analyzeModuleBytes (modName : String) (bs : ByteArray) (lo hi : Nat)
       hasConst := hasConst
       hasInit := hasInit
       hasStep := hasStep
+      positiveStepAction? := positiveStepAction?
+      inlineMutantSteps := inlineMutantSteps.toList
       localImports := localImports.toList
       hasExternalImport := hasExternalImport
       vars := vars.toList
@@ -412,10 +443,17 @@ def QntFileAnalysis.toCheckJobs (a : QntFileAnalysis) (prof : DiscoveryProfile :
     let closure := resolveTransitiveClosure a.modules m
     let effInit := closure.any QntModuleInfo.hasInit
     let effStep := closure.any QntModuleInfo.hasStep
+    let effPosStep? : Option String :=
+      if effStep then some "step"
+      else closure.findSome? QntModuleInfo.positiveStepAction?
+    let effInlineMutants : List String :=
+      closure.foldl (fun ms c =>
+        c.inlineMutantSteps.foldl (fun acc2 s => if acc2.contains s then acc2 else acc2 ++ [s]) ms) []
     let effInvs := closure.foldl (fun ivs c => ivs ++ c.invariants) []
     let effInv? := prof.invariantOverride?.orElse (fun _ => pickMasterInvariant effInvs)
     let isImportedHelper :=
-      allLocalTargets.contains m.name && !m.hasStep && m.testRuns.isEmpty
+      allLocalTargets.contains m.name && !m.hasStep && m.positiveStepAction?.isNone &&
+      m.testRuns.isEmpty && m.inlineMutantSteps.isEmpty
     if isImportedHelper then
       acc
     else if m.isNegativeMutant then
@@ -448,6 +486,11 @@ def QntFileAnalysis.toCheckJobs (a : QntFileAnalysis) (prof : DiscoveryProfile :
         | none => acc
       else acc
     else
+      let posStepArg? : Option String :=
+        match effPosStep? with
+        | some s => if s == "step" then none else some s
+        | none => none
+      let hasPosStep := effPosStep?.isSome
       let testJobs :=
         if prof.includeTest && !m.testRuns.isEmpty then
           [{ label := s!"[POS-TEST] {m.name}"
@@ -459,45 +502,77 @@ def QntFileAnalysis.toCheckJobs (a : QntFileAnalysis) (prof : DiscoveryProfile :
              expect := .pass }]
         else []
       let simJobs :=
-        if prof.includeSim && effInit && effStep then
+        if prof.includeSim && effInit && hasPosStep then
           match effInv? with
           | some inv =>
               [{ label := s!"[POS-SIM] {m.name} ({prof.simSamples}x{prof.simSteps})"
                  specPath := a.relPath
                  backend := .sim prof.simSamples
                  mainModule? := some m.name
+                 stepAction? := posStepArg?
                  invariant := inv
                  maxSteps? := some prof.simSteps
                  expect := .pass }]
           | none => []
         else []
       let tlcJobs :=
-        if prof.includeTlc && effInit && effStep then
+        if prof.includeTlc && effInit && hasPosStep then
           match effInv? with
           | some inv =>
               [{ label := s!"[POS-TLC] {m.name}"
                  specPath := a.relPath
                  backend := .tlc
                  mainModule? := some m.name
+                 stepAction? := posStepArg?
                  invariant := inv
                  maxSteps? := none
                  expect := .pass }]
           | none => []
         else []
       let bmcJobs :=
-        if prof.includeApalache && effInit && effStep then
+        if prof.includeApalache && effInit && hasPosStep then
           match effInv? with
           | some inv =>
               [{ label := s!"[POS-BMC] {m.name} (max-steps={prof.maxSteps})"
                  specPath := a.relPath
                  backend := .apalache
                  mainModule? := some m.name
+                 stepAction? := posStepArg?
                  invariant := inv
                  maxSteps? := some prof.maxSteps
                  expect := .pass }]
           | none => []
         else []
-      let modJobs := testJobs ++ simJobs ++ tlcJobs ++ bmcJobs
+      let inlineMutantJobs :=
+        if prof.includeMutants && effInit && !effInlineMutants.isEmpty then
+          match effInv? with
+          | some inv =>
+              let mBackend :=
+                match prof.mutantBackend with
+                | .sim _ => .sim prof.mutantSimSamples
+                | other => other
+              let mSteps :=
+                match mBackend with
+                | .sim _ => some prof.mutantSimSteps
+                | .apalache => some prof.maxSteps
+                | _ => none
+              let tag :=
+                match mBackend with
+                | .sim _ => "NEG-SIM"
+                | .apalache => "NEG-BMC"
+                | _ => "NEG-TLC"
+              effInlineMutants.map fun mutStep =>
+                { label := s!"[{tag}] {a.relPath}::{m.name}::{mutStep}"
+                  specPath := a.relPath
+                  backend := mBackend
+                  mainModule? := some m.name
+                  stepAction? := some mutStep
+                  invariant := inv
+                  maxSteps? := mSteps
+                  expect := .fail }
+          | none => []
+        else []
+      let modJobs := testJobs ++ simJobs ++ tlcJobs ++ bmcJobs ++ inlineMutantJobs
       if modJobs.isEmpty && !allLocalTargets.contains m.name then
         acc ++ [{
           label := s!"[TYPECHECK] {m.name}"
@@ -624,5 +699,13 @@ theorem inheritFromFile_moduleKind (moduleName importPath baseModule : String)
     (baseVars : List String) :
     (QntSpec.inheritFromFile moduleName importPath baseModule baseVars).moduleKind =
       .extension baseVars := rfl
+
+theorem isPositiveStepAlias_stepSafe :
+    isPositiveStepAlias "stepSafe" = true := rfl
+
+theorem isInlineMutantStepName_excludes_internal_mut (name : String)
+    (hEnd : name.endsWith "__mut" = true) :
+    isInlineMutantStepName name = false := by
+  simp [isInlineMutantStepName, hEnd]
 
 end LeanPoo.Quint

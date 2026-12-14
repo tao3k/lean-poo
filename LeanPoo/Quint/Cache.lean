@@ -68,6 +68,7 @@ structure QuintCheckJob where
   specPath : String
   backend : QuintBackend
   mainModule? : Option String := none
+  stepAction? : Option String := none
   invariant : String := "invAll"
   maxSteps? : Option Nat := none
   expect : QuintExpectation := .pass
@@ -87,6 +88,7 @@ structure QuintCheckIdentity where
   importsHash : String
   backend : QuintBackend
   mainModule? : Option String
+  stepAction? : Option String := none
   invariant : String
   maxSteps? : Option Nat
   expect : QuintExpectation
@@ -96,7 +98,7 @@ structure QuintCheckIdentity where
 def QuintCheckIdentity.canonicalString (id : QuintCheckIdentity) : String :=
   let mainTag := id.mainModule?.getD "<default>"
   let stepsTag := match id.maxSteps? with | some n => toString n | none => "<none>"
-  String.intercalate "|"
+  let baseFields :=
     [ "v1",
       id.toolchain.quintVersion,
       id.toolchain.apalacheVersion,
@@ -107,14 +109,20 @@ def QuintCheckIdentity.canonicalString (id : QuintCheckIdentity) : String :=
       id.expect.asTag,
       id.specHash,
       id.importsHash ]
+  let fields :=
+    match id.stepAction? with
+    | none => baseFields
+    | some stepAct => baseFields ++ [s!"step={stepAct}"]
+  String.intercalate "|" fields
 
 /-- Project a `QuintCheckIdentity` into `LeanPoo.Functional.ConstructionCache.TestIdentity`. -/
 def QuintCheckIdentity.toTestIdentity (id : QuintCheckIdentity) (group : String) : TestIdentity :=
+  let stepTag := match id.stepAction? with | none => "" | some s => s!"|step={s}"
   let lib : LibraryIdentity :=
     { toolchain := s!"{id.toolchain.quintVersion}|{id.toolchain.apalacheVersion}"
       sources := id.importsHash
       generation :=
-        s!"{id.backend.asTag}|{id.mainModule?.getD ""}|{id.invariant}|{id.maxSteps?.map toString |>.getD ""}|{id.expect.asTag}" }
+        s!"{id.backend.asTag}|{id.mainModule?.getD ""}|{id.invariant}|{id.maxSteps?.map toString |>.getD ""}|{id.expect.asTag}{stepTag}" }
   { library := lib, snapshot := id.specHash, group := group }
 
 /-! ## 2. Kernel-Checked Cache Admission & Invalidation Soundness -/
@@ -164,6 +172,21 @@ theorem quint_cache_invalidated_by_toolchain_change
   rw [hArt] at hEq
   have hTc := congrArg (fun t => t.library.toolchain) hEq
   exact hDiff hTc
+
+/-- Selecting a different `--step` action (e.g. `stepSafe` vs `stepMut1`) produces
+a distinct job generation and strictly invalidates cached verification receipts. -/
+theorem quint_cache_invalidated_by_step_change
+    (oldId newId : QuintCheckIdentity) (group : String) (revision : Nat)
+    (artifact : BuildArtifact)
+    (hArt : artifact.identity = oldId.toTestIdentity group)
+    (hDiff : (oldId.toTestIdentity group).library.generation ≠
+             (newId.toTestIdentity group).library.generation) :
+    ¬ buildAdmitted (newId.toTestIdentity group) revision artifact := by
+  intro hAdm
+  have hEq : artifact.identity = newId.toTestIdentity group := hAdm.1
+  rw [hArt] at hEq
+  have hGen := congrArg (fun t => t.library.generation) hEq
+  exact hDiff hGen
 
 /-! ## 3. Formal Bounded Server-Pool Lease Protocol (`serverPoolProtocol`) -/
 
