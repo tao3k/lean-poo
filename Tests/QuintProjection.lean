@@ -219,15 +219,28 @@ private def extTestSpec : QntSpec :=
   QntSpec.stack
     [ QntSpec.setModuleKind (.extension ["x", "y"]),
       QntSpec.addImports [{ spec := "import base.* from \"./base\"" }],
-      QntSpec.addActions [{ name := "pokeX", updates := [("x", .int 1)], includeInStep := false }],
+      QntSpec.addActions
+        [ { name := "pokeX",
+            nondets := [("v", .setLit [.int 1, .int 2])],
+            updates := [("x", QntExpr.var "v")],
+            includeInStep := false } ],
       QntSpec.addRuns [{ name := "t1", steps := [.call "pokeX" [], .expect (.bool true)] }] ]
     (QntSpec.empty "ext_tests")
 
 private def extTestText : String := extTestSpec.emitModule
+#guard (extTestText.splitOn "nondet v = oneOf(Set(1, 2))").length == 2
 #guard (extTestText.splitOn "y' = y,").length == 2
 #guard (extTestText.splitOn "action init").length == 1
 #guard (({ relPath := "ext_tests.qnt", positive := extTestSpec } : QntArtifact).toCheckJobs
   (includeTest := true) (includeSim := true)).length == 1
+
+-- Regression: delta positive module re-exports base and mutant propagates external imports.
+#guard (fixedArgDeltaText.splitOn "export fixed_arg_base.*").length == 2
+
+-- Regression: red-team mutant soundness guard rejects parse/type errors and accepts genuine violations.
+#guard !(LeanPoo.Quint.isGenuineQuintViolation 1 "" "Error [QNT404]: Name 'X' not found\nerror: parsing failed")
+#guard !(LeanPoo.Quint.isGenuineQuintViolation 0 "[ok] No violation found" "")
+#guard LeanPoo.Quint.isGenuineQuintViolation 1 "[violation] Found an issue (10ms)." ""
 
 #print axioms beginAcquire_frame_disjoint
 #print axioms mutantForgetOddSeq_preserves_oracle

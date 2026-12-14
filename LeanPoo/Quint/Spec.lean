@@ -199,6 +199,7 @@ mutant mixins (`setActionInStep`). -/
 structure QntAction where
   name : String
   params : List QntParam := []
+  nondets : List (String × QntExpr) := []
   lets : List (String × QntExpr) := []
   guards : List QntExpr := []
   postGuardLets : List (String × QntExpr) := []

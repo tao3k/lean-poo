@@ -292,6 +292,25 @@ private def withServerPool (cfg : RunnerConfig) (desired : Nat)
 
 /-! ## 4. Atomic Job Execution & Parallel Sharded Runner -/
 
+/-- Soundness guard for red-team negative mutants (`expect = .fail`):
+a passing mutant refutation MUST fail due to a genuine invariant violation
+(e.g. `[violation]` / `Found an issue`), NEVER due to a parse, typecheck, or
+CLI configuration error. -/
+def isGenuineQuintViolation (exitCode : UInt32) (stdout stderr : String) : Bool :=
+  if exitCode == 0 then false
+  else
+    let combined := stdout ++ "\n" ++ stderr
+    let hasSub (needle : String) : Bool := (combined.splitOn needle).length > 1
+    let hasBuildErr :=
+      hasSub "error: parsing failed" ||
+      hasSub "error: typechecking failed" ||
+      hasSub "Error [QNT"
+    let hasViolation :=
+      hasSub "[violation]" ||
+      hasSub "Found an issue" ||
+      hasSub "violated"
+    !hasBuildErr && hasViolation
+
 private def runSingleQuintJob (cfg : RunnerConfig) (endpoint? : Option String)
     (job : QuintCheckJob) (id : QuintCheckIdentity) (cacheKey : String)
     (cacheDir : System.FilePath) : IO JobOutcome := do
@@ -326,7 +345,7 @@ private def runSingleQuintJob (cfg : RunnerConfig) (endpoint? : Option String)
   let ok :=
     match job.expect with
     | .pass => out.exitCode == 0
-    | .fail => out.exitCode != 0
+    | .fail => isGenuineQuintViolation out.exitCode out.stdout out.stderr
   if ok then
     if cfg.useCache then
       writeCacheReceipt cacheDir cacheKey id job.label

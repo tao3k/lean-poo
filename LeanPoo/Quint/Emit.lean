@@ -131,7 +131,7 @@ private def chunkList {α : Type} (n : Nat) (xs : List α) : List (List α) :=
     go (xs.length + 1) xs
 
 private def emitFrameLines (indent : String) (vars : List String) : List String :=
-  (chunkList 4 vars).map fun grp =>
+  (chunkList 6 vars).map fun grp =>
     let pairs := joinWith ", " (grp.map fun v => s!"{v}' = {v}")
     s!"{indent}{pairs},"
 
@@ -140,7 +140,8 @@ all guards, optional post-guard `val` bindings (`postGuardLets`), explicit
 updates, and automatically synthesized `v' = v` frame conditions for untouched
 slots (packed 4 per line to keep large state-space specs compact). -/
 def QntAction.emit (spec : QntSpec) (act : QntAction) : String :=
-  let outerIndent := if act.lets.isEmpty then "    " else "      "
+  let hasPreBlock := !act.nondets.isEmpty || !act.lets.isEmpty
+  let outerIndent := if !hasPreBlock then "    " else "      "
   let guardLines := act.guards.map (fun g => s!"{outerIndent}{g.emit},")
   let innerIndent := if act.postGuardLets.isEmpty then outerIndent else outerIndent ++ "  "
   let updateLines := act.updates.map (fun (k, rhs) => s!"{innerIndent}{k}' = {rhs.emit},")
@@ -157,12 +158,13 @@ def QntAction.emit (spec : QntSpec) (act : QntAction) : String :=
         if assignLines.isEmpty then s!"{outerIndent}all \{\n{innerIndent}true\n{outerIndent}},"
         else s!"{outerIndent}all \{\n{joinWith "\n" assignLines}\n{outerIndent}},"
       joinWith "\n" (guardLines ++ postLetLines ++ [innerBlock])
-  if act.lets.isEmpty then
+  if !hasPreBlock then
     s!"  action {act.name}{emitParamSig act.params}: bool = all \{\n{allBody}\n  }"
   else
+    let nondetLines := act.nondets.map (fun (nm, dom) => s!"    nondet {nm} = oneOf({dom.emit})")
     let letLines := act.lets.map (fun (nm, rhs) => s!"    val {nm} = {rhs.emit}")
-    let letBlock := joinWith "\n" letLines
-    s!"  action {act.name}{emitParamSig act.params}: bool = \{\n{letBlock}\n    all \{\n{allBody}\n    }\n  }"
+    let preBlock := joinWith "\n" (nondetLines ++ letLines)
+    s!"  action {act.name}{emitParamSig act.params}: bool = \{\n{preBlock}\n    all \{\n{allBody}\n    }\n  }"
 
 private def emitStepArm (act : QntAction) : String :=
   if act.params.isEmpty then
@@ -324,7 +326,8 @@ private def emitDeltaPositiveChild (baseName : String) (positive : QntSpec) : St
   let typedRunBlocks := positive.runs.map QntRun.emit
   let rawRunBlocks := positive.smokeRuns.map (fun (nm, body) => s!"  run {nm} = \{\n{body}\n  }")
   let sections : List String :=
-    [s!"  import {baseName}.*", "  action step = baseStep"] ++ typedRunBlocks ++ rawRunBlocks
+    [s!"  import {baseName}.*\n  export {baseName}.*", "  action step = baseStep"] ++
+    typedRunBlocks ++ rawRunBlocks
   s!"module {positive.moduleName} \{\n{joinWith "\n\n" sections}\n}"
 
 private def emitDeltaMutantChild (baseName : String) (positive mutant : QntSpec) : String :=
@@ -365,8 +368,9 @@ private def emitDeltaMutantChild (baseName : String) (positive mutant : QntSpec)
         s!"  action step = any \{\n{joinWith "\n" allArms}\n  }"
   let typedRunBlocks := mutant.runs.map QntRun.emit
   let rawRunBlocks := mutant.smokeRuns.map (fun (nm, body) => s!"  run {nm} = \{\n{body}\n  }")
+  let importLines := mutant.imports.map (fun i => s!"  {i.spec}") ++ [s!"  import {baseName}.*"]
   let sections : List String :=
-    [s!"  import {baseName}.*"] ++ deltaActionBlocks ++ [stepBlock] ++ typedRunBlocks ++ rawRunBlocks
+    [joinWith "\n" importLines] ++ deltaActionBlocks ++ [stepBlock] ++ typedRunBlocks ++ rawRunBlocks
   s!"module {mutant.moduleName} \{\n{joinWith "\n\n" sections}\n}"
 
 /-- Emit a compact, zero-duplication Quint file using native `import <baseName>.*`
