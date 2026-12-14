@@ -489,7 +489,7 @@ private def sampleVacuousReceipt : LeanPoo.Functional.EmpiricalRefutation.Refuta
 #guard sampleValidReceipt.admitted sampleMentalOnlySubject "digest-v1" == false
 #guard sampleVacuousReceipt.admitted sampleRealSubject "digest-v1" == false
 
-private def sampleCodeBoundProto : LeanPoo.Proof.CodeBoundProtocol Nat Unit where
+@[instance_reducible] private def sampleCodeBoundProto : LeanPoo.Proof.CodeBoundProtocol Nat Unit where
   inv n := n ≥ 0
   authorized _ _ := True
   transition n _ n' := n' = n + 1
@@ -500,7 +500,7 @@ private def sampleCodeBoundProto : LeanPoo.Proof.CodeBoundProtocol Nat Unit wher
   hasConformanceProbe := by decide
   hasRefutationProbe := by decide
 
-private def sampleExtendedProto : LeanPoo.Proof.CodeBoundProtocol Nat Unit :=
+@[instance_reducible] private def sampleExtendedProto : LeanPoo.Proof.CodeBoundProtocol Nat Unit :=
   LeanPoo.Proof.CodeBoundProtocol.applyMixin
     (LeanPoo.Proof.CodeBoundProtocol.addAdversarialMixin [samplePermProbe])
     sampleCodeBoundProto
