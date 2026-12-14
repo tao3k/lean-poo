@@ -1,4 +1,5 @@
 import LeanPoo.Verification.Feature
+import LeanPoo.Verification.Manifest
 import LeanPoo.Verification.SourceMutation
 import LeanPoo.Verification.Discovery
 
@@ -28,6 +29,27 @@ private def sampleProdSource : String :=
 #guard compiledArtifactPath ".gerbil/lib" "tao3k/kontinuum" "std/algorithms/bound.ss" ==
   ".gerbil/lib/tao3k/kontinuum/std/algorithms/bound.ssi"
 #guard subsystemOfPath "runtime/residency/governor.ss" == "runtime"
+
+private def sampleValidManifestJson : String :=
+  "{\"targets\":[{\"name\":\"demo-target\",\"spec\":\"dev/demo.qnt\",\"main\":\"demo\"," ++
+  "\"traces\":10,\"maxSteps\":25,\"sources\":[\"std/a.ss\",\"std/b.ss\"]," ++
+  "\"implCmd\":\"gxi\",\"implArgs\":[\"t/demo-itf.ss\"]," ++
+  "\"fault\":{\"anchor\":\"x' = x + 1\",\"mutant\":\"x' = x + 2\"}}]}"
+
+#guard (parseRefuteSuiteManifestE sampleValidManifestJson).isOk == true
+#guard (parseRefuteSuiteManifest sampleValidManifestJson).length == 1
+#guard ((parseRefuteSuiteManifest sampleValidManifestJson).head?.map (·.sourceFiles)) ==
+  some ["std/a.ss", "std/b.ss"]
+#guard (parseRefuteSuiteManifestE "not json").isOk == false
+#guard (parseRefuteSuiteManifestE "{\"targets\":[]}").isOk == false
+#guard (parseRefuteSuiteManifestE
+  ("{\"targets\":[{\"name\":\"dup\",\"spec\":\"a.qnt\",\"main\":\"a\",\"traces\":1,\"maxSteps\":1,\"sources\":[\"a.ss\"],\"implCmd\":\"gxi\",\"implArgs\":[],\"fault\":{\"anchor\":\"x\",\"mutant\":\"y\"}}," ++
+   "{\"name\":\"dup\",\"spec\":\"b.qnt\",\"main\":\"b\",\"traces\":1,\"maxSteps\":1,\"sources\":[\"b.ss\"],\"implCmd\":\"gxi\",\"implArgs\":[],\"fault\":{\"anchor\":\"x\",\"mutant\":\"y\"}}]}")).isOk == false
+#guard (parseRefuteSuiteManifestE
+  "{\"targets\":[{\"name\":\"id-fault\",\"spec\":\"a.qnt\",\"main\":\"a\",\"traces\":1,\"maxSteps\":1,\"sources\":[\"a.ss\"],\"implCmd\":\"gxi\",\"implArgs\":[],\"fault\":{\"anchor\":\"x\",\"mutant\":\"x\"}}]}").isOk == false
+#guard (parseFaultManifestE
+  "{\"faults\":[{\"case\":\"c1\",\"anchor\":\"x + 1\",\"mutant\":\"x + 2\"}]}").isOk == true
+#guard (parseFaultManifestE "{\"faults\":[]}").isOk == false
 
 private def sampleTestSource : String :=
   ";; (import :tao3k/kontinuum/std/ignored-comment)\n" ++
@@ -107,5 +129,7 @@ example :
 #print axioms LeanPoo.Verification.extractPackageImports_all_nonempty
 #print axioms LeanPoo.Verification.buildProductionOracleGraph_no_empty_oracles
 #print axioms LeanPoo.Verification.compiledArtifactPath_nonempty
+#print axioms LeanPoo.Verification.validateRefuteSuiteEntry_rejects_identity_fault
+#print axioms LeanPoo.Verification.validateRefuteSuiteEntry_rejects_empty_sources
 
 end Tests.Verification

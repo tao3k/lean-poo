@@ -18,7 +18,7 @@ import LeanPoo.Functional.EmpiricalRefutation
   2. **Bidirectional Cross-Audit (`auditDeclaredSubjects`)**:
      Mechanically verifies with kernel-proved soundness theorems (`0 sorryAx`,
      `0 native_decide`) that:
-     - Every Lean `code_subject` maps to a live entry in `refutation-suite.tsv`
+     - Every Lean `code_subject` maps to a live entry in `refutation-suite.json`
        and vice versa (zero paper-only subjects, zero uncertified suite targets).
      - Every production source file matches bidirectionally between Lean and
        the live suite manifest.
@@ -159,7 +159,7 @@ def parseLeanCodeSubjects (source : String) : List DeclaredCodeSubject :=
 /-! ## 2. Bidirectional Cross-Audit Engine & Kernel Soundness Theorems -/
 
 /-- Structured cross-audit diagnostics between Lean `code_subject` contracts,
-real files on disk, and live `refutation-suite.tsv` entries. -/
+real files on disk, and live `refutation-suite.json` entries. -/
 inductive CrossAuditIssue where
   | emptyDeclaredSubjects
   | missingSuiteTarget (moduleId specPath oraclePath : String)
@@ -235,7 +235,7 @@ def auditOneDeclaredSubject (d : DeclaredCodeSubject) (entries : List RefuteSuit
   fileIssues ++ suiteIssues
 
 /-- Full bidirectional cross-audit between Lean `code_subject` declarations,
-live `refutation-suite.tsv` entries, and real file digests on disk. -/
+live `refutation-suite.json` entries, and real file digests on disk. -/
 def auditDeclaredSubjects (declared : List DeclaredCodeSubject)
     (entries : List RefuteSuiteEntry) (diskDigests : List (String × String))
     (strictDigests : Bool := true) : List CrossAuditIssue :=
@@ -564,14 +564,19 @@ private def collectDiskDigestsForAudit (root : System.FilePath)
       out := out ++ [(p, h)]
   pure out
 
-/-- Run the bidirectional Lean ↔ `refutation-suite.tsv` ↔ disk cross-audit. -/
+/-- Run the bidirectional Lean ↔ `refutation-suite.json` ↔ disk cross-audit. -/
 def runCodeContractCrossAudit (root : System.FilePath) (leanFile manifestPath : String)
     (strictDigests : Bool := true) : IO UInt32 := do
   let t0 ← IO.monoMsNow
   let leanTxt ← IO.FS.readFile (resolveUnderRoot root leanFile)
   let manifestTxt ← IO.FS.readFile (resolveUnderRoot root manifestPath)
   let declared := parseLeanCodeSubjects leanTxt
-  let entries := parseRefuteSuiteManifest manifestTxt
+  let entries ←
+    match parseRefuteSuiteManifestE manifestTxt with
+    | .ok xs => pure xs
+    | .error err =>
+        IO.eprintln s!"[REFUTATION-MANIFEST-ERROR] manifest={manifestPath} err={err}"
+        return 1
   let diskDigests ← collectDiskDigestsForAudit root declared entries
   let issues := auditDeclaredSubjects declared entries diskDigests strictDigests
   for iss in issues do
@@ -604,7 +609,12 @@ def runDomainProofBindingAudit (root : System.FilePath) (proofDir manifestPath :
     (excludePaths : List String := []) (requireWitness : Bool := false) : IO UInt32 := do
   let t0 ← IO.monoMsNow
   let manifestTxt ← IO.FS.readFile (resolveUnderRoot root manifestPath)
-  let entries := parseRefuteSuiteManifest manifestTxt
+  let entries ←
+    match parseRefuteSuiteManifestE manifestTxt with
+    | .ok xs => pure xs
+    | .error err =>
+        IO.eprintln s!"[REFUTATION-MANIFEST-ERROR] manifest={manifestPath} err={err}"
+        return 1
   let targetNames := entries.map RefuteSuiteEntry.name
   let scanRoot := resolveUnderRoot root proofDir
   let allFiles ← collectLeanFilesRec scanRoot
@@ -652,7 +662,7 @@ def runAuditCodeContractsCli (args : List String) : IO UInt32 := do
   let (leanFile, manifestPath, rootDir, strictDigests, requireWitness, proofDir?, excludeProofs) ←
     parse "" "" "." true false none [] args
   if leanFile.isEmpty || manifestPath.isEmpty then
-    IO.eprintln "Usage: leanpoo-quint --audit-code-contracts <file.lean> --refute-suite <manifest.tsv> [--root <dir>] [--audit-proof-dir <dir>] [--exclude-proof <file.lean>] [--require-theorem-witness] [--allow-placeholder-digests]"
+    IO.eprintln "Usage: leanpoo-quint --audit-code-contracts <file.lean> --refute-suite <manifest.json> [--root <dir>] [--audit-proof-dir <dir>] [--exclude-proof <file.lean>] [--require-theorem-witness] [--allow-placeholder-digests]"
     return 2
   let root := System.FilePath.mk rootDir
   let rc1 ← runCodeContractCrossAudit root leanFile manifestPath strictDigests

@@ -289,10 +289,10 @@ def parseDomainProofBindings (source : String) : List DomainProofBinding :=
   scanDomainBindings [] (lexBindSource [] source.toList)
 
 /-- Diagnostic reported by the bidirectional domain proof-binding audit:
-- `unboundSuiteTarget`: a suite target in `refutation-suite.tsv` is not bound in
+- `unboundSuiteTarget`: a suite target in `refutation-suite.json` is not bound in
   any domain Lean proof file.
 - `danglingDomainBinding`: a domain Lean proof file binds an `<ident>Entry` that
-  does not match any live target in `refutation-suite.tsv`.
+  does not match any live target in `refutation-suite.json`.
 - `missingTheoremWitness`: when `requireWitness = true`, a domain binding omits
   `proves: [...]` coupling to unbounded Lean domain theorems. -/
 inductive ProofBindingAuditIssue where
@@ -317,7 +317,7 @@ def bindingMatchesSuiteTarget (targetNames : List String)
     (b : DomainProofBinding) : Bool :=
   targetNames.any fun t => expectedEntryIdentForTarget t == b.entryBaseIdent
 
-/-- Bidirectionally audit `targetNames` (from `refutation-suite.tsv`) against
+/-- Bidirectionally audit `targetNames` (from `refutation-suite.json`) against
 domain proof `bindings` (from `--audit-proof-dir`):
 1. Every suite target must be bound in at least one domain Lean file.
 2. Every domain binding must reference a live suite target (zero dangling refs).
@@ -356,7 +356,7 @@ theorem auditDomainProofBindings_rejects_unbound (target : String)
   exact ⟨target, hMem, by simp [hUnbound]⟩
 
 /-- Reverse soundness: any stale/dangling domain binding whose `entry:` does not
-correspond to a live target in `refutation-suite.tsv` is deterministically caught. -/
+correspond to a live target in `refutation-suite.json` is deterministically caught. -/
 theorem auditDomainProofBindings_rejects_dangling (filePath : String)
     (b : DomainProofBinding) (targetNames : List String)
     (bindings : List (String × DomainProofBinding)) (requireWitness : Bool)

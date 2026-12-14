@@ -1,6 +1,7 @@
 import LeanPoo.Quint.Cache
 import LeanPoo.Verification.ProcessGuard
 import LeanPoo.Verification.ProbeAttestation
+import LeanPoo.Verification.Manifest
 import LeanPoo.Functional.EmpiricalRefutation
 
 /-!
@@ -363,19 +364,6 @@ def runConformanceCli (args : List String) : IO UInt32 := do
 
 /-! ## 3. Guarded Fault-Injection Runner (`--fault-check`) -/
 
-/-- Parse a tab-separated fault manifest file where each non-empty, non-comment
-line has 3 tab-separated columns: `testName<TAB>originalSnippet<TAB>mutantSnippet`. -/
-def parseFaultManifest (content : String) : List (String × String × String) :=
-  content.splitOn "\n" |>.filterMap fun raw =>
-    let ln := raw.trimAscii.toString
-    if ln.isEmpty || ln.startsWith "#" then none
-    else
-      match raw.splitOn "\t" with
-      | [caseName, orig, mutStr] =>
-          if caseName.isEmpty || orig.isEmpty then none
-          else some (caseName.trimAscii.toString, orig, mutStr)
-      | _ => none
-
 private def runOneFaultCase (policy : GuardPolicy) (tmpRoot : System.FilePath)
     (siblings : Array (String × String)) (specName source backend : String)
     (idx : Nat) (caseName orig mutStr : String) :
@@ -422,12 +410,17 @@ def runFaultCheckCli (args : List String) : IO UInt32 := do
   let (specPath, manifestPath, pattern, backend, workers, timeoutMs, maxRssMb) ←
     parse "" "" ".*Test$" "rust" 4 45000 1024 args
   if specPath.isEmpty || manifestPath.isEmpty then
-    IO.eprintln "Usage: leanpoo-quint --fault-check --spec <file.qnt> --manifest <faults.tsv> [--match <regex>] [--backend rust|typescript] [--workers N]"
+    IO.eprintln "Usage: leanpoo-quint --fault-check --spec <file.qnt> --manifest <faults.json> [--match <regex>] [--backend rust|typescript] [--workers N]"
     return 2
   let t0 ← IO.monoMsNow
   let source ← IO.FS.readFile (System.FilePath.mk specPath)
   let manifestTxt ← IO.FS.readFile (System.FilePath.mk manifestPath)
-  let faults := (parseFaultManifest manifestTxt).toArray
+  let faults ←
+    match parseFaultManifestE manifestTxt with
+    | .ok xs => pure xs.toArray
+    | .error err =>
+        IO.eprintln s!"[FAULT-MANIFEST-ERROR] manifest={manifestPath} err={err}"
+        return 1
   let policy : GuardPolicy := { timeoutMs := timeoutMs, maxRssMb := maxRssMb, rayonThreads := 1 }
   let baseOut ← runGuardedProcess policy "quint"
     #["test", s!"--backend={backend}", "--match", pattern, specPath]
@@ -480,48 +473,6 @@ def runFaultCheckCli (args : List String) : IO UInt32 := do
   pure (if faultCampaignPassed baselineOk vList then 0 else 1)
 
 /-! ## 4. Code-Bound Empirical Refutation Suite (`--refute-suite`) -/
-
-/-- One declarative target in a `--refute-suite` TSV manifest.
-Columns (10 tab-separated fields):
-`name<TAB>specPath<TAB>mainMod<TAB>traces<TAB>maxSteps<TAB>sourceFilesCSV<TAB>implCmd<TAB>implArgsCSV<TAB>faultAnchor<TAB>faultMutant` -/
-structure RefuteSuiteEntry where
-  name : String
-  specPath : String
-  mainMod : String
-  traces : Nat
-  maxSteps : Nat
-  sourceFiles : List String
-  implCmd : String
-  implArgs : List String
-  faultAnchor : String
-  faultMutant : String
-  deriving DecidableEq, Repr
-
-private def splitCsvNonEmpty (s : String) : List String :=
-  (s.splitOn ",").filterMap fun part =>
-    let t := part.trimAscii.toString
-    if t.isEmpty then none else some t
-
-/-- Parse a declarative `--refute-suite` TSV manifest file. -/
-def parseRefuteSuiteManifest (content : String) : List RefuteSuiteEntry :=
-  content.splitOn "\n" |>.filterMap fun raw =>
-    let ln := raw.trimAscii.toString
-    if ln.isEmpty || ln.startsWith "#" then none
-    else
-      match raw.splitOn "\t" with
-      | [name, specPath, mainMod, tracesStr, maxStepsStr, sourcesCsv, implCmd, implArgsCsv, anchor, mutStr] =>
-          some
-            { name := name.trimAscii.toString
-              specPath := specPath.trimAscii.toString
-              mainMod := mainMod.trimAscii.toString
-              traces := max 1 (tracesStr.trimAscii.toString.toNat?.getD 5)
-              maxSteps := max 1 (maxStepsStr.trimAscii.toString.toNat?.getD 25)
-              sourceFiles := splitCsvNonEmpty sourcesCsv
-              implCmd := implCmd.trimAscii.toString
-              implArgs := splitCsvNonEmpty implArgsCsv
-              faultAnchor := anchor
-              faultMutant := mutStr }
-      | _ => none
 
 def resolveUnderRoot (root : System.FilePath) (p : String) : System.FilePath :=
   if p.startsWith "/" then System.FilePath.mk p else root / p
@@ -687,15 +638,17 @@ def runRefuteSuiteCliWithOutcomes (args : List String) :
   let (manifestPath, rootDir, cacheDir?, workers, timeoutMs, maxRssMb) ←
     parse "" "." none 4 45000 1024 args
   if manifestPath.isEmpty then
-    IO.eprintln "Usage: leanpoo-quint --refute-suite <manifest.tsv> [--root <dir>] [--cache-dir <dir>] [--workers N]"
+    IO.eprintln "Usage: leanpoo-quint --refute-suite <manifest.json> [--root <dir>] [--cache-dir <dir>] [--workers N]"
     return (2, [])
   let t0 ← IO.monoMsNow
   let root := System.FilePath.mk rootDir
   let manifestTxt ← IO.FS.readFile (System.FilePath.mk manifestPath)
-  let entries := parseRefuteSuiteManifest manifestTxt
-  if entries.isEmpty then
-    IO.eprintln s!"[REFUTATION-EMPTY-SUITE] manifest={manifestPath}"
-    return (1, [])
+  let entries ←
+    match parseRefuteSuiteManifestE manifestTxt with
+    | .ok xs => pure xs
+    | .error err =>
+        IO.eprintln s!"[REFUTATION-MANIFEST-ERROR] manifest={manifestPath} err={err}"
+        return (1, [])
   let policy : GuardPolicy := { timeoutMs := timeoutMs, maxRssMb := maxRssMb, rayonThreads := 1 }
   let batchSize := max 1 workers
   let mut passedTargets : Nat := 0
