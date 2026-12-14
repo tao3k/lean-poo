@@ -1,5 +1,6 @@
 import LeanPoo.Functional.ObjectContractEmpirical
 import LeanPoo.Object.CodeBoundMOP
+import LeanPoo.Object.CodeBoundModule
 import LeanPoo.Proof.EmpiricalRefinement
 import LeanPoo.Proof.CodeBoundObject
 
@@ -244,5 +245,118 @@ macro_rules
         boundToCode := by decide
         hasConformanceProbe := by decide
         hasRefutationProbe := by decide)
+
+/-! ## 3. Zero-Boilerplate Direct Real-Code Binding Macros -/
+
+/-- Attach a live real-code `CodeBoundEntry` directly inside any domain Lean
+proof file (`dev/proofs/lean/*.lean`) in 2–3 lines:
+```lean
+bind_code_contract tierDiskStoreContract
+  entry: Kontinuum.LiveRefutationReceipts.emmuKvTierDiskStoreEntry
+```
+Automatically defines `<name> : CodeBoundEntry`, kernel-proves
+`<name>_admitted : <name>.admitted = true` via `by decide`, and derives
+`<name>_slot_holds : <name>.slotObligationHolds` via
+`CodeBoundEntry.admitted_implies_slot_holds`. -/
+scoped syntax "bind_code_contract " ident
+  " entry: " term : command
+
+scoped syntax "bind_code_contract " ident
+  " entry: " term
+  " extra_probes: " term : command
+
+macro_rules
+  | `(bind_code_contract $name entry: $entry) => do
+    let admId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "_admitted")
+    let slotId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "_slot_holds")
+    `(def $name : LeanPoo.Object.CodeBoundEntry := $entry
+      theorem $admId : ($name).admitted = true := by decide
+      theorem $slotId : ($name).slotObligationHolds :=
+        LeanPoo.Object.CodeBoundEntry.admitted_implies_slot_holds $name $admId)
+  | `(bind_code_contract $name entry: $entry extra_probes: $extra) => do
+    let admId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "_admitted")
+    let slotId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "_slot_holds")
+    `(def $name : LeanPoo.Object.CodeBoundEntry :=
+        LeanPoo.Object.CodeBoundEntry.withExtraProbes $entry $extra
+      theorem $admId : ($name).admitted = true := by decide
+      theorem $slotId : ($name).slotObligationHolds :=
+        LeanPoo.Object.CodeBoundEntry.admitted_implies_slot_holds $name $admId)
+
+/-- Bind a formal `Protocol` directly to a live `CodeBoundEntry` in 3 lines:
+```lean
+bind_code_protocol tierDiskStoreProtocol (Nat × Nat, Bool)
+  protocol: conservationBaseSpec
+  entry:    emmuKvTierDiskStoreEntry
+```
+Elaborates to a verified `CodeBoundProtocol` (with `boundToCode`,
+`hasConformanceProbe`, `hasRefutationProbe` discharged by `by decide`) plus
+a kernel-checked `<name>_admitted` theorem on the underlying live entry. -/
+scoped syntax "bind_code_protocol " ident " (" term "," term ")"
+  " protocol: " term
+  " entry: " term : command
+
+scoped syntax "bind_code_protocol " ident " (" term "," term ")"
+  " protocol: " term
+  " entry: " term
+  " extra_probes: " term : command
+
+macro_rules
+  | `(bind_code_protocol $name ($st, $eff) protocol: $proto entry: $entry) => do
+    let admId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "_admitted")
+    `(@[instance_reducible] def $name : LeanPoo.Proof.CodeBoundProtocol $st $eff where
+        toProtocol := $proto
+        codeSubject := ($entry : LeanPoo.Object.CodeBoundEntry).subject
+        adversarialProbes := ($entry : LeanPoo.Object.CodeBoundEntry).allProbes
+        boundToCode := by decide
+        hasConformanceProbe := by decide
+        hasRefutationProbe := by decide
+      theorem $admId : ($entry : LeanPoo.Object.CodeBoundEntry).admitted = true := by decide)
+  | `(bind_code_protocol $name ($st, $eff) protocol: $proto entry: $entry extra_probes: $extra) => do
+    let baseId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "Base")
+    let admId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "_admitted")
+    let disId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "_discharges_base")
+    `(@[instance_reducible] def $baseId : LeanPoo.Proof.CodeBoundProtocol $st $eff where
+        toProtocol := $proto
+        codeSubject := ($entry : LeanPoo.Object.CodeBoundEntry).subject
+        adversarialProbes := ($entry : LeanPoo.Object.CodeBoundEntry).allProbes
+        boundToCode := by decide
+        hasConformanceProbe := by decide
+        hasRefutationProbe := by decide
+      @[instance_reducible] def $name : LeanPoo.Proof.CodeBoundProtocol $st $eff :=
+        LeanPoo.Proof.CodeBoundProtocol.applyMixin
+          (LeanPoo.Proof.CodeBoundProtocol.addAdversarialMixin $extra)
+          $baseId
+      theorem $admId : ($entry : LeanPoo.Object.CodeBoundEntry).admitted = true := by decide
+      theorem $disId (r : LeanPoo.Functional.EmpiricalRefutation.RefutationReceipt) (digest : String)
+          (hDis : ($name).obligation.dischargedBy r digest = true) :
+          ($baseId).obligation.dischargedBy r digest = true :=
+        LeanPoo.Proof.CodeBoundProtocol.addAdversarialMixin_discharges_parent _ _ r digest hDis)
+
+/-- Compose a list of live `CodeBoundEntry`s into a C4 CLOS-MOP
+`CodeContractFamily` (`contract-and` + `policy-append`) in 2 lines:
+```lean
+def_code_contract_suite kontinuumRuntimeContracts
+  entries: allLiveEntries
+```
+Defines `<name>Entries`, `<name>Family`, kernel-proves `<name>_all_admitted`
+and `<name>_all_slots_hold`, and verifies C4 CLOS-MOP family admissibility. -/
+scoped syntax "def_code_contract_suite " ident
+  " entries: " term : command
+
+macro_rules
+  | `(def_code_contract_suite $name entries: $es) => do
+    let entriesId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "Entries")
+    let famId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "Family")
+    let admId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "_all_admitted")
+    let slotsId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "_all_slots_hold")
+    `(def $entriesId : List LeanPoo.Object.CodeBoundEntry := $es
+      def $famId := LeanPoo.Object.CodeBoundEntry.buildFamily $entriesId
+      theorem $admId : ($entriesId).all LeanPoo.Object.CodeBoundEntry.admitted = true := by
+        decide
+      theorem $slotsId : ∀ entry ∈ $entriesId, entry.slotObligationHolds := by
+        intro entry hMem
+        have hAll := List.all_eq_true.mp $admId
+        exact LeanPoo.Object.CodeBoundEntry.admitted_implies_slot_holds entry (hAll entry hMem)
+      #guard LeanPoo.Object.CodeBoundEntry.familyAdmitsAll $entriesId == true)
 
 end LeanPoo.Object.CodeContractSyntax

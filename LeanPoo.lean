@@ -467,6 +467,7 @@ import LeanPoo.Functional.ObjectContractEmpirical
 import LeanPoo.Object.CodeBoundMOP
 import LeanPoo.Proof.EmpiricalRefinement
 import LeanPoo.Proof.CodeBoundObject
+import LeanPoo.Object.CodeBoundModule
 import LeanPoo.Object.CodeContractSyntax
 import LeanPoo.Quint.Spec
 import LeanPoo.Quint.Emit

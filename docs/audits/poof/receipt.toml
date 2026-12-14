@@ -597,6 +597,7 @@
   "LeanPoo/Object/ClosLifecycle.lean",
   "LeanPoo/Object/ClosQualifiers.lean",
   "LeanPoo/Object/CodeBoundMOP.lean",
+  "LeanPoo/Object/CodeBoundModule.lean",
   "LeanPoo/Object/CodeContractSyntax.lean",
   "LeanPoo/Object/CompactPrototypeMap.lean",
   "LeanPoo/Object/Dataflow.lean",

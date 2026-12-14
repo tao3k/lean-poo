@@ -1,5 +1,6 @@
 import LeanPoo.Functional.ObjectContractEmpirical
 import LeanPoo.Object.CodeBoundMOP
+import LeanPoo.Object.CodeBoundModule
 import LeanPoo.Proof.CodeBoundObject
 import LeanPoo.Object.CodeContractSyntax
 import LeanPoo.Quint.ReceiptBridge
@@ -288,8 +289,51 @@ private def driftedDeclared : DeclaredCodeSubject :=
 -- Identifier sanitizer produces clean camelCase identifiers
 #guard sanitizeLeanIdent "emmu-kv-tier-disk-store" == "emmuKvTierDiskStore"
 
+/-! ## 6b. Zero-Boilerplate `CodeBoundEntry`, `bind_code_contract`, `bind_code_protocol`, and `def_code_contract_suite` -/
+
+private def sampleEntry : CodeBoundEntry :=
+  { layerName := "emmu-kv-tier-dram-bank"
+    subject := realSubject
+    probes := [pTrace, pFault]
+    digest := "sha256:dram-v1"
+    receipt := goodReceipt realSubject "sha256:dram-v1" }
+
+bind_code_contract directBoundEntry
+  entry: sampleEntry
+  extra_probes: [pBoundary]
+
+@[instance_reducible] private def sampleUnitSpec : Protocol Nat Bool where
+  inv n := n ≤ 64
+  authorized _ _ := True
+  transition _ _ n' := n' ≤ 64
+  step_sound _ _ _ _ _ hTr := hTr
+
+bind_code_protocol directBoundProtocol (Nat, Bool)
+  protocol: sampleUnitSpec
+  entry: sampleEntry
+  extra_probes: [pBoundary]
+
+def_code_contract_suite directBoundSuite
+  entries: [directBoundEntry]
+
+-- Verify drift rejection and rendered `CodeBoundEntry` presence
+#guard (CodeBoundEntry.admitted { sampleEntry with digest := "sha256:drifted" }) == false
+#guard (renderedLiveReceipts.splitOn "Entry : CodeBoundEntry").length == 2
+#guard (renderedLiveReceipts.splitOn "all_live_entries_admitted").length == 2
+
 /-! ## 7. Kernel Axiom Audits (Zero `sorryAx`, Zero `native_decide`) -/
 
+#print axioms LeanPoo.Object.CodeBoundEntry.admitted_implies_discharged
+#print axioms LeanPoo.Object.CodeBoundEntry.admitted_implies_slot_holds
+#print axioms LeanPoo.Object.CodeBoundEntry.rejects_digest_drift
+#print axioms LeanPoo.Object.CodeBoundEntry.rejects_empty_sources
+#print axioms LeanPoo.Object.CodeBoundEntry.digest_patch_invalidates_slot
+#print axioms LeanPoo.Object.CodeBoundEntry.unrelated_layerTag_patch_preserves_slot
+#print axioms directBoundEntry_admitted
+#print axioms directBoundEntry_slot_holds
+#print axioms directBoundProtocol_admitted
+#print axioms directBoundProtocol_discharges_base
+#print axioms directBoundSuite_all_admitted
 #print axioms LeanPoo.Functional.ObjectContract.empiricalPhase_nil_iff
 #print axioms LeanPoo.Functional.ObjectContract.refineWithCodeRefutation_accepts_iff
 #print axioms LeanPoo.Functional.ObjectContract.refineWithCodeRefutation_rejects_mental_model

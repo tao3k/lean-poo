@@ -1,0 +1,244 @@
+import LeanPoo.Functional.ObjectContractEmpirical
+import LeanPoo.Object.CodeBoundMOP
+import LeanPoo.Proof.CodeBoundObject
+
+/-!
+  Canonical Zero-Boilerplate Real-Code POO Carrier & Slot Schema
+  (`LeanPoo.Object.CodeBoundModule`).
+
+  Eliminates repetitive downstream plumbing (`View`, `C4Dispatch`,
+  `CodeBinding`, `SlotKey`/`SlotVal`, C4 `CodeContractFamily` assembly) so any
+  domain proof file under `dev/proofs/lean/` can attach a live real-code object
+  contract in a few lines of declarative Scheme-style syntax:
+
+  1. `CodeBoundEntry`: canonical prototype carrier (`[C4Dispatch CodeBoundEntry]`)
+     holding a layer name, parent prototype chain, real-code `CodeSubject`,
+     required `AdversarialProbe`s, live digest, `RefutationReceipt`, and
+     optional domain specialization `extraProbes`.
+  2. `CodeBoundEntry.standardContract`: canonical `ObjectContract` strengthened
+     with `refineWithCodeRefutation` over `CodeBoundEntry.codeBinding`.
+  3. `CodeSlotKey` / `CodeSlotVal` / `standardCodeSlotObligation`: canonical
+     `CertifiedObject` slot schema with kernel-proved automatic invalidation
+     when `.digest` changes and zero-cost reuse when `.layerTag` changes.
+  4. `CodeBoundEntry.buildFamily`: one-shot C4 CLOS-MOP `CodeContractFamily`
+     builder (`contract-and` + `policy-append`) over any `List CodeBoundEntry`.
+-/
+
+namespace LeanPoo.Object
+
+open LeanPoo.Functional.EmpiricalRefutation
+open LeanPoo.Functional.ObjectContract
+open LeanPoo.Proof
+
+/-! ## 1. Canonical Real-Code POO Carrier (`CodeBoundEntry`) -/
+
+/-- Canonical prototype carrier binding a named contract layer to a live
+real-code `CodeSubject`, required `AdversarialProbe`s, content digest, and
+empirical `RefutationReceipt`. -/
+structure CodeBoundEntry where
+  layerName : String
+  parentLayers : List String := ["CodeBoundRoot"]
+  subject : CodeSubject
+  probes : List AdversarialProbe
+  digest : String
+  receipt : RefutationReceipt
+  extraProbes : List AdversarialProbe := []
+  deriving DecidableEq, Repr
+
+namespace CodeBoundEntry
+
+/-- C4 precedence chain for a `CodeBoundEntry` (`layerName :: parentLayers`). -/
+def precedenceChain (entry : CodeBoundEntry) : List String :=
+  entry.layerName :: entry.parentLayers
+
+instance : C4Dispatch CodeBoundEntry where
+  precedence entry := entry.precedenceChain
+
+/-- Combined base receipt-verified probes and domain-specialized `extraProbes`. -/
+def allProbes (entry : CodeBoundEntry) : List AdversarialProbe :=
+  entry.probes ++ entry.extraProbes
+
+/-- Attach additional domain-specific adversarial probes for C4 `policy-append`
+and `CodeBoundProtocol` specialization without mutating the base receipt probes. -/
+def withExtraProbes (entry : CodeBoundEntry) (ps : List AdversarialProbe) : CodeBoundEntry :=
+  { entry with extraProbes := entry.extraProbes ++ ps }
+
+/-- Override the C4 prototype layer name and parent chain of a `CodeBoundEntry`. -/
+def withLayer (entry : CodeBoundEntry) (layer : String)
+    (parents : List String := ["CodeBoundRoot"]) : CodeBoundEntry :=
+  { entry with layerName := layer, parentLayers := parents }
+
+/-- Canonical `ObjectContract.View` exposing `moduleId` from `entry.subject`. -/
+def view : View CodeBoundEntry String String where
+  isObject _ := true
+  prototype entry := !entry.precedenceChain.isEmpty
+  names _ := ["moduleId"]
+  lookup entry key := if key == "moduleId" then some entry.subject.moduleId else none
+
+/-- Canonical structural `ObjectContract` requiring a non-empty `moduleId`. -/
+def structuralContract : Contract CodeBoundEntry String String CodeBindingDetail :=
+  Contract.strictRecord view
+    [ { name := "moduleId"
+        check := fun v path =>
+          if v.isEmpty then [.rejected path (.unboundSourceFiles v)] else [] } ]
+
+/-- Canonical `CodeBinding` extracting the real-code `RefutationObligation`,
+live `RefutationReceipt`, and current content digest from a `CodeBoundEntry`. -/
+def codeBinding : CodeBinding CodeBoundEntry where
+  obligation entry :=
+    { subject := entry.subject
+      requiredProbes := entry.probes }
+  receipt entry := entry.receipt
+  currentDigest entry := entry.digest
+
+/-- Canonical real-code `ObjectContract` (`structuralContract` refined with
+`codeBinding` via `refineWithCodeRefutation`). -/
+def standardContract : Contract CodeBoundEntry String String CodeBindingDetail :=
+  refineWithCodeRefutation structuralContract codeBinding id
+
+/-- Boolean kernel-reducible admission predicate for `standardContract`. -/
+abbrev admitted (entry : CodeBoundEntry) : Bool :=
+  (diagnose standardContract entry []).isEmpty
+
+/-! ## 2. Canonical `CertifiedObject` Real-Code Slot Schema -/
+
+/-- Canonical five-slot key schema for real-code `CertifiedObject` certificates. -/
+inductive CodeSlotKey where
+  | subject
+  | digest
+  | receipt
+  | probes
+  | layerTag
+  deriving DecidableEq, BEq, Hashable, Repr
+
+/-- Slot value family for `CodeSlotKey`. -/
+def CodeSlotVal : CodeSlotKey → Type
+  | .subject => CodeSubject
+  | .digest => String
+  | .receipt => RefutationReceipt
+  | .probes => List AdversarialProbe
+  | .layerTag => String
+
+/-- Canonical `CertifiedObject` real-code refutation slot obligation. -/
+def standardCodeSlotObligation :
+    Obligation CodeSlotKey (fun k => Option (CodeSlotVal k)) :=
+  realCodeSlotObligation .subject .digest .receipt .probes id id id id
+
+/-- Project a `CodeBoundEntry` into the canonical `CodeSlotKey` POO state. -/
+def slotState (entry : CodeBoundEntry) :
+    LeanPoo.Proof.State CodeSlotKey (fun k => Option (CodeSlotVal k))
+  | .subject => some entry.subject
+  | .digest => some entry.digest
+  | .receipt => some entry.receipt
+  | .probes => some entry.probes
+  | .layerTag => some entry.layerName
+
+/-- Proposition asserting that `standardCodeSlotObligation` holds on `entry.slotState`. -/
+abbrev slotObligationHolds (entry : CodeBoundEntry) : Prop :=
+  standardCodeSlotObligation.holds entry.slotState
+
+instance (entry : CodeBoundEntry) : Decidable entry.slotObligationHolds := by
+  dsimp [slotObligationHolds, standardCodeSlotObligation, realCodeSlotObligation, slotState]
+  infer_instance
+
+/-! ## 3. One-Shot C4 CLOS-MOP `CodeContractFamily` Assembly -/
+
+/-- Build a complete C4 CLOS-MOP `CodeContractFamily` (`contract-and`
+admissibility + `policy-append` diagnostics, probes, and production sources)
+directly from a flat `List CodeBoundEntry`, with zero manual `View`,
+`C4Dispatch`, or per-layer guard boilerplate. -/
+def buildFamily (entries : List CodeBoundEntry) (rootLayer : String := "CodeBoundRoot") :
+    Except MultimethodError (CodeContractFamily CodeBoundEntry String CodeBindingDetail) := do
+  let base ← (CodeContractFamily.empty CodeBoundEntry String CodeBindingDetail).extendLayer
+    { protoName := rootLayer
+      contract := structuralContract
+      binding := codeBinding
+      mapDetail := id }
+  entries.foldlM (fun fam entry =>
+    fam.extendGuard
+      entry.layerName
+      (fun cur =>
+        if cur.digest.isEmpty then [.rejected [] (.emptyDigest cur.subject.moduleId)] else [])
+      (fun _ => entry.allProbes)
+      (fun _ => entry.subject.sourceFiles))
+    base
+
+/-- Check that `buildFamily entries rootLayer` succeeds and admits EVERY entry
+in `entries` through the C4 CLOS-MOP `contract-and` dispatcher. -/
+def familyAdmitsAll (entries : List CodeBoundEntry) (rootLayer : String := "CodeBoundRoot") :
+    Bool :=
+  match buildFamily entries rootLayer with
+  | .error _ => false
+  | .ok fam =>
+      entries.all fun entry =>
+        match fam.checkAdmissible entry with
+        | .ok true => true
+        | _ => false
+
+/-! ## 4. Reusable Kernel-Proved Soundness & Digest-Invalidation Theorems -/
+
+/-- If `entry.admitted = true`, then its real-code `RefutationObligation` is
+genuinely discharged by `entry.receipt` at `entry.digest`. -/
+theorem admitted_implies_discharged (entry : CodeBoundEntry)
+    (hAdm : entry.admitted = true) :
+    (codeBinding.obligation entry).dischargedBy entry.receipt entry.digest = true := by
+  have hNil : diagnose standardContract entry [] = [] := List.isEmpty_iff.mp hAdm
+  have hAcc := (refineWithCodeRefutation_accepts_iff structuralContract codeBinding id entry []).mp hNil
+  exact hAcc.2
+
+/-- If `entry.admitted = true`, then `standardCodeSlotObligation` holds on
+`entry.slotState` automatically (zero extra `by decide` required). -/
+theorem admitted_implies_slot_holds (entry : CodeBoundEntry)
+    (hAdm : entry.admitted = true) :
+    entry.slotObligationHolds := by
+  dsimp [slotObligationHolds, standardCodeSlotObligation, realCodeSlotObligation, slotState]
+  exact admitted_implies_discharged entry hAdm
+
+/-- Any digest drift between `entry.receipt.targetDigest` and `entry.digest`
+deterministically causes `standardContract` to reject `entry`. -/
+theorem rejects_digest_drift (entry : CodeBoundEntry)
+    (hDrift : entry.receipt.targetDigest ≠ entry.digest) :
+    diagnose standardContract entry [] ≠ [] :=
+  refineWithCodeRefutation_rejects_digest_drift
+    structuralContract codeBinding id entry [] hDrift
+
+/-- Any mental-model-only entry (`entry.subject.sourceFiles = []`) is
+deterministically rejected by `standardContract`. -/
+theorem rejects_empty_sources (entry : CodeBoundEntry)
+    (hEmpty : entry.subject.sourceFiles = []) :
+    diagnose standardContract entry [] ≠ [] :=
+  refineWithCodeRefutation_rejects_mental_model
+    structuralContract codeBinding id entry [] hEmpty
+
+/-- Touching `.digest` in a `CertifiedObject` `Patch` ALWAYS forces
+`standardCodeSlotObligation` into `pending`, preventing stale receipt reuse. -/
+theorem digest_patch_invalidates_slot
+    {plan : Object.Plan CodeSlotKey CodeSlotVal}
+    (cert : CertifiedObject CodeSlotKey CodeSlotVal plan)
+    (patch : Patch CodeSlotKey (fun k => Option (CodeSlotVal k)))
+    (hOwned : standardCodeSlotObligation ∈ cert.obligations)
+    (hTouched : CodeSlotKey.digest ∈ patch.touched) :
+    standardCodeSlotObligation ∈
+      pending (proofObjectOfInstance cert.instanceValue cert.obligations) patch :=
+  digest_patch_invalidates_realCodeSlotObligation
+    cert .subject .digest .receipt .probes id id id id patch hOwned hTouched
+
+/-- Touching only `.layerTag` (outside the four real-code binding slots) leaves
+`standardCodeSlotObligation` outside `pending` for zero-cost certificate reuse. -/
+theorem unrelated_layerTag_patch_preserves_slot
+    {plan : Object.Plan CodeSlotKey CodeSlotVal}
+    (cert : CertifiedObject CodeSlotKey CodeSlotVal plan)
+    (patch : Patch CodeSlotKey (fun k => Option (CodeSlotVal k)))
+    (hOnlyTag : ∀ key ∈ patch.touched, key = CodeSlotKey.layerTag)
+    (hNotFresh : standardCodeSlotObligation ∉ patch.obligations) :
+    standardCodeSlotObligation ∉
+      pending (proofObjectOfInstance cert.instanceValue cert.obligations) patch := by
+  apply unrelated_patch_preserves_empirical_obligation cert standardCodeSlotObligation patch _ hNotFresh
+  intro key hDep hTouched
+  have hEq := hOnlyTag key hTouched
+  subst hEq
+  simp [standardCodeSlotObligation, realCodeSlotObligation] at hDep
+
+end CodeBoundEntry
+
+end LeanPoo.Object

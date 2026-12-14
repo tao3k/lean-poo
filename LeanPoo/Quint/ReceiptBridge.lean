@@ -430,7 +430,14 @@ private def renderOneReceiptBlock (r : LiveReceiptRecord) : String :=
     , ""
     , s!"theorem {ident}_receipt_admitted :"
     , s!"    {ident}Receipt.admitted {ident}Subject {ident}Digest = true := by"
-    , "  decide" ]
+    , "  decide"
+    , ""
+    , s!"def {ident}Entry : CodeBoundEntry :="
+    , s!"  \{ layerName := \"{escapeLeanStr r.targetName}\""
+    , s!"    subject := {ident}Subject"
+    , s!"    probes := {ident}Probes"
+    , s!"    digest := {ident}Digest"
+    , s!"    receipt := {ident}Receipt }" ]
 
 /-- Render a self-contained, warning-free Lean 4 live receipt module with real
 content digests and kernel-checked `by decide` admission theorems. -/
@@ -448,22 +455,32 @@ def renderLiveReceiptsModule (ns : String) (spdxHeader : Bool)
     , "-- Regenerate via `leanpoo-quint --refute-suite ... --emit-receipts ...`."
     , ""
     , "import LeanPoo.Functional.EmpiricalRefutation"
+    , "import LeanPoo.Object.CodeBoundModule"
     , "import LeanPoo.Object.CodeContractSyntax"
     , ""
     , s!"namespace {ns}"
     , ""
     , "open LeanPoo.Functional.EmpiricalRefutation"
+    , "open LeanPoo.Object"
     , "open LeanPoo.Object.CodeContractSyntax"
     , "" ]
   let blocks := records.map renderOneReceiptBlock
   let subjNames := records.map fun r => s!"{sanitizeLeanIdent r.targetName}Subject"
+  let entryNames := records.map fun r => s!"{sanitizeLeanIdent r.targetName}Entry"
   let summary :=
     [ ""
     , "def allLiveSubjects : List CodeSubject :="
     , "  [ " ++ String.intercalate ", " subjNames ++ " ]"
     , ""
+    , "def allLiveEntries : List CodeBoundEntry :="
+    , "  [ " ++ String.intercalate ", " entryNames ++ " ]"
+    , ""
     , "theorem all_live_subjects_bound :"
     , "    allLiveSubjects.all CodeSubject.boundToRealCode = true := by"
+    , "  decide"
+    , ""
+    , "theorem all_live_entries_admitted :"
+    , "    allLiveEntries.all CodeBoundEntry.admitted = true := by"
     , "  decide"
     , ""
     , s!"end {ns}"
