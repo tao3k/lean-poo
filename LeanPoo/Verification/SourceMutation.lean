@@ -48,6 +48,10 @@ def defaultSourceMutantOperators : List (String × String × String) :=
     ("fxge-to-fxlt", "fx>=", "fx<"),
     ("fxlt-to-fxgt", "fx<", "fx>"),
     ("fxgt-to-fxlt", "fx>", "fx<"),
+    ("flle-to-flgt", "fl<=", "fl>"),
+    ("flge-to-fllt", "fl>=", "fl<"),
+    ("fllt-to-flgt", "fl<", "fl>"),
+    ("flgt-to-fllt", "fl>", "fl<"),
     ("le-to-gt", "<=", ">"),
     ("ge-to-lt", ">=", "<"),
     ("eq-to-ne", "==", "!=") ]
@@ -189,7 +193,7 @@ structure SourceMutationCacheIdentity where
 
 def SourceMutationCacheIdentity.canonicalString (id : SourceMutationCacheIdentity) : String :=
   String.intercalate "|"
-    [ "src-mutation-v1",
+    [ "src-mutation-v2",
       id.sourcePath,
       id.sourceHash,
       id.oracleHash,
@@ -316,5 +320,124 @@ def runGerbilSourceMutant (policy : GuardPolicy) (repoRoot tmpRoot : System.File
         else #[s!"[SRC-MUTANT-SURVIVED] mutant={m.name} file={m.sourcePath} original={m.original.trimAscii.toString} => {m.mutant.trimAscii.toString}"]
       pure ({ name := m.name, sourcePath := m.sourcePath, uniqueAnchor := true, killed := killed,
               timedOut := rOut.timedOut, oomKilled := rOut.oomKilled }, peak, logs)
+
+private def makeSuiteMutTempDir (tag : String) : IO System.FilePath := do
+  let now ← IO.monoNanosNow
+  let pid ← IO.Process.getPID
+  let p := System.FilePath.mk s!"/tmp/{tag}-{pid}-{now}"
+  IO.FS.createDirAll p
+  pure p
+
+/-- Run real production-source mutation refutation across every `--refute-suite`
+target's bound `.ss` files, executing each target's live ITF differential oracle
+against a real generated Quint trace in an isolated overlay directory. -/
+def runSuiteSourceMutationSweep (policy : GuardPolicy) (root : System.FilePath)
+    (outcomes : List RefuteSuiteOutcome) (mutantsPerFile : Nat)
+    (cacheDir? : Option System.FilePath) (strict : Bool) : IO UInt32 := do
+  let t0 ← IO.monoMsNow
+  let mut verdicts : List VerificationVerdict := []
+  let mut totalKilled : Nat := 0
+  let mut totalMutants : Nat := 0
+  let mut cachedSources : Nat := 0
+  let mut failedSources : Nat := 0
+  let mut peakRssMb : Nat := 0
+  for o in outcomes do
+    let e := o.entry
+    let ssSources := e.sourceFiles.filter (fun s => s.endsWith ".ss")
+    if ssSources.isEmpty then continue
+    let specFp := resolveUnderRoot root e.specPath
+    let specHash ←
+      if ← specFp.pathExists then
+        pure (hashString128 (← IO.FS.readFile specFp))
+      else
+        pure "missing"
+    let resolvedImplArgs := (e.implArgs.map fun a => (resolveUnderRoot root a).toString).toArray
+    let mut uncached : List (String × String × List SourceMutantSpec × String × SourceMutationCacheIdentity) := []
+    for src in ssSources do
+      let srcFp := resolveUnderRoot root src
+      if !(← srcFp.pathExists) then
+        failedSources := failedSources + 1
+        IO.eprintln s!"[SUITE-MUTATE-MISSING] target={e.name} source={src}"
+        continue
+      let srcBody ← IO.FS.readFile srcFp
+      let muts := discoverUniqueSourceMutants src srcBody mutantsPerFile
+      if muts.isEmpty then continue
+      let cid : SourceMutationCacheIdentity :=
+        { sourcePath := src
+          sourceHash := hashString128 srcBody
+          oracleHash := hashString128 s!"{o.targetDigest}|{specHash}|{e.mainMod}|{e.maxSteps}"
+          oracleCmd := e.implCmd
+          oracleArgs := e.implArgs
+          mutantsPerFile := mutantsPerFile }
+      let key := hashString128 cid.canonicalString
+      let mut hit := false
+      if let some cd := cacheDir? then
+        if ← (cd / System.FilePath.mk s!"{key}.ok").pathExists then
+          hit := true
+      if hit then
+        cachedSources := cachedSources + 1
+        totalKilled := totalKilled + muts.length
+        totalMutants := totalMutants + muts.length
+        let cachedVerdicts := muts.map fun m =>
+          { name := m.name, sourcePath := m.sourcePath, uniqueAnchor := true, killed := true }
+        verdicts := verdicts ++ [toSourceMutationVerdict s!"{e.name}:{src}" true cachedVerdicts]
+        IO.println s!"  [SUITE-MUTATE-CACHED] target={e.name} src={src} mutants={muts.length}/{muts.length}"
+      else
+        uncached := uncached ++ [(src, srcBody, muts, key, cid)]
+    if uncached.isEmpty then continue
+    let tmpDir ← makeSuiteMutTempDir s!"leanpoo-suite-mut-{e.name}"
+    try
+      let traceFile := tmpDir / "baseline-trace.itf.json"
+      let mut qArgs : Array String :=
+        #["run", s!"--max-steps={e.maxSteps}", "--max-samples=1", "--seed=1",
+          s!"--out-itf={traceFile}"]
+      if !e.mainMod.isEmpty then
+        qArgs := qArgs.push s!"--main={e.mainMod}"
+      qArgs := qArgs.push specFp.toString
+      let qOut ← runGuardedProcess policy "quint" qArgs
+      if qOut.peakRssMb > peakRssMb then peakRssMb := qOut.peakRssMb
+      let traceReady := qOut.exitCode == 0 && !qOut.timedOut && !qOut.oomKilled && (← traceFile.pathExists)
+      if !traceReady then
+        failedSources := failedSources + uncached.length
+        IO.eprintln s!"[SUITE-MUTATE-TRACE-FAIL] target={e.name} rc={qOut.exitCode}"
+        continue
+      let oracleArgs := resolvedImplArgs.push traceFile.toString
+      let mut srcIdx : Nat := 0
+      for (src, _, muts, key, cid) in uncached do
+        let srcTmp := tmpDir / s!"s-{srcIdx}"
+        let mut mVerdicts : Array SourceMutantVerdict := #[]
+        let mut mIdx : Nat := 0
+        for m in muts do
+          let (mv, rss, mLogs) ← runGerbilSourceMutant policy root srcTmp mIdx m e.implCmd oracleArgs
+          if rss > peakRssMb then peakRssMb := rss
+          for ln in mLogs do IO.eprintln ln
+          mVerdicts := mVerdicts.push mv
+          mIdx := mIdx + 1
+        let vList := mVerdicts.toList
+        let killed := (vList.filter SourceMutantVerdict.passed).length
+        let passed := sourceMutationCampaignPassed true vList
+        totalKilled := totalKilled + killed
+        totalMutants := totalMutants + vList.length
+        verdicts := verdicts ++ [toSourceMutationVerdict s!"{e.name}:{src}" true vList]
+        if passed then
+          if let some cd := cacheDir? then
+            IO.FS.createDirAll cd
+            let pid ← IO.Process.getPID
+            let tmp := cd / System.FilePath.mk s!".tmp-{key}-{pid}"
+            let dst := cd / System.FilePath.mk s!"{key}.ok"
+            IO.FS.writeFile tmp s!"target={e.name}\nsource={src}\nkilled={killed}/{vList.length}\nidentity={cid.canonicalString}\n"
+            IO.FS.rename tmp dst
+          IO.println s!"  [SUITE-MUTATE-KILLED] target={e.name} src={src} mutants={killed}/{vList.length}"
+        else
+          failedSources := failedSources + 1
+          IO.println s!"  [SUITE-MUTATE-SURVIVED] target={e.name} src={src} mutants={killed}/{vList.length}"
+        srcIdx := srcIdx + 1
+    finally
+      try IO.FS.removeDirAll tmpDir catch _ => pure ()
+  let survivors := totalMutants - totalKilled
+  let elapsed := (← IO.monoMsNow) - t0
+  let campaignOk := verificationCampaignPassed verdicts && failedSources == 0
+  IO.println s!"LEANPOO_SUITE_SOURCE_MUTATIONS_SUMMARY targets={outcomes.length} sources={verdicts.length} cached={cachedSources} killed={totalKilled}/{totalMutants} survived={survivors} campaign_ok={campaignOk} peak_rss_mb={peakRssMb} elapsed_ms={elapsed}"
+  pure (if !strict || campaignOk then 0 else 1)
 
 end LeanPoo.Verification

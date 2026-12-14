@@ -1,4 +1,5 @@
 import LeanPoo.Verification.Conformance
+import LeanPoo.Verification.SourceMutation
 import LeanPoo.Verification.ProbeAttestation
 import LeanPoo.Functional.EmpiricalRefutation
 
@@ -664,46 +665,61 @@ def runAuditCodeContractsCli (args : List String) : IO UInt32 := do
 /-- Wrapper around `--refute-suite` supporting `--emit-receipts <out.lean>`,
 `--receipt-namespace <Ns>`, `--spdx`, `--audit-lean <file.lean>`,
 `--audit-proof-dir <dir>`, `--exclude-proof <file.lean>`,
-`--require-theorem-witness`, and `--allow-placeholder-digests`. -/
+`--require-theorem-witness`, `--allow-placeholder-digests`,
+`--mutate-sources <K>`, `--source-mutation-cache-dir <dir>`, and
+`--strict-source-mutations`. -/
 def runRefuteSuiteBridgeCli (args : List String) : IO UInt32 := do
   let rec splitFlags (manifestPath rootDir receiptNs : String)
-      (emitPath? auditLean? proofDir? : Option String) (excludeProofs : List String)
-      (spdx strictDigests requireWitness : Bool) (coreArgs : List String) :
+      (emitPath? auditLean? proofDir? srcMutCacheDir? : Option String)
+      (excludeProofs : List String) (mutateSources : Nat)
+      (spdx strictDigests requireWitness strictSrcMut : Bool) (coreArgs : List String) :
       List String →
         IO (String × String × String × Option String × Option String × Option String ×
-            List String × Bool × Bool × Bool × List String)
+            Option String × List String × Nat × Bool × Bool × Bool × Bool × List String)
     | [] =>
-        pure (manifestPath, rootDir, receiptNs, emitPath?, auditLean?, proofDir?,
-              excludeProofs.reverse, spdx, strictDigests, requireWitness, coreArgs.reverse)
+        pure (manifestPath, rootDir, receiptNs, emitPath?, auditLean?, proofDir?, srcMutCacheDir?,
+              excludeProofs.reverse, mutateSources, spdx, strictDigests, requireWitness, strictSrcMut, coreArgs.reverse)
     | "--emit-receipts" :: v :: rest =>
-        splitFlags manifestPath rootDir receiptNs (some v) auditLean? proofDir? excludeProofs spdx strictDigests requireWitness coreArgs rest
+        splitFlags manifestPath rootDir receiptNs (some v) auditLean? proofDir? srcMutCacheDir? excludeProofs mutateSources spdx strictDigests requireWitness strictSrcMut coreArgs rest
     | "--receipt-namespace" :: v :: rest =>
-        splitFlags manifestPath rootDir v emitPath? auditLean? proofDir? excludeProofs spdx strictDigests requireWitness coreArgs rest
+        splitFlags manifestPath rootDir v emitPath? auditLean? proofDir? srcMutCacheDir? excludeProofs mutateSources spdx strictDigests requireWitness strictSrcMut coreArgs rest
     | "--audit-lean" :: v :: rest =>
-        splitFlags manifestPath rootDir receiptNs emitPath? (some v) proofDir? excludeProofs spdx strictDigests requireWitness coreArgs rest
+        splitFlags manifestPath rootDir receiptNs emitPath? (some v) proofDir? srcMutCacheDir? excludeProofs mutateSources spdx strictDigests requireWitness strictSrcMut coreArgs rest
     | "--audit-proof-dir" :: v :: rest =>
-        splitFlags manifestPath rootDir receiptNs emitPath? auditLean? (some v) excludeProofs spdx strictDigests requireWitness coreArgs rest
+        splitFlags manifestPath rootDir receiptNs emitPath? auditLean? (some v) srcMutCacheDir? excludeProofs mutateSources spdx strictDigests requireWitness strictSrcMut coreArgs rest
     | "--exclude-proof" :: v :: rest =>
-        splitFlags manifestPath rootDir receiptNs emitPath? auditLean? proofDir? (v :: excludeProofs) spdx strictDigests requireWitness coreArgs rest
+        splitFlags manifestPath rootDir receiptNs emitPath? auditLean? proofDir? srcMutCacheDir? (v :: excludeProofs) mutateSources spdx strictDigests requireWitness strictSrcMut coreArgs rest
+    | "--mutate-sources" :: v :: rest =>
+        splitFlags manifestPath rootDir receiptNs emitPath? auditLean? proofDir? srcMutCacheDir? excludeProofs (v.toNat?.getD mutateSources) spdx strictDigests requireWitness strictSrcMut coreArgs rest
+    | "--source-mutation-cache-dir" :: v :: rest =>
+        splitFlags manifestPath rootDir receiptNs emitPath? auditLean? proofDir? (some v) excludeProofs mutateSources spdx strictDigests requireWitness strictSrcMut coreArgs rest
+    | "--strict-source-mutations" :: rest =>
+        splitFlags manifestPath rootDir receiptNs emitPath? auditLean? proofDir? srcMutCacheDir? excludeProofs mutateSources spdx strictDigests requireWitness true coreArgs rest
     | "--require-theorem-witness" :: rest =>
-        splitFlags manifestPath rootDir receiptNs emitPath? auditLean? proofDir? excludeProofs spdx strictDigests true coreArgs rest
+        splitFlags manifestPath rootDir receiptNs emitPath? auditLean? proofDir? srcMutCacheDir? excludeProofs mutateSources spdx strictDigests true strictSrcMut coreArgs rest
     | "--spdx" :: rest =>
-        splitFlags manifestPath rootDir receiptNs emitPath? auditLean? proofDir? excludeProofs true strictDigests requireWitness coreArgs rest
+        splitFlags manifestPath rootDir receiptNs emitPath? auditLean? proofDir? srcMutCacheDir? excludeProofs mutateSources true strictDigests requireWitness strictSrcMut coreArgs rest
     | "--allow-placeholder-digests" :: rest =>
-        splitFlags manifestPath rootDir receiptNs emitPath? auditLean? proofDir? excludeProofs spdx false requireWitness coreArgs rest
+        splitFlags manifestPath rootDir receiptNs emitPath? auditLean? proofDir? srcMutCacheDir? excludeProofs mutateSources spdx false requireWitness strictSrcMut coreArgs rest
     | "--refute-suite" :: v :: rest =>
-        splitFlags v rootDir receiptNs emitPath? auditLean? proofDir? excludeProofs spdx strictDigests requireWitness (v :: "--refute-suite" :: coreArgs) rest
+        splitFlags v rootDir receiptNs emitPath? auditLean? proofDir? srcMutCacheDir? excludeProofs mutateSources spdx strictDigests requireWitness strictSrcMut (v :: "--refute-suite" :: coreArgs) rest
     | "--root" :: v :: rest =>
-        splitFlags manifestPath v receiptNs emitPath? auditLean? proofDir? excludeProofs spdx strictDigests requireWitness (v :: "--root" :: coreArgs) rest
+        splitFlags manifestPath v receiptNs emitPath? auditLean? proofDir? srcMutCacheDir? excludeProofs mutateSources spdx strictDigests requireWitness strictSrcMut (v :: "--root" :: coreArgs) rest
     | a :: rest =>
-        splitFlags manifestPath rootDir receiptNs emitPath? auditLean? proofDir? excludeProofs spdx strictDigests requireWitness (a :: coreArgs) rest
-  let (manifestPath, rootDir, receiptNs, emitPath?, auditLean?, proofDir?,
-       excludeProofs, spdx, strictDigests, requireWitness, coreArgs) ←
-    splitFlags "" "." "LiveRefutationReceipts" none none none [] false true false [] args
+        splitFlags manifestPath rootDir receiptNs emitPath? auditLean? proofDir? srcMutCacheDir? excludeProofs mutateSources spdx strictDigests requireWitness strictSrcMut (a :: coreArgs) rest
+  let (manifestPath, rootDir, receiptNs, emitPath?, auditLean?, proofDir?, srcMutCacheDir?,
+       excludeProofs, mutateSources, spdx, strictDigests, requireWitness, strictSrcMut, coreArgs) ←
+    splitFlags "" "." "LiveRefutationReceipts" none none none none [] 0 false true false false [] args
   let (rc, outcomes) ← runRefuteSuiteCliWithOutcomes coreArgs
   if rc != 0 then
     return rc
   let root := System.FilePath.mk rootDir
+  if mutateSources > 0 then
+    let policy : GuardPolicy := { timeoutMs := 60000, maxRssMb := 1024, rayonThreads := 1 }
+    let mutRc ← runSuiteSourceMutationSweep policy root outcomes mutateSources
+      (srcMutCacheDir?.map System.FilePath.mk) strictSrcMut
+    if mutRc != 0 then
+      return mutRc
   if let some outPath := emitPath? then
     let records : List LiveReceiptRecord :=
       outcomes.map fun o =>

@@ -237,6 +237,36 @@ theorem buildProductionOracleGraph_no_empty_oracles
     cases hF
     exact Bool.eq_false_iff.mpr hNotEmpty
 
+/-- Map a relative Scheme source file (e.g. `std/algorithms/foo.ss`) to its
+compiled Gerbil `.ssi` artifact under `<libDir>/<pkgPrefix>/...`. -/
+def compiledArtifactPath (libDir pkgPrefix sourcePath : String) : String :=
+  let stem :=
+    if sourcePath.endsWith ".ss" then
+      (sourcePath.dropEnd 3).toString
+    else
+      sourcePath
+  let libClean := if libDir.endsWith "/" then (libDir.dropEnd 1).toString else libDir
+  let prefClean := if pkgPrefix.endsWith "/" then (pkgPrefix.dropEnd 1).toString else pkgPrefix
+  libClean ++ "/" ++ prefClean ++ "/" ++ stem ++ ".ssi"
+
+theorem compiledArtifactPath_nonempty (libDir pkgPrefix sourcePath : String) :
+    (compiledArtifactPath libDir pkgPrefix sourcePath).isEmpty = false := by
+  unfold compiledArtifactPath
+  cases h : ((if libDir.endsWith "/" then (libDir.dropEnd 1).toString else libDir) ++ "/" ++
+             (if pkgPrefix.endsWith "/" then (pkgPrefix.dropEnd 1).toString else pkgPrefix) ++ "/" ++
+             (if sourcePath.endsWith ".ss" then (sourcePath.dropEnd 3).toString else sourcePath) ++ ".ssi").isEmpty with
+  | false => rfl
+  | true =>
+      have hEq := String.isEmpty_iff.mp h
+      have hLen := congrArg String.length hEq
+      simp at hLen
+
+/-- Top-level subsystem name for a relative source path (e.g. `std`, `runtime`, `kernel`). -/
+def subsystemOfPath (sourcePath : String) : String :=
+  match sourcePath.splitOn "/" with
+  | top :: _ => if top.isEmpty then "root" else top
+  | [] => "root"
+
 /-! ## 2. Whole-Repo Discovery & Guarded Parallel Mutation Verification CLI -/
 
 private partial def collectSchemeFilesRec (rootDir dir : System.FilePath) (testSuffix : String)
@@ -301,139 +331,179 @@ private def runOneDiscoveredMutationTarget (policy : GuardPolicy) (rootDir : Sys
     (cacheDir? : Option System.FilePath) (oracleCmd : String) (oraclePrefixArgs : Array String)
     (mutantsPerFile : Nat) (b : ProductionOracleBinding) : IO DiscoveredMutationResult := do
   let t0 ← IO.monoMsNow
-  let oracleTest := b.testFiles.headD ""
   let srcBody ← IO.FS.readFile (rootDir / b.sourcePath)
-  let testBody ← IO.FS.readFile (rootDir / oracleTest)
-  let oracleArgs := oraclePrefixArgs.push oracleTest
-  let id : SourceMutationCacheIdentity :=
-    { sourcePath := b.sourcePath
-      sourceHash := hashString128 srcBody
-      oracleHash := hashString128 testBody
-      oracleCmd := oracleCmd
-      oracleArgs := oracleArgs.toList
-      mutantsPerFile := mutantsPerFile }
-  let key := hashString128 id.canonicalString
+  let srcHash := hashString128 srcBody
   let mutants := discoverUniqueSourceMutants b.sourcePath srcBody mutantsPerFile
+  let candidates := b.testFiles.take 4
+  let primaryTest := candidates.headD ""
   if mutants.isEmpty then
     let elapsed := (← IO.monoMsNow) - t0
-    return { sourcePath := b.sourcePath, oracleTest := oracleTest, baselineOk := true,
+    return { sourcePath := b.sourcePath, oracleTest := primaryTest, baselineOk := true,
              cached := false, mutantsKilled := 0, mutantsTotal := 0,
              peakRssMb := 0, elapsedMs := elapsed, logs := #[] }
+  -- 1. Check content-addressed cache across ranked candidate oracles first.
   if let some cd := cacheDir? then
-    let rfp := cd / System.FilePath.mk s!"{key}.ok"
-    if ← rfp.pathExists then
+    for cand in candidates do
+      let candFp := rootDir / cand
+      if ← candFp.pathExists then
+        let testBody ← IO.FS.readFile candFp
+        let oArgs := oraclePrefixArgs.push cand
+        let cid : SourceMutationCacheIdentity :=
+          { sourcePath := b.sourcePath
+            sourceHash := srcHash
+            oracleHash := hashString128 testBody
+            oracleCmd := oracleCmd
+            oracleArgs := oArgs.toList
+            mutantsPerFile := mutantsPerFile }
+        let key := hashString128 cid.canonicalString
+        if ← (cd / System.FilePath.mk s!"{key}.ok").pathExists then
+          let elapsed := (← IO.monoMsNow) - t0
+          return { sourcePath := b.sourcePath, oracleTest := cand, baselineOk := true,
+                   cached := true, mutantsKilled := mutants.length, mutantsTotal := mutants.length,
+                   peakRssMb := 0, elapsedMs := elapsed, logs := #[] }
+  -- 2. Select the highest-affinity candidate oracle whose baseline passes cleanly.
+  let mut selected? : Option (String × Array String × SourceMutationCacheIdentity × String) := none
+  let mut peak : Nat := 0
+  let mut firstFailLogs : Array String := #[]
+  for cand in candidates do
+    if selected?.isNone then
+      let candFp := rootDir / cand
+      if ← candFp.pathExists then
+        let testBody ← IO.FS.readFile candFp
+        let oArgs := oraclePrefixArgs.push cand
+        let baseOut ← runGuardedProcess policy oracleCmd oArgs (some rootDir)
+        if baseOut.peakRssMb > peak then peak := baseOut.peakRssMb
+        let baseOk := baseOut.exitCode == 0 && !baseOut.timedOut && !baseOut.oomKilled
+        if baseOk then
+          let cid : SourceMutationCacheIdentity :=
+            { sourcePath := b.sourcePath
+              sourceHash := srcHash
+              oracleHash := hashString128 testBody
+              oracleCmd := oracleCmd
+              oracleArgs := oArgs.toList
+              mutantsPerFile := mutantsPerFile }
+          selected? := some (cand, oArgs, cid, hashString128 cid.canonicalString)
+        else if firstFailLogs.isEmpty then
+          firstFailLogs := firstFailLogs.push s!"[MUTATE-BASELINE-FAIL] src={b.sourcePath} test={cand} rc={baseOut.exitCode}"
+          if !baseOut.stderr.isEmpty then firstFailLogs := firstFailLogs.push baseOut.stderr
+  match selected? with
+  | none =>
       let elapsed := (← IO.monoMsNow) - t0
-      return { sourcePath := b.sourcePath, oracleTest := oracleTest, baselineOk := true,
-               cached := true, mutantsKilled := mutants.length, mutantsTotal := mutants.length,
-               peakRssMb := 0, elapsedMs := elapsed, logs := #[] }
-  let baseOut ← runGuardedProcess policy oracleCmd oracleArgs (some rootDir)
-  let mut peak := baseOut.peakRssMb
-  let baseOk := baseOut.exitCode == 0 && !baseOut.timedOut && !baseOut.oomKilled
-  let mut logs : Array String := #[]
-  if !baseOk then
-    logs := logs.push s!"[MUTATE-BASELINE-FAIL] src={b.sourcePath} test={oracleTest} rc={baseOut.exitCode}"
-    if !baseOut.stderr.isEmpty then logs := logs.push baseOut.stderr
-    let elapsed := (← IO.monoMsNow) - t0
-    return { sourcePath := b.sourcePath, oracleTest := oracleTest, baselineOk := false,
+      pure { sourcePath := b.sourcePath, oracleTest := primaryTest, baselineOk := false,
              cached := false, mutantsKilled := 0, mutantsTotal := mutants.length,
+             peakRssMb := peak, elapsedMs := elapsed, logs := firstFailLogs }
+  | some (oracleTest, oracleArgs, id, key) =>
+      let mut logs : Array String := #[]
+      let tmpDir ← makeMutTempDir "leanpoo-verify-mut"
+      let mut verdicts : Array SourceMutantVerdict := #[]
+      try
+        let mut idx : Nat := 0
+        for m in mutants do
+          let (mv, rss, mLogs) ← runGerbilSourceMutant policy rootDir tmpDir idx m oracleCmd oracleArgs
+          if rss > peak then peak := rss
+          logs := logs ++ mLogs
+          verdicts := verdicts.push mv
+          idx := idx + 1
+      finally
+        try IO.FS.removeDirAll tmpDir catch _ => pure ()
+      let vList := verdicts.toList
+      let killed := (vList.filter SourceMutantVerdict.passed).length
+      let passed := sourceMutationCampaignPassed true vList
+      if passed then
+        if let some cd := cacheDir? then
+          IO.FS.createDirAll cd
+          let pid ← IO.Process.getPID
+          let tmp := cd / System.FilePath.mk s!".tmp-{key}-{pid}"
+          let dst := cd / System.FilePath.mk s!"{key}.ok"
+          IO.FS.writeFile tmp s!"source={b.sourcePath}\noracle={oracleTest}\nkilled={killed}/{vList.length}\nidentity={id.canonicalString}\n"
+          IO.FS.rename tmp dst
+      let elapsed := (← IO.monoMsNow) - t0
+      pure { sourcePath := b.sourcePath, oracleTest := oracleTest, baselineOk := true,
+             cached := false, mutantsKilled := killed, mutantsTotal := vList.length,
              peakRssMb := peak, elapsedMs := elapsed, logs := logs }
-  let tmpDir ← makeMutTempDir "leanpoo-verify-mut"
-  let mut verdicts : Array SourceMutantVerdict := #[]
-  try
-    let mut idx : Nat := 0
-    for m in mutants do
-      let (mv, rss, mLogs) ← runGerbilSourceMutant policy rootDir tmpDir idx m oracleCmd oracleArgs
-      if rss > peak then peak := rss
-      logs := logs ++ mLogs
-      verdicts := verdicts.push mv
-      idx := idx + 1
-  finally
-    try IO.FS.removeDirAll tmpDir catch _ => pure ()
-  let vList := verdicts.toList
-  let killed := (vList.filter SourceMutantVerdict.passed).length
-  let passed := sourceMutationCampaignPassed true vList
-  if passed then
-    if let some cd := cacheDir? then
-      IO.FS.createDirAll cd
-      let pid ← IO.Process.getPID
-      let tmp := cd / System.FilePath.mk s!".tmp-{key}-{pid}"
-      let dst := cd / System.FilePath.mk s!"{key}.ok"
-      IO.FS.writeFile tmp s!"source={b.sourcePath}\noracle={oracleTest}\nkilled={killed}/{vList.length}\nidentity={id.canonicalString}\n"
-      IO.FS.rename tmp dst
-  let elapsed := (← IO.monoMsNow) - t0
-  pure { sourcePath := b.sourcePath, oracleTest := oracleTest, baselineOk := true,
-         cached := false, mutantsKilled := killed, mutantsTotal := vList.length,
-         peakRssMb := peak, elapsedMs := elapsed, logs := logs }
+
+private def matchesOnlyFilters (filters : List String) (path : String) : Bool :=
+  if filters.isEmpty then true
+  else filters.any fun pat => (path.splitOn pat).length > 1
 
 /-- CLI mode `--verify-mutations`: auto-discovers `(production .ss -> existing test)`
 mappings across the repository and runs isolated real-code mutation verification
 directly against existing native tests (`gxtest` / `gxi`) under `ProcessGuard`. -/
 def runVerifyMutationsCli (args : List String) : IO UInt32 := do
   let rec parse (rootStr pkgPrefix oracleCmd : String) (oraclePrefix : Array String)
-      (testDirs : Array String) (onlyFilter? : Option String) (cacheDir? : Option String)
+      (testDirs : Array String) (onlyFilters : Array String)
+      (compiledLibDir? cacheDir? : Option String)
       (maxFiles mutantsPerFile workers timeoutMs maxRssMb : Nat)
       (listOnly noCache strict quiet : Bool) :
       List String →
-        IO (String × String × String × Array String × Array String × Option String ×
-            Option String × Nat × Nat × Nat × Nat × Nat × Bool × Bool × Bool × Bool)
+        IO (String × String × String × Array String × Array String × Array String ×
+            Option String × Option String × Nat × Nat × Nat × Nat × Nat × Bool × Bool × Bool × Bool)
     | [] =>
-        pure (rootStr, pkgPrefix, oracleCmd, oraclePrefix, testDirs, onlyFilter?, cacheDir?,
-              maxFiles, mutantsPerFile, workers, timeoutMs, maxRssMb, listOnly, noCache, strict, quiet)
+        pure (rootStr, pkgPrefix, oracleCmd, oraclePrefix, testDirs, onlyFilters, compiledLibDir?,
+              cacheDir?, maxFiles, mutantsPerFile, workers, timeoutMs, maxRssMb, listOnly, noCache, strict, quiet)
     | "--verify-mutations" :: rest =>
-        parse rootStr pkgPrefix oracleCmd oraclePrefix testDirs onlyFilter? cacheDir? maxFiles mutantsPerFile workers timeoutMs maxRssMb listOnly noCache strict quiet rest
+        parse rootStr pkgPrefix oracleCmd oraclePrefix testDirs onlyFilters compiledLibDir? cacheDir? maxFiles mutantsPerFile workers timeoutMs maxRssMb listOnly noCache strict quiet rest
     | "--root" :: v :: rest =>
-        parse v pkgPrefix oracleCmd oraclePrefix testDirs onlyFilter? cacheDir? maxFiles mutantsPerFile workers timeoutMs maxRssMb listOnly noCache strict quiet rest
+        parse v pkgPrefix oracleCmd oraclePrefix testDirs onlyFilters compiledLibDir? cacheDir? maxFiles mutantsPerFile workers timeoutMs maxRssMb listOnly noCache strict quiet rest
     | "--pkg-prefix" :: v :: rest =>
-        parse rootStr v oracleCmd oraclePrefix testDirs onlyFilter? cacheDir? maxFiles mutantsPerFile workers timeoutMs maxRssMb listOnly noCache strict quiet rest
+        parse rootStr v oracleCmd oraclePrefix testDirs onlyFilters compiledLibDir? cacheDir? maxFiles mutantsPerFile workers timeoutMs maxRssMb listOnly noCache strict quiet rest
     | "--test-dir" :: v :: rest =>
-        parse rootStr pkgPrefix oracleCmd oraclePrefix (testDirs.push v) onlyFilter? cacheDir? maxFiles mutantsPerFile workers timeoutMs maxRssMb listOnly noCache strict quiet rest
+        parse rootStr pkgPrefix oracleCmd oraclePrefix (testDirs.push v) onlyFilters compiledLibDir? cacheDir? maxFiles mutantsPerFile workers timeoutMs maxRssMb listOnly noCache strict quiet rest
     | "--oracle-cmd" :: v :: rest =>
-        parse rootStr pkgPrefix v oraclePrefix testDirs onlyFilter? cacheDir? maxFiles mutantsPerFile workers timeoutMs maxRssMb listOnly noCache strict quiet rest
+        parse rootStr pkgPrefix v oraclePrefix testDirs onlyFilters compiledLibDir? cacheDir? maxFiles mutantsPerFile workers timeoutMs maxRssMb listOnly noCache strict quiet rest
     | "--oracle-arg" :: v :: rest =>
-        parse rootStr pkgPrefix oracleCmd (oraclePrefix.push v) testDirs onlyFilter? cacheDir? maxFiles mutantsPerFile workers timeoutMs maxRssMb listOnly noCache strict quiet rest
+        parse rootStr pkgPrefix oracleCmd (oraclePrefix.push v) testDirs onlyFilters compiledLibDir? cacheDir? maxFiles mutantsPerFile workers timeoutMs maxRssMb listOnly noCache strict quiet rest
     | "--only" :: v :: rest =>
-        parse rootStr pkgPrefix oracleCmd oraclePrefix testDirs (some v) cacheDir? maxFiles mutantsPerFile workers timeoutMs maxRssMb listOnly noCache strict quiet rest
+        let parts := (v.splitOn ",").filter (fun s => !s.isEmpty)
+        parse rootStr pkgPrefix oracleCmd oraclePrefix testDirs (onlyFilters ++ parts.toArray) compiledLibDir? cacheDir? maxFiles mutantsPerFile workers timeoutMs maxRssMb listOnly noCache strict quiet rest
+    | "--compiled-lib-dir" :: v :: rest =>
+        parse rootStr pkgPrefix oracleCmd oraclePrefix testDirs onlyFilters (some v) cacheDir? maxFiles mutantsPerFile workers timeoutMs maxRssMb listOnly noCache strict quiet rest
     | "--cache-dir" :: v :: rest =>
-        parse rootStr pkgPrefix oracleCmd oraclePrefix testDirs onlyFilter? (some v) maxFiles mutantsPerFile workers timeoutMs maxRssMb listOnly noCache strict quiet rest
+        parse rootStr pkgPrefix oracleCmd oraclePrefix testDirs onlyFilters compiledLibDir? (some v) maxFiles mutantsPerFile workers timeoutMs maxRssMb listOnly noCache strict quiet rest
     | "--max-files" :: v :: rest =>
-        parse rootStr pkgPrefix oracleCmd oraclePrefix testDirs onlyFilter? cacheDir? (v.toNat?.getD maxFiles) mutantsPerFile workers timeoutMs maxRssMb listOnly noCache strict quiet rest
+        parse rootStr pkgPrefix oracleCmd oraclePrefix testDirs onlyFilters compiledLibDir? cacheDir? (v.toNat?.getD maxFiles) mutantsPerFile workers timeoutMs maxRssMb listOnly noCache strict quiet rest
     | "--mutants-per-file" :: v :: rest =>
-        parse rootStr pkgPrefix oracleCmd oraclePrefix testDirs onlyFilter? cacheDir? maxFiles (max 1 (v.toNat?.getD mutantsPerFile)) workers timeoutMs maxRssMb listOnly noCache strict quiet rest
+        parse rootStr pkgPrefix oracleCmd oraclePrefix testDirs onlyFilters compiledLibDir? cacheDir? maxFiles (max 1 (v.toNat?.getD mutantsPerFile)) workers timeoutMs maxRssMb listOnly noCache strict quiet rest
     | "--workers" :: v :: rest =>
-        parse rootStr pkgPrefix oracleCmd oraclePrefix testDirs onlyFilter? cacheDir? maxFiles mutantsPerFile (max 1 (v.toNat?.getD workers)) timeoutMs maxRssMb listOnly noCache strict quiet rest
+        parse rootStr pkgPrefix oracleCmd oraclePrefix testDirs onlyFilters compiledLibDir? cacheDir? maxFiles mutantsPerFile (max 1 (v.toNat?.getD workers)) timeoutMs maxRssMb listOnly noCache strict quiet rest
     | "--timeout-ms" :: v :: rest =>
-        parse rootStr pkgPrefix oracleCmd oraclePrefix testDirs onlyFilter? cacheDir? maxFiles mutantsPerFile workers (v.toNat?.getD timeoutMs) maxRssMb listOnly noCache strict quiet rest
+        parse rootStr pkgPrefix oracleCmd oraclePrefix testDirs onlyFilters compiledLibDir? cacheDir? maxFiles mutantsPerFile workers (v.toNat?.getD timeoutMs) maxRssMb listOnly noCache strict quiet rest
     | "--max-rss-mb" :: v :: rest =>
-        parse rootStr pkgPrefix oracleCmd oraclePrefix testDirs onlyFilter? cacheDir? maxFiles mutantsPerFile workers timeoutMs (v.toNat?.getD maxRssMb) listOnly noCache strict quiet rest
+        parse rootStr pkgPrefix oracleCmd oraclePrefix testDirs onlyFilters compiledLibDir? cacheDir? maxFiles mutantsPerFile workers timeoutMs (v.toNat?.getD maxRssMb) listOnly noCache strict quiet rest
     | "--list" :: rest =>
-        parse rootStr pkgPrefix oracleCmd oraclePrefix testDirs onlyFilter? cacheDir? maxFiles mutantsPerFile workers timeoutMs maxRssMb true noCache strict quiet rest
+        parse rootStr pkgPrefix oracleCmd oraclePrefix testDirs onlyFilters compiledLibDir? cacheDir? maxFiles mutantsPerFile workers timeoutMs maxRssMb true noCache strict quiet rest
     | "--no-cache" :: rest =>
-        parse rootStr pkgPrefix oracleCmd oraclePrefix testDirs onlyFilter? cacheDir? maxFiles mutantsPerFile workers timeoutMs maxRssMb listOnly true strict quiet rest
+        parse rootStr pkgPrefix oracleCmd oraclePrefix testDirs onlyFilters compiledLibDir? cacheDir? maxFiles mutantsPerFile workers timeoutMs maxRssMb listOnly true strict quiet rest
     | "--strict" :: rest =>
-        parse rootStr pkgPrefix oracleCmd oraclePrefix testDirs onlyFilter? cacheDir? maxFiles mutantsPerFile workers timeoutMs maxRssMb listOnly noCache true quiet rest
+        parse rootStr pkgPrefix oracleCmd oraclePrefix testDirs onlyFilters compiledLibDir? cacheDir? maxFiles mutantsPerFile workers timeoutMs maxRssMb listOnly noCache true quiet rest
     | "--quiet" :: rest =>
-        parse rootStr pkgPrefix oracleCmd oraclePrefix testDirs onlyFilter? cacheDir? maxFiles mutantsPerFile workers timeoutMs maxRssMb listOnly noCache strict true rest
+        parse rootStr pkgPrefix oracleCmd oraclePrefix testDirs onlyFilters compiledLibDir? cacheDir? maxFiles mutantsPerFile workers timeoutMs maxRssMb listOnly noCache strict true rest
     | other :: _ =>
         throw (IO.userError s!"Unknown --verify-mutations CLI flag: {other}")
-  let (rootStr, pkgPrefix, oracleCmd, oraclePrefix, testDirs, onlyFilter?, cacheDir?,
+  let (rootStr, pkgPrefix, oracleCmd, oraclePrefix, testDirs, onlyFilters, compiledLibDir?, cacheDir?,
        maxFiles, mutantsPerFile, workers, timeoutMs, maxRssMb, listOnly, noCache, strict, quiet) ←
-    parse "." "" "gxtest" #[] #[] none none 0 2 4 60000 1024 false false false false args
+    parse "." "" "gxtest" #[] #[] #[] none none 0 2 4 60000 1024 false false false false args
   if pkgPrefix.isEmpty || testDirs.isEmpty then
-    IO.eprintln "Usage: leanpoo-verify --verify-mutations --pkg-prefix <pkg> --test-dir <dir>... [--root <dir>] [--oracle-cmd gxtest] [--only <substr>] [--max-files N] [--mutants-per-file K] [--cache-dir <dir>] [--workers N] [--list] [--strict]"
+    IO.eprintln "Usage: leanpoo-verify --verify-mutations --pkg-prefix <pkg> --test-dir <dir>... [--root <dir>] [--compiled-lib-dir <dir>] [--oracle-cmd gxtest] [--only <substr>...] [--max-files N] [--mutants-per-file K] [--cache-dir <dir>] [--workers N] [--list] [--strict]"
     return 2
   let t0 ← IO.monoMsNow
   let rootDir := System.FilePath.mk rootStr
   let allBindings ← discoverProductionOracleGraph rootDir pkgPrefix testDirs.toList
-  let filtered :=
-    match onlyFilter? with
-    | none => allBindings
-    | some pat => allBindings.filter fun b => (b.sourcePath.splitOn pat).length > 1
+  let mut compiledBindings : List ProductionOracleBinding := allBindings
+  if let some libDir := compiledLibDir? then
+    let libBase := if libDir.startsWith "/" then libDir else (rootDir / libDir).toString
+    let mut kept : List ProductionOracleBinding := []
+    for b in allBindings do
+      if ← (System.FilePath.mk (compiledArtifactPath libBase pkgPrefix b.sourcePath)).pathExists then
+        kept := b :: kept
+    compiledBindings := kept.reverse
+  let filtered := compiledBindings.filter fun b => matchesOnlyFilters onlyFilters.toList b.sourcePath
   let selected := if maxFiles > 0 then filtered.take maxFiles else filtered
   if listOnly then
     for b in selected do
       IO.println s!"  {b.sourcePath} -> {b.testFiles.length} test(s) [primary={b.testFiles.headD ""}]"
     let elapsed := (← IO.monoMsNow) - t0
-    IO.println s!"LEANPOO_VERIFY_DISCOVERY_SUMMARY total_bound_sources={allBindings.length} selected={selected.length} elapsed_ms={elapsed}"
+    IO.println s!"LEANPOO_VERIFY_DISCOVERY_SUMMARY total_bound_sources={allBindings.length} compiled={compiledBindings.length} selected={selected.length} elapsed_ms={elapsed}"
     return 0
   if selected.isEmpty then
     IO.eprintln s!"[VERIFY-MUTATIONS-ERROR] No production-to-test bindings matched in {rootStr}"
@@ -467,12 +537,15 @@ def runVerifyMutationsCli (args : List String) : IO UInt32 := do
   let mut baseFails : Nat := 0
   let mut cachedCount : Nat := 0
   let mut peakRssMb : Nat := 0
+  let mut subNames : List String := []
   for r in results do
     totalKilled := totalKilled + r.mutantsKilled
     totalMutants := totalMutants + r.mutantsTotal
     if !r.baselineOk then baseFails := baseFails + 1
     if r.cached then cachedCount := cachedCount + 1
     if r.peakRssMb > peakRssMb then peakRssMb := r.peakRssMb
+    let sub := subsystemOfPath r.sourcePath
+    if !subNames.contains sub then subNames := subNames ++ [sub]
     for ln in r.logs do IO.eprintln ln
     if !quiet || !r.baselineOk || r.mutantsKilled < r.mutantsTotal then
       let tag :=
@@ -480,9 +553,15 @@ def runVerifyMutationsCli (args : List String) : IO UInt32 := do
         else if r.mutantsKilled == r.mutantsTotal then "KILLED"
         else "SURVIVED"
       IO.println s!"  [{tag}] {r.sourcePath} oracle={r.oracleTest} mutants={r.mutantsKilled}/{r.mutantsTotal} cached={r.cached} rss={r.peakRssMb}MB elapsed_ms={r.elapsedMs}"
+  for sub in subNames do
+    let rs := results.toList.filter (fun r => subsystemOfPath r.sourcePath == sub)
+    let sk := rs.foldl (fun acc r => acc + r.mutantsKilled) 0
+    let sm := rs.foldl (fun acc r => acc + r.mutantsTotal) 0
+    let sb := (rs.filter (fun r => !r.baselineOk)).length
+    IO.println s!"  [SUBSYSTEM] {sub} tested={rs.length} baseline_failed={sb} killed={sk}/{sm} survived={sm - sk}"
   let survivors := totalMutants - totalKilled
   let elapsed := (← IO.monoMsNow) - t0
-  IO.println s!"LEANPOO_VERIFY_MUTATIONS_SUMMARY discovered={allBindings.length} tested={results.size} cached={cachedCount} baseline_failed={baseFails} killed={totalKilled}/{totalMutants} survived={survivors} peak_rss_mb={peakRssMb} elapsed_ms={elapsed}"
+  IO.println s!"LEANPOO_VERIFY_MUTATIONS_SUMMARY discovered={allBindings.length} compiled={compiledBindings.length} tested={results.size} cached={cachedCount} baseline_failed={baseFails} killed={totalKilled}/{totalMutants} survived={survivors} peak_rss_mb={peakRssMb} elapsed_ms={elapsed}"
   let ok := baseFails == 0 && (!strict || survivors == 0)
   pure (if ok then 0 else 1)
 

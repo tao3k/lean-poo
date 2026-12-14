@@ -20,11 +20,14 @@ private def sampleProdSource : String :=
   "(def (bound-ok? n cap)\n" ++
   "  (if (fx<= n cap) #t #f))\n" ++
   "(def (floor-ok? x lo)\n" ++
-  "  (if (fx>= x lo) #t #f))\n"
+  "  (if (fl>= x lo) #t #f))\n"
 
 #guard (discoverUniqueSourceMutants "std/algorithms/bound.ss" sampleProdSource 2).length == 2
 #guard (discoverUniqueSourceMutants "std/algorithms/bound.ss" sampleProdSource 2).all fun m =>
   countOccurrences sampleProdSource m.original == 1
+#guard compiledArtifactPath ".gerbil/lib" "tao3k/kontinuum" "std/algorithms/bound.ss" ==
+  ".gerbil/lib/tao3k/kontinuum/std/algorithms/bound.ssi"
+#guard subsystemOfPath "runtime/residency/governor.ss" == "runtime"
 
 private def sampleTestSource : String :=
   ";; (import :tao3k/kontinuum/std/ignored-comment)\n" ++
@@ -103,5 +106,6 @@ example :
 #print axioms LeanPoo.Verification.sourceMutationCache_invalidated_by_oracle_change
 #print axioms LeanPoo.Verification.extractPackageImports_all_nonempty
 #print axioms LeanPoo.Verification.buildProductionOracleGraph_no_empty_oracles
+#print axioms LeanPoo.Verification.compiledArtifactPath_nonempty
 
 end Tests.Verification
