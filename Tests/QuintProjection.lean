@@ -359,6 +359,33 @@ private def sampleInlineJobs : List LeanPoo.Quint.QuintCheckJob :=
 #guard !(sampleInlineJobs.any (fun j => j.stepAction? == some "stepAdvanceLayer"))
 #guard !(sampleInlineJobs.any (fun j => j.stepAction? == some "stepHelper__mut"))
 
+-- Regression: multi-module `.extension` artifacts with `companionModules` render
+-- all modules and derive `[POS-TEST]` jobs for both `positive` and every companion.
+private def multiModCompSpec : QntSpec :=
+  QntSpec.stack
+    [ QntSpec.addRuns
+        [ { name := "compTraceTest",
+            steps := [.call "compBad" [], .expect (.not (.var "invAll"))] } ],
+      QntSpec.addActions
+        [ { name := "compBad", guards := [], updates := [("z", .int 1)], includeInStep := false } ] ]
+    (QntSpec.inheritFromFile "comp_ext" "./existing" "existing_mod2" ["z"])
+
+private def multiModArtifact : QntArtifact :=
+  { relPath := "multi_ext.qnt"
+    positive := inheritedExtSpec
+    companionModules := [multiModCompSpec] }
+
+private def multiModRendered : String := multiModArtifact.render
+private def multiModJobs : List LeanPoo.Quint.QuintCheckJob :=
+  multiModArtifact.toCheckJobs (includeTlc := false) (includeApalache := false)
+    (includeMutants := false) (includeTest := true) (includeSim := false)
+
+#guard (multiModRendered.splitOn "module ext_over_existing").length == 2
+#guard (multiModRendered.splitOn "module comp_ext").length == 2
+#guard multiModJobs.length == 2
+#guard multiModJobs.any (fun j => j.mainModule? == some "ext_over_existing" && j.backend == .test)
+#guard multiModJobs.any (fun j => j.mainModule? == some "comp_ext" && j.backend == .test)
+
 #print axioms beginAcquire_frame_disjoint
 #print axioms mutantForgetOddSeq_preserves_oracle
 #print axioms product_ledger_actions_frame_audit_vars
@@ -370,5 +397,6 @@ private def sampleInlineJobs : List LeanPoo.Quint.QuintCheckJob :=
 #print axioms LeanPoo.Quint.isInlineMutantStepName_excludes_internal_mut
 #print axioms LeanPoo.Quint.quint_cache_invalidated_by_step_change
 #print axioms LeanPoo.Quint.jobGuard_trace_sound
+#print axioms LeanPoo.Quint.QntArtifact.toCheckJobs_extension_companions_len
 
 end LeanPoo.Tests.QuintProjection

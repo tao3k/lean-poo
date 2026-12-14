@@ -461,11 +461,14 @@ end BoundedQuintProjection
 /-- One repository-relative Quint file generated deterministically from a
 `LeanPoo.Quint` POO single-source-of-truth specification. When `deltaBase` is
 `some baseName`, renders via `emitDeltaSuite` using native `import <baseName>.*`
-to avoid duplicating unchanged actions across derived mutant modules. -/
+to avoid duplicating unchanged actions across derived mutant modules.
+Optional `companionModules` hold additional positive modules emitted into the
+same `.qnt` file (e.g. sibling `.extension` overlays for a multi-module base). -/
 structure QntArtifact where
   relPath : String
   header : String := ""
   positive : QntSpec
+  companionModules : List QntSpec := []
   mutants : List QntSpec := []
   deltaBase : Option String := none
   deriving Repr
@@ -473,8 +476,11 @@ structure QntArtifact where
 /-- Render the exact byte-deterministic `.qnt` source for `a`. -/
 def QntArtifact.render (a : QntArtifact) : String :=
   match a.deltaBase with
-  | some baseName => emitDeltaSuite a.header baseName a.positive a.mutants
-  | none => emitSuite a.header a.positive a.mutants
+  | some baseName =>
+      let base := emitDeltaSuite a.header baseName a.positive a.mutants
+      if a.companionModules.isEmpty then base
+      else base ++ "\n" ++ joinWith "\n\n" (a.companionModules.map QntSpec.emitModule) ++ "\n"
+  | none => emitSuite a.header a.positive (a.companionModules ++ a.mutants)
 
 /-- Construct a `QntArtifact` directly from any `BoundedQuintProjection`. -/
 def BoundedQuintProjection.toArtifact {State Effect : Type}
