@@ -693,3 +693,13 @@ publication. The corresponding guides describe universal proof boundaries.
 
 - [[file:QueueSelection.lean][QueueSelection]] checks 96 scenarios across four cost profiles, exact reference
   counters, both candidate ceilings, scalar oracles and topology-based engines.
+
+- [[file:ObjectStyle.lean][ObjectStyle]] checks Scheme-POO-inspired Lean-idiomatic prototype syntax
+  (~proto~, ~extend~, ~mixProto~, ~slot~), definitional equality to raw ~Object.define~,
+  C4 diamond final-self and conditional ~super ()~ evaluation, disjoint-family composition,
+  and ~derive_dictionary~ record mixin stacking with ~DictionaryBridge~ commutation.
+
+- [[file:ProtocolRefinement.lean][ProtocolRefinement]] checks reusable record-style ~Protocol~ traits (ownership
+  transfer, monotonic publication, atomic reference counting), stuttering-or-step forward
+  simulations (~ProtocolRefinement~), transitive 2-hop refinement, product refinements,
+  composable guard mixins, and single-key / multi-key batch ~ProofObject~ registry reuse.

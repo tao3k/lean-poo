@@ -1143,3 +1143,25 @@ law. The ordinary compiler's ~computeNode~ and ~resolveNode~ have not yet been
 proved to establish this invariant. Binding ~mostSpecificSuffix~ selection,
 parent deduplication, reachable validation, and recursive table population to
 ~GraphTrace~ remains open, as does ordinary graph compiler completeness.
+
+* Scoped object-extension syntax and protocol refinement
+
+Import ~LeanPoo.Object.Style~ with ~open scoped LeanPoo.Object.Style~ to author
+prototypes using compact Scheme-POO-inspired Lean forms (~proto~, ~extend~,
+~mixProto~, ~spec~, and ~slot~) that desugar directly to ~Object.define~,
+~Memoized.defineWith~, ~Memoized.extendWith~, ~Memoized.defineFrom~, and
+~Declaration.Builder~. Record-style ~derive_dictionary~ prototype classes compose
+through ~stackProto~.
+
+~LeanPoo.Proof.Protocol~ packages state-transition invariants as a
+~derive_dictionary~ record class with composable ~guardMixin~,
+~strengthenInvMixin~, ~stackMixins~, and independent ~Protocol.product~
+combinators over ~EffectSystem~ traces. ~LeanPoo.Proof.Refinement~ adds
+stuttering-or-step forward simulations (~ProtocolRefinement~) with pullback
+~trace_sound~, transitive ~compose~, ~withGuard~, and ~product~.
+~LeanPoo.Proof.Registry~ lifts single-key obligations (~singleKeyObligation~,
+~registryObligations~) to universal single-key (~registry_patch_preserves_certificate~)
+and batch (~registry_batch_preserves_certificate~) certificate reuse. See
+[[file:../Examples/ProtocolComposition.lean][ProtocolComposition.lean]],
+[[file:../Tests/ObjectStyle.lean][ObjectStyle.lean]], and
+[[file:../Tests/ProtocolRefinement.lean][ProtocolRefinement.lean]].

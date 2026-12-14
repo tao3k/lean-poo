@@ -236,6 +236,7 @@ check-compose: check-object
         LeanPoo.Object.Memo \
         LeanPoo.Object.StrictBuilder \
         LeanPoo.Object.Definition \
+        LeanPoo.Object.Style \
         LeanPoo.Object.Nested \
         LeanPoo.Object.SpecificationComposition \
         LeanPoo.Object.SharedFamily \
@@ -262,7 +263,10 @@ check-proof: check-compose
         LeanPoo.Proof.Object \
         LeanPoo.Proof.Revision \
         LeanPoo.Proof.Runtime \
-        LeanPoo.Proof.Product
+        LeanPoo.Proof.Product \
+        LeanPoo.Proof.Protocol \
+        LeanPoo.Proof.Refinement \
+        LeanPoo.Proof.Registry
 
 # Exercise the public invalidation report over a large independent corpus.
 check-proof-reuse:
@@ -433,6 +437,7 @@ _check-examples:
     {{lean}} Examples/Renaming.lean
     {{lean}} Examples/ClassMigration.lean
     {{lean}} Examples/CertifiedInvalidation.lean
+    {{lean}} Examples/ProtocolComposition.lean
     timeout --signal=TERM --kill-after=3s 30s {{lean}} -M 2048 -T 10000000 Examples/TargetAndWrapping.lean
 
 # Check every behavioral and proof contract.
@@ -647,6 +652,8 @@ _check-contracts:
     {{lean}} Tests/ClassMigration.lean
     timeout --signal=TERM --kill-after=3s 30s {{lean}} -M 2048 -T 10000000 Tests/TargetPolicies.lean
     {{lean}} Tests/NestedPrototype.lean
+    {{lean}} Tests/ObjectStyle.lean
+    {{lean}} Tests/ProtocolRefinement.lean
 
 # Check diagnostic contracts in a bounded Lean process.
 check-debug verbose="false":

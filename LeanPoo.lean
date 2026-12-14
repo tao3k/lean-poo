@@ -225,6 +225,10 @@ import LeanPoo.Proof.Revision
 import LeanPoo.Proof.Runtime
 import LeanPoo.Proof.Batch
 import LeanPoo.Proof.Product
+import LeanPoo.Proof.Protocol
+import LeanPoo.Proof.Refinement
+import LeanPoo.Proof.Registry
+import LeanPoo.Object.Style
 import LeanPoo.Object.Debug
 
 import LeanPoo.Functional.Transformation

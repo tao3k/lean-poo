@@ -105,7 +105,10 @@ class CheckAtomsTests(unittest.TestCase):
         files = [atom['file'] for partition in partitions for atom in partition]
         self.assertEqual(len(files), len(set(files)))
         self.assertEqual(set(files), {atom['file'] for atom in atoms})
-        self.assertEqual(len(files), 362)
+        self.assertEqual(len(files), 365)
+        self.assertIn('Tests/ObjectStyle.lean', files)
+        self.assertIn('Tests/ProtocolRefinement.lean', files)
+        self.assertIn('Examples/ProtocolComposition.lean', files)
         self.assertIn('Tests/GraphAlgorithms.lean', files)
         self.assertIn('Examples/CheckedTransfer.lean', files)
         self.assertIn('Tests/C4Prepared.lean', files)
