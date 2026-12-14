@@ -307,10 +307,12 @@ private def emitDeltaMutantChild (baseName : String) (positive mutant : QntSpec)
       mutant.stepActions.any (fun a => a.name == p.name))
   let stepBlock :=
     if overriddenNames.isEmpty && allPosInStep then
-      let addedStep := renamedDeltas.filter QntAction.includeInStep
+      let promotedStep := mutant.stepActions.filter (fun a =>
+        !overriddenNames.contains a.name &&
+          !(positive.stepActions.any (fun p => p.name == a.name)))
       let posCallTexts := positive.stepCalls.map QntExpr.emit
       let extraCalls := mutant.stepCalls.filter (fun e => !posCallTexts.contains e.emit)
-      let addedArms := addedStep.map emitStepArm ++ extraCalls.map (fun e => s!"    {e.emit},")
+      let addedArms := promotedStep.map emitStepArm ++ extraCalls.map (fun e => s!"    {e.emit},")
       if addedArms.isEmpty then "  action step = baseStep"
       else
         let arms := "    baseStep," :: addedArms

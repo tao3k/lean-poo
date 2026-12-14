@@ -158,6 +158,23 @@ private def guardedLookupSpec : QntSpec :=
 private def guardedLookupText : String := guardedLookupSpec.emitModule
 #guard (guardedLookupText.splitOn "k.in(m.keys()),\n    val cur = m.get(k)\n    all {").length == 2
 #guard (guardedLookupText.splitOn "touch(1),\n    touch(2),").length == 2
+
+private def promotedDeltaBase : QntSpec :=
+  QntSpec.stack
+    [ QntSpec.addActions
+        [ { name := "helperFault", updates := [("x", .int 1)], includeInStep := false },
+          { name := "okStep", updates := [("x", .int 0)] } ],
+      QntSpec.addVars [{ name := "x", ty := .int, init := .int 0 }] ]
+    (QntSpec.empty "promoted_delta_pos")
+
+private def promotedDeltaMut : QntSpec :=
+  QntSpec.deriveMutant promotedDeltaBase "neg_promoted_helper"
+    [ QntSpec.setActionInStep "helperFault" true ]
+
+private def promotedDeltaText : String :=
+  LeanPoo.Quint.emitDeltaSuite "" "promoted_delta_base" promotedDeltaBase [promotedDeltaMut]
+
+#guard (promotedDeltaText.splitOn "baseStep,\n    helperFault,").length == 2
 #guard ((dualProjection.toArtifact "conserved_ledger_suite.qnt").toCheckJobs
   (includeTlc := false) (includeApalache := false) (includeMutants := true)
   (includeTest := true) (includeSim := true) (mutantBackend := .sim 500)).length == 5
