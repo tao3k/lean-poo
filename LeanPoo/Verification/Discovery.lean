@@ -329,7 +329,7 @@ private def makeMutTempDir (tag : String) : IO System.FilePath := do
 
 private def runOneDiscoveredMutationTarget (policy : GuardPolicy) (rootDir : System.FilePath)
     (cacheDir? : Option System.FilePath) (oracleCmd : String) (oraclePrefixArgs : Array String)
-    (mutantsPerFile : Nat) (b : ProductionOracleBinding) : IO DiscoveredMutationResult := do
+    (mutantsPerFile taskIdx : Nat) (b : ProductionOracleBinding) : IO DiscoveredMutationResult := do
   let t0 ← IO.monoMsNow
   let srcBody ← IO.FS.readFile (rootDir / b.sourcePath)
   let srcHash := hashString128 srcBody
@@ -394,7 +394,7 @@ private def runOneDiscoveredMutationTarget (policy : GuardPolicy) (rootDir : Sys
              peakRssMb := peak, elapsedMs := elapsed, logs := firstFailLogs }
   | some (oracleTest, oracleArgs, id, key) =>
       let mut logs : Array String := #[]
-      let tmpDir ← makeMutTempDir "leanpoo-verify-mut"
+      let tmpDir ← makeMutTempDir s!"leanpoo-verify-mut-{taskIdx}"
       let mut verdicts : Array SourceMutantVerdict := #[]
       try
         let mut idx : Nat := 0
@@ -520,7 +520,7 @@ def runVerifyMutationsCli (args : List String) : IO UInt32 := do
     for i in [startIdx:endIdx] do
       let b := arr[i]!
       let task ← IO.asTask (prio := .dedicated)
-        (runOneDiscoveredMutationTarget policy rootDir effCache? oracleCmd oraclePrefix mutantsPerFile b)
+        (runOneDiscoveredMutationTarget policy rootDir effCache? oracleCmd oraclePrefix mutantsPerFile i b)
       tasks := tasks.push task
     for task in tasks do
       match task.get with
