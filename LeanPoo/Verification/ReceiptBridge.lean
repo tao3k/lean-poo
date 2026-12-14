@@ -390,12 +390,7 @@ private def renderOneReceiptBlock (r : LiveReceiptRecord) : String :=
   let srcLines :=
     r.subject.sourceFiles.map fun (p, d) =>
       s!"\"{escapeLeanStr p}\" @@ \"{escapeLeanStr d}\""
-  let srcList :=
-    match srcLines with
-    | [] => "[]"
-    | [one] => s!"[{one}]"
-    | many =>
-        "[\n      " ++ String.intercalate ",\n      " many ++ "\n    ]"
+  let srcList := "[" ++ String.intercalate ", " srcLines ++ "]"
   let sp := s!"(\"{escapeLeanStr r.subject.specFile.1}\" @@ \"{escapeLeanStr r.subject.specFile.2}\")"
   let orac := s!"(\"{escapeLeanStr r.subject.oracleFile.1}\" @@ \"{escapeLeanStr r.subject.oracleFile.2}\")"
   let baseProbes : List AdversarialProbe :=
@@ -404,51 +399,21 @@ private def renderOneReceiptBlock (r : LiveReceiptRecord) : String :=
   let extraLive := r.attestedProbes.filter fun p =>
     !baseProbes.any (fun bp => bp.probeId == p.probeId)
   let allProbeExprs := (baseProbes ++ extraLive).map renderProbeExpr
-  let probesBlock :=
-    "  [ " ++ String.intercalate ",\n    " allProbeExprs ++ " ]"
-  let obsBlock :=
-    "    observations: [ " ++
-      String.intercalate ",\n                    "
-        (allProbeExprs.map fun pe => s!"observedPass ({pe}) {ident}Digest") ++ " ]"
+  let probesLine := "[" ++ String.intercalate ", " allProbeExprs ++ "]"
+  let nameEsc := escapeLeanStr r.targetName
   String.intercalate "\n"
-    [ s!"def {ident}Subject : CodeSubject :="
-    , s!"  code_subject \"{escapeLeanStr r.subject.moduleId}\""
-    , s!"    sources: {srcList}"
-    , s!"    spec:    {sp}"
-    , s!"    oracle:  {orac}"
-    , ""
-    , s!"def {ident}Digest : String :="
-    , s!"  \"{escapeLeanStr r.targetDigest}\""
-    , ""
-    , s!"def {ident}Probes : List AdversarialProbe :="
-    , probesBlock
-    , ""
-    , s!"def {ident}Receipt : RefutationReceipt :="
-    , s!"  code_bound_receipt {ident}Subject"
-    , s!"    digest:       {ident}Digest"
-    , obsBlock
-    , ""
-    , s!"def {ident}Entry : CodeBoundEntry :="
-    , s!"  \{ layerName := \"{escapeLeanStr r.targetName}\""
-    , s!"    subject := {ident}Subject"
-    , s!"    probes := {ident}Probes"
-    , s!"    digest := {ident}Digest"
-    , s!"    receipt := {ident}Receipt }"
-    , ""
-    , s!"theorem {ident}_entry_admitted :"
-    , s!"    {ident}Entry.admitted = true :="
-    , s!"  CodeBoundEntry.admitted_of_observedPass_map"
-    , s!"    \"{escapeLeanStr r.targetName}\" [\"CodeBoundRoot\"]"
-    , s!"    {ident}Subject {ident}Probes {ident}Digest []"
-    , "    (by decide) (by decide) (by decide) (by decide)"
-    , ""
-    , s!"theorem {ident}_receipt_admitted :"
-    , s!"    {ident}Receipt.admitted {ident}Subject {ident}Digest = true :="
-    , s!"  CodeBoundEntry.admitted_implies_receipt_admitted {ident}Entry {ident}_entry_admitted"
-    , ""
-    , s!"theorem {ident}_subject_bound :"
-    , s!"    {ident}Subject.boundToRealCode = true :="
-    , s!"  CodeBoundEntry.admitted_implies_subject_bound {ident}Entry {ident}_entry_admitted" ]
+    [ s!"def {ident}Subject : CodeSubject := code_subject \"{escapeLeanStr r.subject.moduleId}\""
+    , s!"  sources: {srcList}"
+    , s!"  spec:    {sp}"
+    , s!"  oracle:  {orac}"
+    , s!"def {ident}Digest : String := \"{escapeLeanStr r.targetDigest}\""
+    , s!"def {ident}Probes : List AdversarialProbe := {probesLine}"
+    , s!"def {ident}Receipt : RefutationReceipt := \{ subject := {ident}Subject, targetDigest := {ident}Digest, observations := {ident}Probes.map (fun p => observedPass p {ident}Digest) }"
+    , s!"def {ident}Entry : CodeBoundEntry := \{ layerName := \"{nameEsc}\", subject := {ident}Subject, probes := {ident}Probes, digest := {ident}Digest, receipt := {ident}Receipt }"
+    , s!"theorem {ident}_entry_admitted : {ident}Entry.admitted = true :="
+    , s!"  CodeBoundEntry.admitted_of_observedPass_map \"{nameEsc}\" [\"CodeBoundRoot\"] {ident}Subject {ident}Probes {ident}Digest [] (by decide) (by decide) (by decide) (by decide)"
+    , s!"theorem {ident}_receipt_admitted : {ident}Receipt.admitted {ident}Subject {ident}Digest = true := CodeBoundEntry.admitted_implies_receipt_admitted {ident}Entry {ident}_entry_admitted"
+    , s!"theorem {ident}_subject_bound : {ident}Subject.boundToRealCode = true := CodeBoundEntry.admitted_implies_subject_bound {ident}Entry {ident}_entry_admitted" ]
 
 /-- Render a self-contained, warning-free Lean 4 live receipt module with real
 content digests and compositional O(1)-memory kernel admission theorems. -/
