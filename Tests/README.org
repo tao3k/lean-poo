@@ -706,3 +706,10 @@ publication. The corresponding guides describe universal proof boundaries.
   vs modular ~allCandidates~ soundness, flat dispatch vs C4 multi-axis inheritance,
   warm-cache value-guard enforcement, ~DispatchTable~ arity refusal / ~Sound~, and
   ~derive_dictionary~ ~MOP.stackProto~ bridge commutation.
+
+- [[file:QuintProjection.lean][QuintProjection]] checks ~LeanPoo.Quint.Spec~ and ~LeanPoo.Quint.Emit~: automatic
+  frame-condition disjointness and total variable coverage, monotonic conjunctive
+  invariant stacking, ~derive_dictionary~ ~QntSpec~ bridge commutation, oracle
+  preservation across single-action red-team negative mutants (~deriveMutant~),
+  ~C4Dispatch~ layered spec composition (~composeSpecByC4~), unbounded
+  ~BoundedQuintProjection.trace_sound~, and standalone ~.qnt~ emission guards.

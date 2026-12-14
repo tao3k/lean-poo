@@ -267,7 +267,9 @@ check-proof: check-compose
         LeanPoo.Proof.Protocol \
         LeanPoo.Proof.Refinement \
         LeanPoo.Proof.Registry \
-        LeanPoo.Proof.DispatchProtocol
+        LeanPoo.Proof.DispatchProtocol \
+        LeanPoo.Quint.Spec \
+        LeanPoo.Quint.Emit
 
 # Exercise the public invalidation report over a large independent corpus.
 check-proof-reuse:
@@ -440,6 +442,7 @@ _check-examples:
     {{lean}} Examples/CertifiedInvalidation.lean
     {{lean}} Examples/ProtocolComposition.lean
     {{lean}} Examples/MopProtocol.lean
+    {{lean}} Examples/QuintProjection.lean
     timeout --signal=TERM --kill-after=3s 30s {{lean}} -M 2048 -T 10000000 Examples/TargetAndWrapping.lean
 
 # Check every behavioral and proof contract.
@@ -656,6 +659,7 @@ _check-contracts:
     {{lean}} Tests/NestedPrototype.lean
     {{lean}} Tests/ProtocolRefinement.lean
     {{lean}} Tests/MopDispatch.lean
+    {{lean}} Tests/QuintProjection.lean
 
 # Check diagnostic contracts in a bounded Lean process.
 check-debug verbose="false":

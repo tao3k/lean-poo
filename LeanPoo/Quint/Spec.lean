@@ -1,0 +1,389 @@
+import LeanPoo.Prototype.MVP
+import LeanPoo.Deriving.DictionaryCompiler
+import LeanPoo.Object.MOP
+import LeanPoo.Proof.Protocol
+
+/-!
+Prototype-oriented Quint (QNT) core state-machine specification algebra over
+`LeanPoo.Prototype.Proto`, `derive_dictionary`, and `LeanPoo.Object.MOP`.
+
+Instead of duplicating Quint's parser, typechecker, or simulator in Lean, this
+module models a minimal, strongly typed Quint state-machine AST (`QntSpec`) as
+a first-class `LeanPoo` prototype:
+- Composable state, action, guard, and invariant mixins compose through
+  `MOP.stackProto` and commute with `QntSpec.dictionaryBridge`.
+- Each `QntAction` records only the state slots it modifies (`updates`); every
+  untouched declared variable in `spec.vars` receives an automatic frame
+  condition (`v' = v`) with kernel-checked disjointness and total coverage.
+- Red-team negative mutants are derived as child prototypes via single-action
+  override mixins (`deriveMutant`), provably preserving the parent's exact
+  state schema and invariant oracle (`invAll`).
+-/
+
+namespace LeanPoo.Quint
+
+open LeanPoo.Prototype
+open LeanPoo.Object
+
+/-! ## 1. Minimal Core Quint State-Machine AST -/
+
+/-- Minimal Quint type subset sufficient for bounded concurrent state machines. -/
+inductive QntType where
+  | int
+  | bool
+  | str
+  | list (elem : QntType)
+  | set (elem : QntType)
+  deriving DecidableEq, Repr
+
+/-- Binary operators supported in Quint expressions. -/
+inductive QntBinOp where
+  | add | sub | mul | div | mod
+  | eq | ne | lt | le | gt | ge
+  | and | or | implies
+  deriving DecidableEq, Repr
+
+/-- Unary operators supported in Quint expressions. -/
+inductive QntUnOp where
+  | not | neg
+  deriving DecidableEq, Repr
+
+/-- Core Quint expression AST (zero ad-hoc syntax macros). -/
+inductive QntExpr where
+  | var (name : String)
+  | litInt (val : Int)
+  | litBool (val : Bool)
+  | litStr (val : String)
+  | emptyList
+  | emptySet
+  | bin (op : QntBinOp) (lhs rhs : QntExpr)
+  | un (op : QntUnOp) (arg : QntExpr)
+  | ite (cond thenBr elseBr : QntExpr)
+  | call (fn : String) (args : List QntExpr)
+  | method (recv : QntExpr) (name : String) (args : List QntExpr)
+  deriving Repr
+
+namespace QntExpr
+
+@[inline] def int (n : Int) : QntExpr := .litInt n
+@[inline] def bool (b : Bool) : QntExpr := .litBool b
+@[inline] def str (s : String) : QntExpr := .litStr s
+@[inline] def add (a b : QntExpr) : QntExpr := .bin .add a b
+@[inline] def sub (a b : QntExpr) : QntExpr := .bin .sub a b
+@[inline] def mul (a b : QntExpr) : QntExpr := .bin .mul a b
+@[inline] def mod (a b : QntExpr) : QntExpr := .bin .mod a b
+@[inline] def eq (a b : QntExpr) : QntExpr := .bin .eq a b
+@[inline] def ne (a b : QntExpr) : QntExpr := .bin .ne a b
+@[inline] def lt (a b : QntExpr) : QntExpr := .bin .lt a b
+@[inline] def le (a b : QntExpr) : QntExpr := .bin .le a b
+@[inline] def gt (a b : QntExpr) : QntExpr := .bin .gt a b
+@[inline] def ge (a b : QntExpr) : QntExpr := .bin .ge a b
+@[inline] def and (a b : QntExpr) : QntExpr := .bin .and a b
+@[inline] def or (a b : QntExpr) : QntExpr := .bin .or a b
+@[inline] def implies (a b : QntExpr) : QntExpr := .bin .implies a b
+@[inline] def not (a : QntExpr) : QntExpr := .un .not a
+@[inline] def neg (a : QntExpr) : QntExpr := .un .neg a
+
+end QntExpr
+
+/-- Pure constant declaration (`pure val NAME = expr`). -/
+structure QntConst where
+  name : String
+  value : QntExpr
+  deriving Repr
+
+/-- State-variable slot declaration (`var name: ty`, initialized in `action init`). -/
+structure QntVar where
+  name : String
+  ty : QntType
+  init : QntExpr
+  deriving Repr
+
+/-- Nondeterministic parameter binding (`nondet name = oneOf(domain)`). -/
+structure QntParam where
+  name : String
+  ty : QntType
+  domain : QntExpr
+  deriving Repr
+
+/-- State-transition action specifying only preconditions (`guards`) and
+modified state slots (`updates`); untouched slots are framed automatically. -/
+structure QntAction where
+  name : String
+  params : List QntParam := []
+  guards : List QntExpr := []
+  updates : List (String × QntExpr) := []
+  deriving Repr
+
+/-- Named safety invariant (`val name = expr`), conjoined into `invAll`. -/
+structure QntInv where
+  name : String
+  expr : QntExpr
+  deriving Repr
+
+/-- First-class Quint module prototype compiled into `LeanPoo`'s dictionary
+representation via `derive_dictionary`. -/
+structure QntSpec where
+  moduleName : String
+  consts : List QntConst := []
+  vars : List QntVar := []
+  actions : List QntAction := []
+  invariants : List QntInv := []
+  helpers : List String := []
+  smokeRuns : List (String × String) := []
+  deriving Repr
+
+derive_dictionary QntSpec
+
+/-! ## 2. Frame-Condition Synthesis & Coverage Proofs -/
+
+/-- State variable names modified by `act`. -/
+def QntAction.updatedVars (act : QntAction) : List String :=
+  act.updates.map Prod.fst
+
+/-- Declared state variable names of `spec` untouched by `act` (automatically
+emitted as `v' = v` frame conditions). -/
+def QntSpec.frameVars (spec : QntSpec) (act : QntAction) : List String :=
+  (spec.vars.map QntVar.name).filter (fun v => !act.updatedVars.contains v)
+
+/-- Declared action names of `spec`. -/
+def QntSpec.actionNames (spec : QntSpec) : List String :=
+  spec.actions.map QntAction.name
+
+/-- Every framed variable is strictly disjoint from `act.updatedVars`, ensuring
+automatic framing never emits duplicate prime assignments. -/
+theorem frameVars_disjoint_updates (spec : QntSpec) (act : QntAction) (v : String)
+    (hv : v ∈ spec.frameVars act) :
+    v ∉ act.updatedVars := by
+  simp only [QntSpec.frameVars, List.mem_filter, Bool.not_eq_true'] at hv
+  intro hMem
+  have hContains : act.updatedVars.contains v = true := List.contains_iff_mem.mpr hMem
+  rw [hContains] at hv
+  exact Bool.noConfusion hv.2
+
+/-- Total frame coverage: every state variable declared in `spec.vars` is either
+explicitly updated by `act` or framed by `spec.frameVars act`. -/
+theorem frameVars_cover_all_vars (spec : QntSpec) (act : QntAction) (v : QntVar)
+    (hv : v ∈ spec.vars) :
+    v.name ∈ act.updatedVars ∨ v.name ∈ spec.frameVars act := by
+  by_cases h : act.updatedVars.contains v.name = true
+  · left
+    exact List.contains_iff_mem.mp h
+  · right
+    have hFalse : act.updatedVars.contains v.name = false := Bool.eq_false_iff.mpr h
+    simp only [QntSpec.frameVars, List.mem_filter, List.mem_map, Bool.not_eq_true']
+    exact ⟨⟨v, hv, rfl⟩, hFalse⟩
+
+/-! ## 3. Native POO Mixin Algebra on `QntSpec` (`MOP.stackProto`) -/
+
+namespace QntSpec
+
+/-- A `QntSpec` mixin transforms an inherited specification prototype while
+receiving the composed specification as `self`. -/
+abbrev Mixin := Proto QntSpec QntSpec QntSpec
+
+/-- Empty specification prototype with the given Quint module name. -/
+def empty (name : String) : QntSpec :=
+  { moduleName := name }
+
+/-- Stack an ordered list of `QntSpec` mixins (most-specific first, matching C4
+precedence) onto a base prototype using `MOP.stackProto`. -/
+@[instance_reducible] def stack (mixins : List Mixin) (base : QntSpec) : QntSpec :=
+  MOP.stackProto mixins base
+
+theorem stack_nil (base : QntSpec) : stack [] base = base := rfl
+
+/-- Rename the emitted Quint module. -/
+@[instance_reducible] def renameModule (newName : String) : Mixin :=
+  fun _ inherited => { inherited with moduleName := newName }
+
+/-- Add pure constants to a specification prototype. -/
+@[instance_reducible] def addConsts (cs : List QntConst) : Mixin :=
+  fun _ inherited => { inherited with consts := inherited.consts ++ cs }
+
+/-- Add state-variable slots to a specification prototype. -/
+@[instance_reducible] def addVars (vs : List QntVar) : Mixin :=
+  fun _ inherited => { inherited with vars := inherited.vars ++ vs }
+
+/-- Add transition actions to a specification prototype. -/
+@[instance_reducible] def addActions (acts : List QntAction) : Mixin :=
+  fun _ inherited => { inherited with actions := inherited.actions ++ acts }
+
+/-- Conjoin additional safety invariants onto a specification prototype
+(monotonic conjunctive combination matching `Protocol.strengthenInvMixin`). -/
+@[instance_reducible] def addInvariants (invs : List QntInv) : Mixin :=
+  fun _ inherited => { inherited with invariants := inherited.invariants ++ invs }
+
+/-- Add helper definitions to a specification prototype. -/
+@[instance_reducible] def addHelpers (hs : List String) : Mixin :=
+  fun _ inherited => { inherited with helpers := inherited.helpers ++ hs }
+
+/-- Add deterministic Quint `run` smoke tests to a specification prototype. -/
+@[instance_reducible] def addSmokeRuns (rs : List (String × String)) : Mixin :=
+  fun _ inherited => { inherited with smokeRuns := inherited.smokeRuns ++ rs }
+
+/-- Surgically override a named action via `f`, preserving all other actions,
+all state variables, and the complete invariant oracle. -/
+@[instance_reducible] def overrideAction (target : String) (f : QntAction → QntAction) : Mixin :=
+  fun _ inherited =>
+    { inherited with
+      actions := inherited.actions.map (fun a => if a.name == target then f a else a) }
+
+/-- Tighten a named action with extra guard expressions (analogous to
+`Protocol.guardMixin`). -/
+@[instance_reducible] def extendActionGuards (target : String) (extraGuards : List QntExpr) :
+    Mixin :=
+  overrideAction target (fun a => { a with guards := a.guards ++ extraGuards })
+
+/-- Red-team mutation mixin: remove the `idx`-th guard from a named action. -/
+@[instance_reducible] def dropActionGuard (target : String) (idx : Nat) : Mixin :=
+  overrideAction target (fun a => { a with guards := a.guards.eraseIdx idx })
+
+/-- Red-team mutation mixin: drop the update for `varName` from a named action
+so that slot silently stays framed (`v' = v`). -/
+@[instance_reducible] def dropActionUpdate (target : String) (varName : String) : Mixin :=
+  overrideAction target (fun a =>
+    { a with updates := a.updates.filter (fun p => p.1 != varName) })
+
+/-- Red-team mutation mixin: replace the RHS expression for `varName` in a
+named action (or append it if absent). -/
+@[instance_reducible] def replaceActionUpdate (target : String) (varName : String)
+    (rhs : QntExpr) : Mixin :=
+  overrideAction target (fun a =>
+    let hasKey := a.updates.any (fun p => p.1 == varName)
+    let next :=
+      if hasKey then
+        a.updates.map (fun p => if p.1 == varName then (varName, rhs) else p)
+      else
+        a.updates ++ [(varName, rhs)]
+    { a with updates := next })
+
+/-- Red-team mutation mixin: append an extra buggy action to `step` without
+modifying the parent's variables or invariant oracle. -/
+@[instance_reducible] def injectAction (buggy : QntAction) : Mixin :=
+  addActions [buggy]
+
+/-- Derive a standalone negative-mutant child prototype from `base` by applying
+`mutations` and renaming the module. -/
+@[instance_reducible] def deriveMutant (base : QntSpec) (mutantName : String)
+    (mutations : List Mixin) : QntSpec :=
+  stack (renameModule mutantName :: mutations) base
+
+/-- Independent product of two `QntSpec` prototypes over disjoint state spaces
+(parallel to `LeanPoo.Proof.Protocol.product`). -/
+def product (s1 s2 : QntSpec) (name : String) : QntSpec where
+  moduleName := name
+  consts := s1.consts ++ s2.consts
+  vars := s1.vars ++ s2.vars
+  actions := s1.actions ++ s2.actions
+  invariants := s1.invariants ++ s2.invariants
+  helpers := s1.helpers ++ s2.helpers
+  smokeRuns := []
+
+/-! ## 4. Kernel-Checked Composition, Oracle & Dictionary Theorems -/
+
+/-- `QntSpec` mixin composition commutes with `QntSpec.dictionaryBridge` via
+`DictionaryBridge.toPrototype_compose`. -/
+theorem mixin_dictionary_commutes (m1 m2 : Mixin) :
+    let bridge := QntSpec.dictionaryBridge
+    bridge.toPrototype bridge bridge (compose m2 m1) =
+      compose (bridge.toPrototype bridge bridge m2)
+              (bridge.toPrototype bridge bridge m1) :=
+  DictionaryBridge.toPrototype_compose _ _ _ _ _ _
+
+/-- `addInvariants` monotonically preserves every inherited invariant. -/
+theorem addInvariants_preserves_existing (base : QntSpec) (extra : List QntInv)
+    (inv : QntInv) (hMem : inv ∈ base.invariants) :
+    inv ∈ (stack [addInvariants extra] base).invariants := by
+  change inv ∈ base.invariants ++ extra
+  exact List.mem_append_left extra hMem
+
+/-- `extendActionGuards` preserves every action's name and declared update targets. -/
+theorem extendActionGuards_preserves_names (base : QntSpec) (target : String)
+    (extraGuards : List QntExpr) :
+    (stack [extendActionGuards target extraGuards] base).actionNames = base.actionNames := by
+  change (base.actions.map (fun a => if a.name == target then { a with guards := a.guards ++ extraGuards } else a)).map QntAction.name =
+    base.actions.map QntAction.name
+  rw [List.map_map]
+  congr 1
+  funext a
+  dsimp only [Function.comp]
+  split <;> rfl
+
+/-- A mixin is oracle-preserving if it leaves `vars` and `invariants` unchanged
+for every inherited prototype (guaranteeing a fair red-team mutant). -/
+def OraclePreserving (m : Mixin) : Prop :=
+  ∀ self inherited,
+    (m self inherited).vars = inherited.vars ∧
+    (m self inherited).invariants = inherited.invariants
+
+theorem renameModule_oraclePreserving (newName : String) :
+    OraclePreserving (renameModule newName) :=
+  fun _ _ => ⟨rfl, rfl⟩
+
+theorem overrideAction_oraclePreserving (target : String) (f : QntAction → QntAction) :
+    OraclePreserving (overrideAction target f) :=
+  fun _ _ => ⟨rfl, rfl⟩
+
+theorem dropActionGuard_oraclePreserving (target : String) (idx : Nat) :
+    OraclePreserving (dropActionGuard target idx) :=
+  overrideAction_oraclePreserving target _
+
+theorem dropActionUpdate_oraclePreserving (target : String) (varName : String) :
+    OraclePreserving (dropActionUpdate target varName) :=
+  overrideAction_oraclePreserving target _
+
+theorem replaceActionUpdate_oraclePreserving (target : String) (varName : String)
+    (rhs : QntExpr) :
+    OraclePreserving (replaceActionUpdate target varName rhs) :=
+  overrideAction_oraclePreserving target _
+
+theorem injectAction_oraclePreserving (buggy : QntAction) :
+    OraclePreserving (injectAction buggy) :=
+  fun _ _ => ⟨rfl, rfl⟩
+
+theorem compose_oraclePreserving {m1 m2 : Mixin}
+    (h1 : OraclePreserving m1) (h2 : OraclePreserving m2) :
+    OraclePreserving (compose m2 m1) := by
+  intro self inherited
+  have hA := h1 self inherited
+  have hB := h2 self (m1 self inherited)
+  exact ⟨hB.1.trans hA.1, hB.2.trans hA.2⟩
+
+theorem stack_oraclePreserving (mixins : List Mixin) (base : QntSpec)
+    (hAll : ∀ m ∈ mixins, OraclePreserving m) :
+    (stack mixins base).vars = base.vars ∧
+    (stack mixins base).invariants = base.invariants := by
+  have hFold : OraclePreserving (mixins.foldr compose identity) := by
+    induction mixins with
+    | nil => exact fun _ _ => ⟨rfl, rfl⟩
+    | cons m ms ih =>
+        have hm : OraclePreserving m := hAll m (by simp)
+        have hms : OraclePreserving (ms.foldr compose identity) :=
+          ih (fun x hx => hAll x (by simp [hx]))
+        exact compose_oraclePreserving hms hm
+  exact hFold base base
+
+/-- Any negative mutant derived from oracle-preserving action mutations tests
+against the parent prototype's EXACT state schema and invariant suite. -/
+theorem deriveMutant_preserves_oracle (base : QntSpec) (mutantName : String)
+    (mutations : List Mixin)
+    (hAll : ∀ m ∈ mutations, OraclePreserving m) :
+    (deriveMutant base mutantName mutations).vars = base.vars ∧
+    (deriveMutant base mutantName mutations).invariants = base.invariants := by
+  apply stack_oraclePreserving
+  intro m hm
+  simp only [List.mem_cons] at hm
+  rcases hm with rfl | hIn
+  · exact renameModule_oraclePreserving mutantName
+  · exact hAll m hIn
+
+theorem product_vars_eq (s1 s2 : QntSpec) (name : String) :
+    (product s1 s2 name).vars = s1.vars ++ s2.vars := rfl
+
+theorem product_invariants_eq (s1 s2 : QntSpec) (name : String) :
+    (product s1 s2 name).invariants = s1.invariants ++ s2.invariants := rfl
+
+end QntSpec
+
+end LeanPoo.Quint

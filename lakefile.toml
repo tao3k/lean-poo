@@ -61,3 +61,7 @@ root = "Benchmarks.DataflowShapeScale"
 [[lean_exe]]
 name = "legacyThunkShapeScale"
 root = "Benchmarks.LegacyThunkShapeScale"
+
+[[lean_exe]]
+name = "quintProjection"
+root = "Examples.QuintProjection"
