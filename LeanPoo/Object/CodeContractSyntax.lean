@@ -428,15 +428,22 @@ macro_rules
         LeanPoo.Proof.CodeBoundProtocol.addAdversarialMixin_discharges_parent _ _ r digest hDis)
 
 /-- Compose a list of live `CodeBoundEntry`s into a C4 CLOS-MOP
-`CodeContractFamily` (`contract-and` + `policy-append`) in 2 lines:
+`CodeContractFamily` (`contract-and` + `policy-append`) in 2–3 lines:
 ```lean
 def_code_contract_suite kontinuumRuntimeContracts
-  entries: allLiveEntries
+  entries:  allLiveEntries
+  admitted: all_live_entries_admitted
 ```
 Defines `<name>Entries`, `<name>Family`, kernel-proves `<name>_all_admitted`
-and `<name>_all_slots_hold`, and verifies C4 CLOS-MOP family admissibility. -/
+and `<name>_all_slots_hold`, and verifies C4 CLOS-MOP family admissibility.
+When `admitted:` is supplied, `<name>_all_admitted` reuses the compositional
+proof directly (O(1) kernel memory even for large multi-target suites). -/
 scoped syntax "def_code_contract_suite " ident
   " entries: " term : command
+
+scoped syntax "def_code_contract_suite " ident
+  " entries: " term
+  " admitted: " term : command
 
 macro_rules
   | `(def_code_contract_suite $name entries: $es) => do
@@ -448,6 +455,20 @@ macro_rules
       def $famId := LeanPoo.Object.CodeBoundEntry.buildFamily $entriesId
       theorem $admId : ($entriesId).all LeanPoo.Object.CodeBoundEntry.admitted = true := by
         decide
+      theorem $slotsId : ∀ entry ∈ $entriesId, entry.slotObligationHolds := by
+        intro entry hMem
+        have hAll := List.all_eq_true.mp $admId
+        exact LeanPoo.Object.CodeBoundEntry.admitted_implies_slot_holds entry (hAll entry hMem)
+      #guard LeanPoo.Object.CodeBoundEntry.familyAdmitsAll $entriesId == true)
+  | `(def_code_contract_suite $name entries: $es admitted: $admProof) => do
+    let entriesId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "Entries")
+    let famId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "Family")
+    let admId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "_all_admitted")
+    let slotsId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "_all_slots_hold")
+    `(def $entriesId : List LeanPoo.Object.CodeBoundEntry := $es
+      def $famId := LeanPoo.Object.CodeBoundEntry.buildFamily $entriesId
+      theorem $admId : ($entriesId).all LeanPoo.Object.CodeBoundEntry.admitted = true :=
+        $admProof
       theorem $slotsId : ∀ entry ∈ $entriesId, entry.slotObligationHolds := by
         intro entry hMem
         have hAll := List.all_eq_true.mp $admId

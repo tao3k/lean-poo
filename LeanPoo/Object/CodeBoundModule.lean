@@ -202,6 +202,121 @@ theorem admitted_implies_slot_holds (entry : CodeBoundEntry)
   dsimp [slotObligationHolds, standardCodeSlotObligation, realCodeSlotObligation, slotState]
   exact admitted_implies_discharged entry hAdm
 
+/-- If `entry.admitted = true`, then its underlying `RefutationReceipt` is
+admitted for `(entry.subject, entry.digest)`. -/
+theorem admitted_implies_receipt_admitted (entry : CodeBoundEntry)
+    (hAdm : entry.admitted = true) :
+    entry.receipt.admitted entry.subject entry.digest = true := by
+  have hDis := admitted_implies_discharged entry hAdm
+  unfold RefutationObligation.dischargedBy codeBinding at hDis
+  exact (Bool.and_eq_true _ _ |>.mp hDis).1
+
+/-- If `entry.admitted = true`, then its `CodeSubject` is bound to real code. -/
+theorem admitted_implies_subject_bound (entry : CodeBoundEntry)
+    (hAdm : entry.admitted = true) :
+    entry.subject.boundToRealCode = true := by
+  have hRec := admitted_implies_receipt_admitted entry hAdm
+  unfold RefutationReceipt.admitted at hRec
+  simp only [Bool.and_eq_true] at hRec
+  exact hRec.1.1.1.1.1.1
+
+/-- O(1)-string-comparison kernel admission theorem for canonical entries whose
+receipt observations are `probes.map (fun p => observedPass p digest)`. Avoids
+O(K^2 * |str|) byte-by-byte kernel string reduction in `by decide`, allowing
+large multi-target `LiveRefutationReceipts` suites to type-check in constant
+kernel memory with zero `sorryAx` and zero `native_decide`. -/
+theorem admitted_of_observedPass_map
+    (layerName : String) (parentLayers : List String)
+    (subject : CodeSubject) (probes : List AdversarialProbe) (digest : String)
+    (extraProbes : List AdversarialProbe)
+    (hBound : subject.boundToRealCode = true)
+    (hDigest : digest.isEmpty = false)
+    (hConf : probes.any (fun p => !p.expectedRejection) = true)
+    (hKill : probes.any (fun p => p.expectedRejection) = true) :
+    CodeBoundEntry.admitted
+      { layerName := layerName
+        parentLayers := parentLayers
+        subject := subject
+        probes := probes
+        digest := digest
+        receipt :=
+          { subject := subject
+            targetDigest := digest
+            observations := probes.map (fun p =>
+              { probe := p
+                executed := true
+                targetDigestObserved := digest
+                observedRejected := p.expectedRejection }) }
+        extraProbes := extraProbes } = true := by
+  let entry : CodeBoundEntry :=
+    { layerName := layerName
+      parentLayers := parentLayers
+      subject := subject
+      probes := probes
+      digest := digest
+      receipt :=
+        { subject := subject
+          targetDigest := digest
+          observations := probes.map (fun p =>
+            { probe := p
+              executed := true
+              targetDigestObserved := digest
+              observedRejected := p.expectedRejection }) }
+      extraProbes := extraProbes }
+  have hMod : subject.moduleId.isEmpty = false := by
+    unfold CodeSubject.boundToRealCode at hBound
+    simp only [Bool.and_eq_true, Bool.not_eq_true'] at hBound
+    exact hBound.1.1.1.1.1.1
+  have hModNe : subject.moduleId ≠ "" := by
+    intro hEq
+    simp [hEq] at hMod
+  have hStruct : diagnose structuralContract entry [] = [] := by
+    simp [structuralContract, Contract.strictRecord, diagnose, extras, required,
+          LeanPoo.Functional.ObjectDiagnostics.andThen,
+          LeanPoo.Functional.ObjectDiagnostics.all,
+          view, precedenceChain, entry, hModNe]
+  have hDis : (codeBinding.obligation entry).dischargedBy entry.receipt entry.digest = true := by
+    unfold RefutationObligation.dischargedBy codeBinding RefutationReceipt.admitted
+    dsimp only [entry]
+    have hConfObs :
+        (probes.map (fun p =>
+          ({ probe := p, executed := true, targetDigestObserved := digest,
+             observedRejected := p.expectedRejection } : ProbeObservation))).any
+          (ProbeObservation.isLiveConformancePass digest) = true := by
+      rw [List.any_map]
+      simpa [Function.comp, ProbeObservation.isLiveConformancePass, ProbeObservation.satisfied] using hConf
+    have hKillObs :
+        (probes.map (fun p =>
+          ({ probe := p, executed := true, targetDigestObserved := digest,
+             observedRejected := p.expectedRejection } : ProbeObservation))).any
+          (ProbeObservation.isActiveRefutationKill digest) = true := by
+      rw [List.any_map]
+      simpa [Function.comp, ProbeObservation.isActiveRefutationKill, ProbeObservation.satisfied] using hKill
+    have hAllSat :
+        (probes.map (fun p =>
+          ({ probe := p, executed := true, targetDigestObserved := digest,
+             observedRejected := p.expectedRejection } : ProbeObservation))).all
+          (ProbeObservation.satisfied digest) = true := by
+      rw [List.all_map, List.all_eq_true]
+      intro p _
+      simp [ProbeObservation.satisfied]
+    have hAllReq :
+        probes.all (fun p =>
+          (probes.map (fun q =>
+            ({ probe := q, executed := true, targetDigestObserved := digest,
+               observedRejected := q.expectedRejection } : ProbeObservation))).any
+            (fun o => o.probe == p && o.satisfied digest)) = true := by
+      rw [List.all_eq_true]
+      intro p hMem
+      rw [List.any_map, List.any_eq_true]
+      exact ⟨p, hMem, by simp [ProbeObservation.satisfied]⟩
+    simp only [hBound, hDigest, beq_self_eq_true, Bool.not_false,
+               hConfObs, hKillObs, hAllSat, hAllReq, Bool.and_self]
+  have hNil : diagnose standardContract entry [] = [] :=
+    (refineWithCodeRefutation_accepts_iff structuralContract codeBinding id entry []).mpr
+      ⟨hStruct, hDis⟩
+  exact List.isEmpty_iff.mpr hNil
+
 /-- Any digest drift between `entry.receipt.targetDigest` and `entry.digest`
 deterministically causes `standardContract` to reject `entry`. -/
 theorem rejects_digest_drift (entry : CodeBoundEntry)

@@ -426,19 +426,30 @@ private def renderOneReceiptBlock (r : LiveReceiptRecord) : String :=
     , s!"    digest:       {ident}Digest"
     , obsBlock
     , ""
-    , s!"theorem {ident}_receipt_admitted :"
-    , s!"    {ident}Receipt.admitted {ident}Subject {ident}Digest = true := by"
-    , "  decide"
-    , ""
     , s!"def {ident}Entry : CodeBoundEntry :="
     , s!"  \{ layerName := \"{escapeLeanStr r.targetName}\""
     , s!"    subject := {ident}Subject"
     , s!"    probes := {ident}Probes"
     , s!"    digest := {ident}Digest"
-    , s!"    receipt := {ident}Receipt }" ]
+    , s!"    receipt := {ident}Receipt }"
+    , ""
+    , s!"theorem {ident}_entry_admitted :"
+    , s!"    {ident}Entry.admitted = true :="
+    , s!"  CodeBoundEntry.admitted_of_observedPass_map"
+    , s!"    \"{escapeLeanStr r.targetName}\" [\"CodeBoundRoot\"]"
+    , s!"    {ident}Subject {ident}Probes {ident}Digest []"
+    , "    (by decide) (by decide) (by decide) (by decide)"
+    , ""
+    , s!"theorem {ident}_receipt_admitted :"
+    , s!"    {ident}Receipt.admitted {ident}Subject {ident}Digest = true :="
+    , s!"  CodeBoundEntry.admitted_implies_receipt_admitted {ident}Entry {ident}_entry_admitted"
+    , ""
+    , s!"theorem {ident}_subject_bound :"
+    , s!"    {ident}Subject.boundToRealCode = true :="
+    , s!"  CodeBoundEntry.admitted_implies_subject_bound {ident}Entry {ident}_entry_admitted" ]
 
 /-- Render a self-contained, warning-free Lean 4 live receipt module with real
-content digests and kernel-checked `by decide` admission theorems. -/
+content digests and compositional O(1)-memory kernel admission theorems. -/
 def renderLiveReceiptsModule (ns : String) (spdxHeader : Bool)
     (records : List LiveReceiptRecord) : String :=
   let header : List String :=
@@ -463,8 +474,17 @@ def renderLiveReceiptsModule (ns : String) (spdxHeader : Bool)
     , "open LeanPoo.Object.CodeContractSyntax"
     , "" ]
   let blocks := records.map renderOneReceiptBlock
-  let subjNames := records.map fun r => s!"{sanitizeLeanIdent r.targetName}Subject"
-  let entryNames := records.map fun r => s!"{sanitizeLeanIdent r.targetName}Entry"
+  let idents := records.map fun r => sanitizeLeanIdent r.targetName
+  let subjNames := idents.map fun i => s!"{i}Subject"
+  let entryNames := idents.map fun i => s!"{i}Entry"
+  let subjThms := idents.map fun i => s!"{i}_subject_bound"
+  let entryThms := idents.map fun i => s!"{i}_entry_admitted"
+  let subjProof :=
+    if subjThms.isEmpty then "  rfl"
+    else "  simp [allLiveSubjects, " ++ String.intercalate ", " subjThms ++ "]"
+  let entryProof :=
+    if entryThms.isEmpty then "  rfl"
+    else "  simp [allLiveEntries, " ++ String.intercalate ", " entryThms ++ "]"
   let summary :=
     [ ""
     , "def allLiveSubjects : List CodeSubject :="
@@ -475,11 +495,11 @@ def renderLiveReceiptsModule (ns : String) (spdxHeader : Bool)
     , ""
     , "theorem all_live_subjects_bound :"
     , "    allLiveSubjects.all CodeSubject.boundToRealCode = true := by"
-    , "  decide"
+    , subjProof
     , ""
     , "theorem all_live_entries_admitted :"
     , "    allLiveEntries.all CodeBoundEntry.admitted = true := by"
-    , "  decide"
+    , entryProof
     , ""
     , s!"end {ns}"
     , "" ]

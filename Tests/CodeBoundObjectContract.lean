@@ -458,6 +458,9 @@ private def lexicalHygieneAsBinder : List Nat → Nat
 
 #print axioms LeanPoo.Object.CodeBoundEntry.admitted_implies_discharged
 #print axioms LeanPoo.Object.CodeBoundEntry.admitted_implies_slot_holds
+#print axioms LeanPoo.Object.CodeBoundEntry.admitted_implies_receipt_admitted
+#print axioms LeanPoo.Object.CodeBoundEntry.admitted_implies_subject_bound
+#print axioms LeanPoo.Object.CodeBoundEntry.admitted_of_observedPass_map
 #print axioms LeanPoo.Object.CodeBoundEntry.rejects_digest_drift
 #print axioms LeanPoo.Object.CodeBoundEntry.rejects_empty_sources
 #print axioms LeanPoo.Object.CodeBoundEntry.digest_patch_invalidates_slot
