@@ -118,16 +118,33 @@ private def emitTypedParams (params : List (String × QntType)) : String :=
 def QntPureDef.emit (d : QntPureDef) : String :=
   s!"  pure def {d.name}{emitTypedParams d.params}: {d.retTy.emit} =\n    {d.body.emit}"
 
+private def chunkList {α : Type} (n : Nat) (xs : List α) : List (List α) :=
+  if n == 0 then [xs]
+  else
+    let rec go : Nat → List α → List (List α)
+      | 0, _ => []
+      | _ + 1, [] => []
+      | fuel + 1, ys =>
+          let hd := ys.take n
+          let tl := ys.drop n
+          hd :: go fuel tl
+    go (xs.length + 1) xs
+
+private def emitFrameLines (indent : String) (vars : List String) : List String :=
+  (chunkList 4 vars).map fun grp =>
+    let pairs := joinWith ", " (grp.map fun v => s!"{v}' = {v}")
+    s!"{indent}{pairs},"
+
 /-- Emit one action declaration with optional pre-guard `val` bindings (`lets`),
 all guards, optional post-guard `val` bindings (`postGuardLets`), explicit
 updates, and automatically synthesized `v' = v` frame conditions for untouched
-slots. -/
+slots (packed 4 per line to keep large state-space specs compact). -/
 def QntAction.emit (spec : QntSpec) (act : QntAction) : String :=
   let outerIndent := if act.lets.isEmpty then "    " else "      "
   let guardLines := act.guards.map (fun g => s!"{outerIndent}{g.emit},")
   let innerIndent := if act.postGuardLets.isEmpty then outerIndent else outerIndent ++ "  "
   let updateLines := act.updates.map (fun (k, rhs) => s!"{innerIndent}{k}' = {rhs.emit},")
-  let frameLines := (spec.frameVars act).map (fun v => s!"{innerIndent}{v}' = {v},")
+  let frameLines := emitFrameLines innerIndent (spec.frameVars act)
   let assignLines := updateLines ++ frameLines
   let allBody :=
     if act.postGuardLets.isEmpty then
