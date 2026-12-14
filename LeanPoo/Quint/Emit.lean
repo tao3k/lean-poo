@@ -1,14 +1,17 @@
 import LeanPoo.Quint.Spec
 
 /-!
-Pure Quint (`.qnt`) emitter, C4-MOP spec composition bridge, and dual-projection
-bundle (`BoundedQuintProjection`) linking an unbounded `LeanPoo.Proof.Protocol`
-to its bounded `QntSpec` positive prototype and derived red-team mutants.
+Pure Quint (`.qnt`) emitter, C4-MOP spec composition bridge, dual-projection
+bundle (`BoundedQuintProjection`), and drift-zero batch artifact CLI
+(`QntArtifact` / `runCli`) linking unbounded `LeanPoo.Proof.Protocol` proofs to
+their bounded `QntSpec` positive prototypes and derived red-team mutants.
 
 Emitted `.qnt` files are clean, standalone, human-readable Quint modules with
-automatically synthesized frame conditions (`v' = v`) and zero `QNT101`
-redeclaration conflicts, so downstream `quint typecheck` / `quint run` / TLC /
-Apalache checks run with zero runtime dependency on Lean.
+automatically synthesized frame conditions (`v' = v`), valid block-scoped
+`nondet` arms in `action step`, typed `pure def` / `type` / `run` declarations,
+and zero `QNT101` redeclaration conflicts, so downstream `quint typecheck` /
+`quint test` / `quint run` / TLC / Apalache checks run with zero runtime
+dependency on Lean.
 -/
 
 namespace LeanPoo.Quint
@@ -19,12 +22,29 @@ open LeanPoo.Functional.Transformation
 
 /-! ## 1. Pure Deterministic Quint Pretty-Printer -/
 
-def QntType.emit : QntType → String
+private def joinWith (sep : String) (xs : List String) : String :=
+  String.intercalate sep xs
+
+partial def QntType.emit : QntType → String
   | .int => "int"
   | .bool => "bool"
   | .str => "str"
+  | .named id => id
   | .list elem => s!"List[{elem.emit}]"
   | .set elem => s!"Set[{elem.emit}]"
+  | .map key val =>
+      let ks := match key with
+        | .map _ _ => s!"({key.emit})"
+        | _ => key.emit
+      s!"{ks} -> {val.emit}"
+  | .tuple elems => "(" ++ joinWith ", " (elems.map QntType.emit) ++ ")"
+  | .record fields =>
+      "{ " ++ joinWith ", " (fields.map (fun (k, t) => s!"{k}: {t.emit}")) ++ " }"
+  | .sum variants =>
+      joinWith " | " (variants.map (fun (tag, payload) =>
+        match payload with
+        | none => tag
+        | some t => s!"{tag}({t.emit})"))
 
 def QntBinOp.emit : QntBinOp → String
   | .add => "+"
@@ -46,9 +66,6 @@ def QntUnOp.emit : QntUnOp → String
   | .not => "not"
   | .neg => "-"
 
-private def joinWith (sep : String) (xs : List String) : String :=
-  String.intercalate sep xs
-
 partial def QntExpr.emit : QntExpr → String
   | .var name => name
   | .litInt v => toString v
@@ -57,51 +74,120 @@ partial def QntExpr.emit : QntExpr → String
   | .litStr s => s!"\"{s}\""
   | .emptyList => "[]"
   | .emptySet => "Set()"
+  | .emptyMap => "Map()"
+  | .listLit elems => "[" ++ joinWith ", " (elems.map QntExpr.emit) ++ "]"
+  | .setLit elems => "Set(" ++ joinWith ", " (elems.map QntExpr.emit) ++ ")"
+  | .mapLit entries =>
+      "Map(" ++ joinWith ", " (entries.map (fun (k, v) => s!"{k.emit} -> {v.emit}")) ++ ")"
+  | .record fields =>
+      "{ " ++ joinWith ", " (fields.map (fun (k, v) => s!"{k}: {v.emit}")) ++ " }"
+  | .recordWith base fields =>
+      "{ ..." ++ base.emit ++ ", " ++
+        joinWith ", " (fields.map (fun (k, v) => s!"{k}: {v.emit}")) ++ " }"
+  | .field recv name => s!"{recv.emit}.{name}"
+  | .tuple elems => "(" ++ joinWith ", " (elems.map QntExpr.emit) ++ ")"
+  | .index recv idx => s!"{recv.emit}[{idx.emit}]"
   | .bin op l r => s!"({l.emit} {op.emit} {r.emit})"
   | .un .not a => s!"not({a.emit})"
   | .un .neg a => s!"(-({a.emit}))"
   | .ite c t e => s!"(if ({c.emit}) {t.emit} else {e.emit})"
   | .call fn args => s!"{fn}({joinWith ", " (args.map QntExpr.emit)})"
   | .method recv m args => s!"{recv.emit}.{m}({joinWith ", " (args.map QntExpr.emit)})"
+  | .lambda params body =>
+      let lhs := match params with
+        | [p] => p
+        | ps => "(" ++ joinWith ", " ps ++ ")"
+      s!"{lhs} => {body.emit}"
+  | .conj elems =>
+      if elems.isEmpty then "true"
+      else "and {\n" ++ joinWith ",\n" (elems.map (fun e => s!"    {e.emit}")) ++ "\n  }"
+  | .disj elems =>
+      if elems.isEmpty then "false"
+      else "or {\n" ++ joinWith ",\n" (elems.map (fun e => s!"    {e.emit}")) ++ "\n  }"
+  | .letIn name rhs body => s!"\{ val {name} = {rhs.emit}; {body.emit} }"
 
 private def emitParamSig (params : List QntParam) : String :=
   if params.isEmpty then ""
   else "(" ++ joinWith ", " (params.map (fun p => s!"{p.name}: {p.ty.emit}")) ++ ")"
 
-/-- Emit one action declaration with all guards, explicit updates, and
-automatically synthesized `v' = v` frame conditions for untouched slots. -/
+private def emitTypedParams (params : List (String × QntType)) : String :=
+  if params.isEmpty then ""
+  else "(" ++ joinWith ", " (params.map (fun (nm, ty) => s!"{nm}: {ty.emit}")) ++ ")"
+
+/-- Emit one typed `pure def` declaration. -/
+def QntPureDef.emit (d : QntPureDef) : String :=
+  s!"  pure def {d.name}{emitTypedParams d.params}: {d.retTy.emit} =\n    {d.body.emit}"
+
+/-- Emit one action declaration with optional local `val` bindings (`lets`),
+all guards, explicit updates, and automatically synthesized `v' = v` frame
+conditions for untouched slots. -/
 def QntAction.emit (spec : QntSpec) (act : QntAction) : String :=
-  let guardLines := act.guards.map (fun g => s!"    {g.emit},")
-  let updateLines := act.updates.map (fun (k, rhs) => s!"    {k}' = {rhs.emit},")
-  let frameLines := (spec.frameVars act).map (fun v => s!"    {v}' = {v},")
+  let indent := if act.lets.isEmpty then "    " else "      "
+  let guardLines := act.guards.map (fun g => s!"{indent}{g.emit},")
+  let updateLines := act.updates.map (fun (k, rhs) => s!"{indent}{k}' = {rhs.emit},")
+  let frameLines := (spec.frameVars act).map (fun v => s!"{indent}{v}' = {v},")
   let bodyLines := guardLines ++ updateLines ++ frameLines
-  let body :=
-    if bodyLines.isEmpty then "    true"
+  let allBody :=
+    if bodyLines.isEmpty then s!"{indent}true"
     else joinWith "\n" bodyLines
-  s!"  action {act.name}{emitParamSig act.params}: bool = all \{\n{body}\n  }"
+  if act.lets.isEmpty then
+    s!"  action {act.name}{emitParamSig act.params}: bool = all \{\n{allBody}\n  }"
+  else
+    let letLines := act.lets.map (fun (nm, rhs) => s!"    val {nm} = {rhs.emit}")
+    let letBlock := joinWith "\n" letLines
+    s!"  action {act.name}{emitParamSig act.params}: bool = \{\n{letBlock}\n    all \{\n{allBody}\n    }\n  }"
 
 private def emitStepArm (act : QntAction) : String :=
   if act.params.isEmpty then
     s!"    {act.name},"
   else
-    let binds := act.params.map (fun p => s!"    nondet {p.name} = oneOf({p.domain.emit})")
+    let binds := act.params.map (fun p => s!"      nondet {p.name} = oneOf({p.domain.emit})")
     let argList := joinWith ", " (act.params.map QntParam.name)
-    joinWith "\n" (binds ++ [s!"    {act.name}({argList}),"])
+    let inner := joinWith "\n" (binds ++ [s!"      {act.name}({argList})"])
+    s!"    \{\n{inner}\n    },"
+
+partial def QntRunStep.emit : QntRunStep → String
+  | .call nm args =>
+      if args.isEmpty then s!".then({nm})"
+      else s!".then({nm}({joinWith ", " (args.map QntExpr.emit)}))"
+  | .step => ".then(step)"
+  | .expect cond => s!".expect({cond.emit})"
+  | .reps n body =>
+      let inner := match body with
+        | .call nm args =>
+            if args.isEmpty then nm
+            else s!"{nm}({joinWith ", " (args.map QntExpr.emit)})"
+        | .step => "step"
+        | .expect cond => cond.emit
+        | .reps _ _ => body.emit
+      s!".reps({n}, _ => {inner})"
+
+/-- Emit one typed deterministic `run` trace / refutation test. -/
+def QntRun.emit (r : QntRun) : String :=
+  if r.steps.isEmpty then
+    s!"  run {r.name} = {r.initAction}"
+  else
+    let stepLines := r.steps.map (fun st => s!"      {st.emit}")
+    s!"  run {r.name} =\n    {r.initAction}\n{joinWith "\n" stepLines}"
 
 /-- Emit one complete, standalone Quint `module` from a `QntSpec` prototype. -/
 def QntSpec.emitModule (spec : QntSpec) : String :=
+  let importBlock := spec.imports.map (fun i => s!"  {i.spec}")
+  let typeBlock := spec.typeAliases.map (fun t => s!"  type {t.name} = {t.target.emit}")
   let constBlock := spec.consts.map (fun c => s!"  pure val {c.name} = {c.value.emit}")
   let varBlock := spec.vars.map (fun v => s!"  var {v.name}: {v.ty.emit}")
+  let pureDefBlock := spec.pureDefs.map QntPureDef.emit
   let initLines := spec.vars.map (fun v => s!"    {v.name}' = {v.init.emit},")
   let initBlock :=
     if initLines.isEmpty then "  action init = true"
     else s!"  action init = all \{\n{joinWith "\n" initLines}\n  }"
   let helperBlock := spec.helpers.map (fun h => s!"  {h}")
   let actionBlocks := spec.actions.map (QntAction.emit spec)
+  let activeStepActions := spec.stepActions
   let stepBlock :=
-    if spec.actions.isEmpty then "  action step = false"
+    if activeStepActions.isEmpty then "  action step = false"
     else
-      let arms := joinWith "\n" (spec.actions.map emitStepArm)
+      let arms := joinWith "\n" (activeStepActions.map emitStepArm)
       s!"  action step = any \{\n{arms}\n  }"
   let invBlocks := spec.invariants.map (fun i => s!"  val {i.name} = {i.expr.emit}")
   let invAllBlock :=
@@ -109,17 +195,22 @@ def QntSpec.emitModule (spec : QntSpec) : String :=
     else
       let names := joinWith "\n" (spec.invariants.map (fun i => s!"    {i.name},"))
       s!"  val invAll = all \{\n{names}\n  }"
-  let runBlocks := spec.smokeRuns.map (fun (nm, body) => s!"  run {nm} = \{\n{body}\n  }")
+  let typedRunBlocks := spec.runs.map QntRun.emit
+  let rawRunBlocks := spec.smokeRuns.map (fun (nm, body) => s!"  run {nm} = \{\n{body}\n  }")
   let sections : List String :=
+    (if importBlock.isEmpty then [] else [joinWith "\n" importBlock]) ++
+    (if typeBlock.isEmpty then [] else [joinWith "\n" typeBlock]) ++
     (if constBlock.isEmpty then [] else [joinWith "\n" constBlock]) ++
     (if varBlock.isEmpty then [] else [joinWith "\n" varBlock]) ++
+    pureDefBlock ++
     [initBlock] ++
     (if helperBlock.isEmpty then [] else [joinWith "\n" helperBlock]) ++
     actionBlocks ++
     [stepBlock] ++
     (if invBlocks.isEmpty then [] else [joinWith "\n" invBlocks]) ++
     [invAllBlock] ++
-    runBlocks
+    typedRunBlocks ++
+    rawRunBlocks
   s!"module {spec.moduleName} \{\n{joinWith "\n\n" sections}\n}"
 
 /-- Emit a complete Quint file containing the positive module and all derived
@@ -193,5 +284,90 @@ def emitQuintFile {State Effect : Type} (B : BoundedQuintProjection State Effect
   emitSuite B.header B.positiveSpec B.mutants
 
 end BoundedQuintProjection
+
+/-! ## 4. Drift-Zero Batch Artifact Emitter & Verifier (`QntArtifact` / `runCli`) -/
+
+/-- One repository-relative Quint file generated deterministically from a
+`LeanPoo.Quint` POO single-source-of-truth specification. -/
+structure QntArtifact where
+  relPath : String
+  header : String := ""
+  positive : QntSpec
+  mutants : List QntSpec := []
+  deriving Repr
+
+/-- Render the exact byte-deterministic `.qnt` source for `a`. -/
+def QntArtifact.render (a : QntArtifact) : String :=
+  emitSuite a.header a.positive a.mutants
+
+/-- Construct a `QntArtifact` directly from any `BoundedQuintProjection`. -/
+def BoundedQuintProjection.toArtifact {State Effect : Type}
+    (B : BoundedQuintProjection State Effect) (relPath : String) : QntArtifact where
+  relPath := relPath
+  header := B.header
+  positive := B.positiveSpec
+  mutants := B.mutants
+
+private def joinPath (root rel : String) : System.FilePath :=
+  if root.isEmpty || root == "." then System.FilePath.mk rel
+  else System.FilePath.mk root / System.FilePath.mk rel
+
+private def emitArtifacts (artifacts : List QntArtifact) (rootDir : String) : IO UInt32 := do
+  for a in artifacts do
+    let p := joinPath rootDir a.relPath
+    if let some dir := p.parent then
+      IO.FS.createDirAll dir
+    IO.FS.writeFile p a.render
+    IO.println s!"EMITTED {p} (module={a.positive.moduleName}, mutants={a.mutants.length})"
+  pure 0
+
+private def checkArtifacts (artifacts : List QntArtifact) (rootDir : String) : IO UInt32 := do
+  let mut drifted : Nat := 0
+  for a in artifacts do
+    let p := joinPath rootDir a.relPath
+    let expected := a.render
+    let existsFlag ← p.pathExists
+    if !existsFlag then
+      IO.eprintln s!"DRIFT_MISSING {p}"
+      drifted := drifted + 1
+    else
+      let actual ← IO.FS.readFile p
+      if actual != expected then
+        IO.eprintln s!"DRIFT_MISMATCH {p}"
+        drifted := drifted + 1
+  if drifted == 0 then
+    IO.println s!"LEANPOO_QUINT_DRIFT_CHECK_OK (artifacts={artifacts.length})"
+    pure 0
+  else
+    IO.eprintln s!"LEANPOO_QUINT_DRIFT_CHECK_FAILED (drifted={drifted}/{artifacts.length})"
+    pure 1
+
+/-- Reusable CLI driver for downstream Lean+Quint repositories:
+- `--list`: list registered artifacts, module names, and mutant counts.
+- `--emit [rootDir]`: render and write all `.qnt` files deterministically.
+- `--check [rootDir]`: assert every checked-in `.qnt` file is byte-identical
+  to its Lean POO prototype (exits `1` on any missing or drifted file).
+- `--print <relPath>`: print one rendered artifact to stdout. -/
+def runCli (artifacts : List QntArtifact) (args : List String) : IO UInt32 := do
+  match args with
+  | ["--list"] =>
+      for a in artifacts do
+        IO.println s!"{a.relPath}\tmodule={a.positive.moduleName}\tmutants={a.mutants.length}"
+      pure 0
+  | ["--emit"] => emitArtifacts artifacts "."
+  | ["--emit", rootDir] => emitArtifacts artifacts rootDir
+  | ["--check"] => checkArtifacts artifacts "."
+  | ["--check", rootDir] => checkArtifacts artifacts rootDir
+  | ["--print", target] =>
+      match artifacts.find? (fun a => a.relPath == target) with
+      | some a =>
+          IO.print a.render
+          pure 0
+      | none =>
+          IO.eprintln s!"UNKNOWN_ARTIFACT {target}"
+          pure 1
+  | _ =>
+      IO.eprintln "Usage: [--list | --emit [rootDir] | --check [rootDir] | --print <relPath>]"
+      pure 2
 
 end LeanPoo.Quint

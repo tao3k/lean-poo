@@ -1192,16 +1192,25 @@ See [[file:../Examples/ProtocolComposition.lean][ProtocolComposition.lean]],
 state-machine specifications into ~LeanPoo~'s ~derive_dictionary~ /
 ~MOP.stackProto~ / ~C4Dispatch~ prototype algebra without duplicating Quint's
 checker or adding custom syntax macros:
-- ~QntSpec~ is a ~derive_dictionary~ prototype whose mixins (~addVars~,
-  ~addActions~, ~addInvariants~, ~extendActionGuards~, ~overrideAction~,
-  ~dropActionGuard~, ~dropActionUpdate~, ~replaceActionUpdate~) compose via
-  ~QntSpec.stack~ / ~composeSpecByC4~ and commute with ~QntSpec.dictionaryBridge~.
+- ~QntSpec~ is a ~derive_dictionary~ prototype supporting typed ~QntImport~,
+  ~QntTypeAlias~, ~QntConst~, ~QntVar~ (including ~Map~, ~Set~, ~List~, records,
+  tuples, and sum types), ~QntPureDef~, ~QntAction~ (with local ~lets~,
+  block-scoped ~nondet~ step arms, and ~includeInStep~ toggles), ~QntInv~, and
+  deterministic ~QntRun~ traces. Its mixins (~addVars~, ~addActions~,
+  ~addInvariants~, ~addPureDefs~, ~addTypeAliases~, ~addRuns~,
+  ~extendActionGuards~, ~overrideAction~, ~setActionInStep~, ~dropActionGuard~,
+  ~dropActionUpdate~, ~replaceActionUpdate~) compose via ~QntSpec.stack~ /
+  ~composeSpecByC4~ and commute with ~QntSpec.dictionaryBridge~.
 - Untouched state variables are framed automatically (~v' = v~) with
-  kernel-checked disjointness (~frameVars_disjoint_updates~) and total coverage
-  (~frameVars_cover_all_vars~).
+  kernel-checked disjointness (~frameVars_disjoint_updates~), total coverage
+  (~frameVars_cover_all_vars~), and cross-subsystem product framing soundness
+  (~product_left_action_frames_right~ / ~product_right_action_frames_left~),
+  eliminating manual cross-subsystem frame-keeper boilerplate.
 - ~QntSpec.deriveMutant~ derives standalone red-team negative mutant modules as
   child prototypes while proving identical state-schema and invariant-oracle
   preservation (~deriveMutant_preserves_oracle~).
 - ~BoundedQuintProjection~ binds one unbounded ~LeanPoo.Proof.Protocol~ (carrying
   ~trace_sound~) to its bounded ~QntSpec~ positive and mutant modules, and
-  ~lake exe quintProjection~ emits standalone ~.qnt~ files directly for ~quint~.
+  ~QntArtifact~ / ~LeanPoo.Quint.runCli~ (~--list~, ~--emit~, ~--check~,
+  ~--print~) provide drift-zero deterministic ~.qnt~ emission and CI verification
+  (demonstrated by ~lake exe quintProjection~).

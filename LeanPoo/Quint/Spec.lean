@@ -10,11 +10,16 @@ Prototype-oriented Quint (QNT) core state-machine specification algebra over
 Instead of duplicating Quint's parser, typechecker, or simulator in Lean, this
 module models a minimal, strongly typed Quint state-machine AST (`QntSpec`) as
 a first-class `LeanPoo` prototype:
+- Full typed Quint declarations (`QntImport`, `QntTypeAlias`, `QntConst`,
+  `QntVar`, `QntPureDef`, `QntAction`, `QntInv`, `QntRun`) with maps (`K -> V`),
+  sets, lists, records, tuples, sum types, lambdas, local `val` bindings, and
+  deterministic `run ...then(...).expect(...)` trace tests.
 - Composable state, action, guard, and invariant mixins compose through
   `MOP.stackProto` and commute with `QntSpec.dictionaryBridge`.
 - Each `QntAction` records only the state slots it modifies (`updates`); every
   untouched declared variable in `spec.vars` receives an automatic frame
-  condition (`v' = v`) with kernel-checked disjointness and total coverage.
+  condition (`v' = v`) with kernel-checked disjointness, total coverage, and
+  cross-subsystem framing soundness under `QntSpec.product`.
 - Red-team negative mutants are derived as child prototypes via single-action
   override mixins (`deriveMutant`), provably preserving the parent's exact
   state schema and invariant oracle (`invAll`).
@@ -25,16 +30,22 @@ namespace LeanPoo.Quint
 open LeanPoo.Prototype
 open LeanPoo.Object
 
-/-! ## 1. Minimal Core Quint State-Machine AST -/
+/-! ## 1. Core Quint Type & Expression AST (Zero Ad-Hoc Syntax Macros) -/
 
-/-- Minimal Quint type subset sufficient for bounded concurrent state machines. -/
+/-- Quint type expressions sufficient for bounded concurrent state machines,
+maps, sets, lists, records, tuples, sum types, and named type aliases. -/
 inductive QntType where
   | int
   | bool
   | str
+  | named (id : String)
   | list (elem : QntType)
   | set (elem : QntType)
-  deriving DecidableEq, Repr
+  | map (key val : QntType)
+  | tuple (elems : List QntType)
+  | record (fields : List (String × QntType))
+  | sum (variants : List (String × Option QntType))
+  deriving Repr
 
 /-- Binary operators supported in Quint expressions. -/
 inductive QntBinOp where
@@ -48,7 +59,7 @@ inductive QntUnOp where
   | not | neg
   deriving DecidableEq, Repr
 
-/-- Core Quint expression AST (zero ad-hoc syntax macros). -/
+/-- Core Quint expression AST (pure data, zero ad-hoc syntax macros). -/
 inductive QntExpr where
   | var (name : String)
   | litInt (val : Int)
@@ -56,11 +67,24 @@ inductive QntExpr where
   | litStr (val : String)
   | emptyList
   | emptySet
+  | emptyMap
+  | listLit (elems : List QntExpr)
+  | setLit (elems : List QntExpr)
+  | mapLit (entries : List (QntExpr × QntExpr))
+  | record (fields : List (String × QntExpr))
+  | recordWith (base : QntExpr) (fields : List (String × QntExpr))
+  | field (recv : QntExpr) (name : String)
+  | tuple (elems : List QntExpr)
+  | index (recv idx : QntExpr)
   | bin (op : QntBinOp) (lhs rhs : QntExpr)
   | un (op : QntUnOp) (arg : QntExpr)
   | ite (cond thenBr elseBr : QntExpr)
   | call (fn : String) (args : List QntExpr)
   | method (recv : QntExpr) (name : String) (args : List QntExpr)
+  | lambda (params : List String) (body : QntExpr)
+  | conj (elems : List QntExpr)
+  | disj (elems : List QntExpr)
+  | letIn (name : String) (rhs body : QntExpr)
   deriving Repr
 
 namespace QntExpr
@@ -71,6 +95,7 @@ namespace QntExpr
 @[inline] def add (a b : QntExpr) : QntExpr := .bin .add a b
 @[inline] def sub (a b : QntExpr) : QntExpr := .bin .sub a b
 @[inline] def mul (a b : QntExpr) : QntExpr := .bin .mul a b
+@[inline] def div (a b : QntExpr) : QntExpr := .bin .div a b
 @[inline] def mod (a b : QntExpr) : QntExpr := .bin .mod a b
 @[inline] def eq (a b : QntExpr) : QntExpr := .bin .eq a b
 @[inline] def ne (a b : QntExpr) : QntExpr := .bin .ne a b
@@ -84,12 +109,64 @@ namespace QntExpr
 @[inline] def not (a : QntExpr) : QntExpr := .un .not a
 @[inline] def neg (a : QntExpr) : QntExpr := .un .neg a
 
+/-! Ergonomic collection & quantifier builders matching Quint's standard library. -/
+
+@[inline] def get (m k : QntExpr) : QntExpr := .method m "get" [k]
+@[inline] def set (m k v : QntExpr) : QntExpr := .method m "set" [k, v]
+@[inline] def put (m k v : QntExpr) : QntExpr := .method m "put" [k, v]
+@[inline] def keys (m : QntExpr) : QntExpr := .method m "keys" []
+@[inline] def inSet (x s : QntExpr) : QntExpr := .method x "in" [s]
+@[inline] def size (s : QntExpr) : QntExpr := .method s "size" []
+@[inline] def length (xs : QntExpr) : QntExpr := .method xs "length" []
+@[inline] def append (xs x : QntExpr) : QntExpr := .method xs "append" [x]
+@[inline] def union (s1 s2 : QntExpr) : QntExpr := .method s1 "union" [s2]
+@[inline] def exclude (s1 s2 : QntExpr) : QntExpr := .method s1 "exclude" [s2]
+@[inline] def intersect (s1 s2 : QntExpr) : QntExpr := .method s1 "intersect" [s2]
+@[inline] def range (lo hi : QntExpr) : QntExpr := .method lo "to" [hi]
+@[inline] def lam1 (x : String) (body : QntExpr) : QntExpr := .lambda [x] body
+@[inline] def lam2 (x y : String) (body : QntExpr) : QntExpr := .lambda [x, y] body
+@[inline] def forall1 (s : QntExpr) (x : String) (body : QntExpr) : QntExpr :=
+  .method s "forall" [.lambda [x] body]
+@[inline] def exists1 (s : QntExpr) (x : String) (body : QntExpr) : QntExpr :=
+  .method s "exists" [.lambda [x] body]
+@[inline] def filter1 (s : QntExpr) (x : String) (body : QntExpr) : QntExpr :=
+  .method s "filter" [.lambda [x] body]
+@[inline] def map1 (s : QntExpr) (x : String) (body : QntExpr) : QntExpr :=
+  .method s "map" [.lambda [x] body]
+@[inline] def mapBy1 (s : QntExpr) (x : String) (body : QntExpr) : QntExpr :=
+  .method s "mapBy" [.lambda [x] body]
+@[inline] def foldl2 (xs init : QntExpr) (acc x : String) (body : QntExpr) : QntExpr :=
+  .method xs "foldl" [init, .lambda [acc, x] body]
+@[inline] def fold2 (s init : QntExpr) (acc x : String) (body : QntExpr) : QntExpr :=
+  .method s "fold" [init, .lambda [acc, x] body]
+
 end QntExpr
+
+/-! ## 2. Module Declarations & First-Class `QntSpec` Prototype -/
+
+/-- Module import declaration (e.g. `import helpers.*`). -/
+structure QntImport where
+  spec : String
+  deriving DecidableEq, Repr
+
+/-- Named type alias (`type Name = target`). -/
+structure QntTypeAlias where
+  name : String
+  target : QntType
+  deriving Repr
 
 /-- Pure constant declaration (`pure val NAME = expr`). -/
 structure QntConst where
   name : String
   value : QntExpr
+  deriving Repr
+
+/-- Typed pure helper definition (`pure def name(p1: T1, ...): retTy = body`). -/
+structure QntPureDef where
+  name : String
+  params : List (String × QntType) := []
+  retTy : QntType
+  body : QntExpr
   deriving Repr
 
 /-- State-variable slot declaration (`var name: ty`, initialized in `action init`). -/
@@ -103,16 +180,21 @@ structure QntVar where
 structure QntParam where
   name : String
   ty : QntType
-  domain : QntExpr
+  domain : QntExpr := .emptySet
   deriving Repr
 
-/-- State-transition action specifying only preconditions (`guards`) and
-modified state slots (`updates`); untouched slots are framed automatically. -/
+/-- State-transition action specifying optional local `val` bindings (`lets`),
+preconditions (`guards`), and modified state slots (`updates`); every untouched
+state variable is framed automatically (`v' = v`). Actions with
+`includeInStep := false` remain callable from deterministic `run` tests and can
+be promoted into `step` by red-team mutant mixins (`setActionInStep`). -/
 structure QntAction where
   name : String
   params : List QntParam := []
+  lets : List (String × QntExpr) := []
   guards : List QntExpr := []
   updates : List (String × QntExpr) := []
+  includeInStep : Bool := true
   deriving Repr
 
 /-- Named safety invariant (`val name = expr`), conjoined into `invAll`. -/
@@ -121,21 +203,40 @@ structure QntInv where
   expr : QntExpr
   deriving Repr
 
+/-- One step in a deterministic Quint `run` test trace. -/
+inductive QntRunStep where
+  | call (actionName : String) (args : List QntExpr := [])
+  | step
+  | expect (cond : QntExpr)
+  | reps (count : Nat) (body : QntRunStep)
+  deriving Repr
+
+/-- Deterministic Quint `run` trace / red-team refutation test. -/
+structure QntRun where
+  name : String
+  initAction : String := "init"
+  steps : List QntRunStep := []
+  deriving Repr
+
 /-- First-class Quint module prototype compiled into `LeanPoo`'s dictionary
 representation via `derive_dictionary`. -/
 structure QntSpec where
   moduleName : String
+  imports : List QntImport := []
+  typeAliases : List QntTypeAlias := []
   consts : List QntConst := []
   vars : List QntVar := []
+  pureDefs : List QntPureDef := []
   actions : List QntAction := []
   invariants : List QntInv := []
+  runs : List QntRun := []
   helpers : List String := []
   smokeRuns : List (String × String) := []
   deriving Repr
 
 derive_dictionary QntSpec
 
-/-! ## 2. Frame-Condition Synthesis & Coverage Proofs -/
+/-! ## 3. Frame-Condition Synthesis & Coverage Proofs -/
 
 /-- State variable names modified by `act`. -/
 def QntAction.updatedVars (act : QntAction) : List String :=
@@ -149,6 +250,10 @@ def QntSpec.frameVars (spec : QntSpec) (act : QntAction) : List String :=
 /-- Declared action names of `spec`. -/
 def QntSpec.actionNames (spec : QntSpec) : List String :=
   spec.actions.map QntAction.name
+
+/-- Actions participating in `action step = any { ... }`. -/
+def QntSpec.stepActions (spec : QntSpec) : List QntAction :=
+  spec.actions.filter QntAction.includeInStep
 
 /-- Every framed variable is strictly disjoint from `act.updatedVars`, ensuring
 automatic framing never emits duplicate prime assignments. -/
@@ -174,7 +279,7 @@ theorem frameVars_cover_all_vars (spec : QntSpec) (act : QntAction) (v : QntVar)
     simp only [QntSpec.frameVars, List.mem_filter, List.mem_map, Bool.not_eq_true']
     exact ⟨⟨v, hv, rfl⟩, hFalse⟩
 
-/-! ## 3. Native POO Mixin Algebra on `QntSpec` (`MOP.stackProto`) -/
+/-! ## 4. Native POO Mixin Algebra on `QntSpec` (`MOP.stackProto`) -/
 
 namespace QntSpec
 
@@ -197,6 +302,14 @@ theorem stack_nil (base : QntSpec) : stack [] base = base := rfl
 @[instance_reducible] def renameModule (newName : String) : Mixin :=
   fun _ inherited => { inherited with moduleName := newName }
 
+/-- Add module imports to a specification prototype. -/
+@[instance_reducible] def addImports (imps : List QntImport) : Mixin :=
+  fun _ inherited => { inherited with imports := inherited.imports ++ imps }
+
+/-- Add named type aliases to a specification prototype. -/
+@[instance_reducible] def addTypeAliases (ts : List QntTypeAlias) : Mixin :=
+  fun _ inherited => { inherited with typeAliases := inherited.typeAliases ++ ts }
+
 /-- Add pure constants to a specification prototype. -/
 @[instance_reducible] def addConsts (cs : List QntConst) : Mixin :=
   fun _ inherited => { inherited with consts := inherited.consts ++ cs }
@@ -204,6 +317,10 @@ theorem stack_nil (base : QntSpec) : stack [] base = base := rfl
 /-- Add state-variable slots to a specification prototype. -/
 @[instance_reducible] def addVars (vs : List QntVar) : Mixin :=
   fun _ inherited => { inherited with vars := inherited.vars ++ vs }
+
+/-- Add typed pure helper definitions (`pure def`) to a specification prototype. -/
+@[instance_reducible] def addPureDefs (ds : List QntPureDef) : Mixin :=
+  fun _ inherited => { inherited with pureDefs := inherited.pureDefs ++ ds }
 
 /-- Add transition actions to a specification prototype. -/
 @[instance_reducible] def addActions (acts : List QntAction) : Mixin :=
@@ -214,11 +331,20 @@ theorem stack_nil (base : QntSpec) : stack [] base = base := rfl
 @[instance_reducible] def addInvariants (invs : List QntInv) : Mixin :=
   fun _ inherited => { inherited with invariants := inherited.invariants ++ invs }
 
-/-- Add helper definitions to a specification prototype. -/
+/-- Add typed deterministic `run` trace tests to a specification prototype. -/
+@[instance_reducible] def addRuns (rs : List QntRun) : Mixin :=
+  fun _ inherited => { inherited with runs := inherited.runs ++ rs }
+
+/-- Replace deterministic `run` tests (useful when deriving standalone mutant
+modules checked by `quint run --invariant=invAll`). -/
+@[instance_reducible] def setRuns (rs : List QntRun) : Mixin :=
+  fun _ inherited => { inherited with runs := rs }
+
+/-- Add raw helper definitions to a specification prototype. -/
 @[instance_reducible] def addHelpers (hs : List String) : Mixin :=
   fun _ inherited => { inherited with helpers := inherited.helpers ++ hs }
 
-/-- Add deterministic Quint `run` smoke tests to a specification prototype. -/
+/-- Add raw deterministic Quint `run` smoke tests to a specification prototype. -/
 @[instance_reducible] def addSmokeRuns (rs : List (String × String)) : Mixin :=
   fun _ inherited => { inherited with smokeRuns := inherited.smokeRuns ++ rs }
 
@@ -234,6 +360,16 @@ all state variables, and the complete invariant oracle. -/
 @[instance_reducible] def extendActionGuards (target : String) (extraGuards : List QntExpr) :
     Mixin :=
   overrideAction target (fun a => { a with guards := a.guards ++ extraGuards })
+
+/-- Append local `val` bindings to a named action. -/
+@[instance_reducible] def addActionLets (target : String) (extraLets : List (String × QntExpr)) :
+    Mixin :=
+  overrideAction target (fun a => { a with lets := a.lets ++ extraLets })
+
+/-- Toggle whether a named action participates in `action step = any { ... }`
+(lets red-team mutants promote an adversarial helper action into `step`). -/
+@[instance_reducible] def setActionInStep (target : String) (inStep : Bool) : Mixin :=
+  overrideAction target (fun a => { a with includeInStep := inStep })
 
 /-- Red-team mutation mixin: remove the `idx`-th guard from a named action. -/
 @[instance_reducible] def dropActionGuard (target : String) (idx : Nat) : Mixin :=
@@ -270,17 +406,27 @@ modifying the parent's variables or invariant oracle. -/
   stack (renameModule mutantName :: mutations) base
 
 /-- Independent product of two `QntSpec` prototypes over disjoint state spaces
-(parallel to `LeanPoo.Proof.Protocol.product`). -/
+(parallel to `LeanPoo.Proof.Protocol.product`). Every action of `s1`
+automatically frames all variables of `s2` and vice versa with zero manual
+frame-keeper actions. -/
 def product (s1 s2 : QntSpec) (name : String) : QntSpec where
   moduleName := name
+  imports := s1.imports ++ s2.imports
+  typeAliases := s1.typeAliases ++ s2.typeAliases
   consts := s1.consts ++ s2.consts
   vars := s1.vars ++ s2.vars
+  pureDefs := s1.pureDefs ++ s2.pureDefs
   actions := s1.actions ++ s2.actions
   invariants := s1.invariants ++ s2.invariants
+  runs := []
   helpers := s1.helpers ++ s2.helpers
   smokeRuns := []
 
-/-! ## 4. Kernel-Checked Composition, Oracle & Dictionary Theorems -/
+/-- Fold an n-way independent product of orthogonal subsystem prototypes. -/
+def productMany (specs : List QntSpec) (name : String) : QntSpec :=
+  specs.foldl (fun acc s => product acc s name) (empty name)
+
+/-! ## 5. Kernel-Checked Composition, Framing, Oracle & Dictionary Theorems -/
 
 /-- `QntSpec` mixin composition commutes with `QntSpec.dictionaryBridge` via
 `DictionaryBridge.toPrototype_compose`. -/
@@ -321,9 +467,37 @@ theorem renameModule_oraclePreserving (newName : String) :
     OraclePreserving (renameModule newName) :=
   fun _ _ => ⟨rfl, rfl⟩
 
+theorem addImports_oraclePreserving (imps : List QntImport) :
+    OraclePreserving (addImports imps) :=
+  fun _ _ => ⟨rfl, rfl⟩
+
+theorem addTypeAliases_oraclePreserving (ts : List QntTypeAlias) :
+    OraclePreserving (addTypeAliases ts) :=
+  fun _ _ => ⟨rfl, rfl⟩
+
+theorem addPureDefs_oraclePreserving (ds : List QntPureDef) :
+    OraclePreserving (addPureDefs ds) :=
+  fun _ _ => ⟨rfl, rfl⟩
+
+theorem addRuns_oraclePreserving (rs : List QntRun) :
+    OraclePreserving (addRuns rs) :=
+  fun _ _ => ⟨rfl, rfl⟩
+
+theorem setRuns_oraclePreserving (rs : List QntRun) :
+    OraclePreserving (setRuns rs) :=
+  fun _ _ => ⟨rfl, rfl⟩
+
 theorem overrideAction_oraclePreserving (target : String) (f : QntAction → QntAction) :
     OraclePreserving (overrideAction target f) :=
   fun _ _ => ⟨rfl, rfl⟩
+
+theorem setActionInStep_oraclePreserving (target : String) (inStep : Bool) :
+    OraclePreserving (setActionInStep target inStep) :=
+  overrideAction_oraclePreserving target _
+
+theorem addActionLets_oraclePreserving (target : String) (extraLets : List (String × QntExpr)) :
+    OraclePreserving (addActionLets target extraLets) :=
+  overrideAction_oraclePreserving target _
 
 theorem dropActionGuard_oraclePreserving (target : String) (idx : Nat) :
     OraclePreserving (dropActionGuard target idx) :=
@@ -383,6 +557,43 @@ theorem product_vars_eq (s1 s2 : QntSpec) (name : String) :
 
 theorem product_invariants_eq (s1 s2 : QntSpec) (name : String) :
     (product s1 s2 name).invariants = s1.invariants ++ s2.invariants := rfl
+
+theorem product_preserves_invariants_left (s1 s2 : QntSpec) (name : String)
+    (inv : QntInv) (hMem : inv ∈ s1.invariants) :
+    inv ∈ (product s1 s2 name).invariants :=
+  List.mem_append_left s2.invariants hMem
+
+theorem product_preserves_invariants_right (s1 s2 : QntSpec) (name : String)
+    (inv : QntInv) (hMem : inv ∈ s2.invariants) :
+    inv ∈ (product s1 s2 name).invariants :=
+  List.mem_append_right s1.invariants hMem
+
+/-- Cross-subsystem automatic framing soundness (left → right):
+in `product s1 s2`, any variable declared in `s2` that is untouched by `act`
+automatically appears in `(product s1 s2 name).frameVars act`, mathematically
+eliminating manual cross-subsystem `keepSubsys` actions. -/
+theorem product_left_action_frames_right (s1 s2 : QntSpec) (name : String)
+    (act : QntAction) (v : QntVar)
+    (hv : v ∈ s2.vars)
+    (hDisj : v.name ∉ act.updatedVars) :
+    v.name ∈ (product s1 s2 name).frameVars act := by
+  have hvProd : v ∈ (product s1 s2 name).vars := List.mem_append_right s1.vars hv
+  rcases frameVars_cover_all_vars (product s1 s2 name) act v hvProd with hUpd | hFrame
+  · exact False.elim (hDisj hUpd)
+  · exact hFrame
+
+/-- Cross-subsystem automatic framing soundness (right → left):
+in `product s1 s2`, any variable declared in `s1` that is untouched by `act`
+automatically appears in `(product s1 s2 name).frameVars act`. -/
+theorem product_right_action_frames_left (s1 s2 : QntSpec) (name : String)
+    (act : QntAction) (v : QntVar)
+    (hv : v ∈ s1.vars)
+    (hDisj : v.name ∉ act.updatedVars) :
+    v.name ∈ (product s1 s2 name).frameVars act := by
+  have hvProd : v ∈ (product s1 s2 name).vars := List.mem_append_left s2.vars hv
+  rcases frameVars_cover_all_vars (product s1 s2 name) act v hvProd with hUpd | hFrame
+  · exact False.elim (hDisj hUpd)
+  · exact hFrame
 
 end QntSpec
 

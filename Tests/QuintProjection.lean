@@ -42,27 +42,48 @@ theorem mutantForgetOddSeq_preserves_oracle :
     mutantForgetOddSeq.invariants = positiveLedgerSpec.invariants := by
   apply QntSpec.deriveMutant_preserves_oracle
   intro m hm
-  simp only [List.mem_singleton] at hm
-  subst hm
-  exact QntSpec.dropActionUpdate_oraclePreserving "beginAcquire" "seq"
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
+  rcases hm with rfl | rfl
+  · exact QntSpec.setRuns_oraclePreserving []
+  · exact QntSpec.dropActionUpdate_oraclePreserving "beginAcquire" "seq"
 
 theorem mutantSkipReaderRecheck_preserves_oracle :
     mutantSkipReaderRecheck.vars = positiveLedgerSpec.vars ∧
     mutantSkipReaderRecheck.invariants = positiveLedgerSpec.invariants := by
   apply QntSpec.deriveMutant_preserves_oracle
   intro m hm
-  simp only [List.mem_singleton] at hm
-  subst hm
-  exact QntSpec.replaceActionUpdate_oraclePreserving "readerFinishCheck" "tornRead" _
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
+  rcases hm with rfl | rfl
+  · exact QntSpec.setRuns_oraclePreserving []
+  · exact QntSpec.replaceActionUpdate_oraclePreserving "readerFinishCheck" "tornRead" _
 
 theorem mutantDropReleaseGuard_preserves_oracle :
     mutantDropReleaseGuard.vars = positiveLedgerSpec.vars ∧
     mutantDropReleaseGuard.invariants = positiveLedgerSpec.invariants := by
   apply QntSpec.deriveMutant_preserves_oracle
   intro m hm
-  simp only [List.mem_singleton] at hm
-  subst hm
-  exact QntSpec.dropActionGuard_oraclePreserving "releaseAll" 2
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
+  rcases hm with rfl | rfl
+  · exact QntSpec.setRuns_oraclePreserving []
+  · exact QntSpec.dropActionGuard_oraclePreserving "releaseAll" 2
+
+/-! ## 2b. Multi-Subsystem Product Automatic Cross-Framing Proofs -/
+
+theorem product_ledger_actions_frame_audit_vars
+    (act : QntAction)
+    (v : QntVar) (hv : v ∈ auditSubsysSpec.vars)
+    (hDisj : v.name ∉ act.updatedVars) :
+    v.name ∈ (QntSpec.product positiveLedgerSpec auditSubsysSpec "conserved_ledger_audit").frameVars act :=
+  QntSpec.product_left_action_frames_right positiveLedgerSpec auditSubsysSpec
+    "conserved_ledger_audit" act v hv hDisj
+
+theorem product_audit_actions_frame_ledger_vars
+    (act : QntAction)
+    (v : QntVar) (hv : v ∈ positiveLedgerSpec.vars)
+    (hDisj : v.name ∉ act.updatedVars) :
+    v.name ∈ (QntSpec.product positiveLedgerSpec auditSubsysSpec "conserved_ledger_audit").frameVars act :=
+  QntSpec.product_right_action_frames_left positiveLedgerSpec auditSubsysSpec
+    "conserved_ledger_audit" act v hv hDisj
 
 /-! ## 3. Dictionary Bridge Commutation & Guard Extension Preservation -/
 
@@ -90,6 +111,7 @@ theorem dualProjection_unbounded_trace_sound
 /-! ## 5. Executable Emission Sanity Guards -/
 
 private def emittedText : String := dualProjection.emitQuintFile
+private def composedText : String := composedLedgerAuditSpec.emitModule
 
 #guard (emittedText.splitOn "module conserved_ledger_positive").length == 2
 #guard (emittedText.splitOn "module neg1_forget_odd_seqlock").length == 2
@@ -97,9 +119,17 @@ private def emittedText : String := dualProjection.emitQuintFile
 #guard (emittedText.splitOn "module neg3_drop_release_guard").length == 2
 #guard (emittedText.splitOn "val invAll = all").length == 5
 #guard (emittedText.splitOn "leased' = leased,").length >= 2
+#guard (emittedText.splitOn "run positiveAcquireReleaseTrace").length == 2
+#guard (composedText.splitOn "type AuditTag = int").length == 2
+#guard (composedText.splitOn "var auditLog: AuditTag -> int").length == 2
+#guard (composedText.splitOn "pure def validAuditTag(t: AuditTag): bool").length == 2
+#guard (composedText.splitOn "nondet tag = oneOf(Set(1, 2))").length == 2
+#guard (composedText.splitOn "auditEpoch' = auditEpoch,").length >= 2
+#guard (composedText.splitOn "free' = free,").length >= 2
 
 #print axioms beginAcquire_frame_disjoint
 #print axioms mutantForgetOddSeq_preserves_oracle
+#print axioms product_ledger_actions_frame_audit_vars
 #print axioms dualProjection_unbounded_trace_sound
 
 end LeanPoo.Tests.QuintProjection
