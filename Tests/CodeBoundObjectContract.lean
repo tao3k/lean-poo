@@ -2,6 +2,7 @@ import LeanPoo.Functional.ObjectContractEmpirical
 import LeanPoo.Object.CodeBoundMOP
 import LeanPoo.Proof.CodeBoundObject
 import LeanPoo.Object.CodeContractSyntax
+import LeanPoo.Quint.ReceiptBridge
 
 /-!
   Executable, Syntax & Kernel Axiom Tests for Native POO Real-Code Contract
@@ -16,6 +17,7 @@ open LeanPoo.Functional.EmpiricalRefutation
 open LeanPoo.Object
 open LeanPoo.Object.CodeContractSyntax
 open LeanPoo.Proof
+open LeanPoo.Quint
 
 /-! ## 1. Prototype Carrier & Scheme-Style Real-Code Subject Declarations -/
 
@@ -202,7 +204,91 @@ private def docOnlyPatch : Patch SlotKey (fun k => Option (SlotVal k)) :=
 #guard !(changedDependencies slotObl digestPatch).isEmpty == true
 #guard (changedDependencies slotObl docOnlyPatch).isEmpty == true
 
-/-! ## 6. Kernel Axiom Audits (Zero `sorryAx`, Zero `native_decide`) -/
+/-! ## 6. Scheme-Style Receipt Macros & `ReceiptBridge` Cross-Audit Tests -/
+
+private def macroObl :=
+  code_bound_obligation realSubject
+    probes: [pTrace, pFault]
+
+private def macroRec :=
+  code_bound_receipt realSubject
+    digest:       "digest-v1"
+    observations: [observedPass pTrace "digest-v1", observedPass pFault "digest-v1"]
+
+#guard macroObl.dischargedBy macroRec "digest-v1" == true
+#guard macroObl.dischargedBy macroRec "digest-v2" == false
+
+private def sampleSuiteEntry : RefuteSuiteEntry :=
+  { name := "emmu-kv-tier-dram-bank"
+    specPath := "dev/proofs/quint/emmu_kv_tier_dram_bank_spec.qnt"
+    mainMod := "emmu_kv_tier_dram_bank_spec"
+    traces := 10
+    maxSteps := 25
+    sourceFiles := ["runtime/emmu-kv/tier-dram-bank.ss"]
+    implCmd := "gxi"
+    implArgs := ["t/conformance/tier-dram-bank-itf-conformance.ss"]
+    faultAnchor := "a"
+    faultMutant := "b" }
+
+private def sampleDiskDigests : List (String × String) :=
+  [ ("runtime/emmu-kv/tier-dram-bank.ss", "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4"),
+    ("dev/proofs/quint/emmu_kv_tier_dram_bank_spec.qnt", "11223344556677881122334455667788"),
+    ("t/conformance/tier-dram-bank-itf-conformance.ss", "99887766554433229988776655443322") ]
+
+private def sampleLiveSubject : CodeSubject :=
+  code_subject "emmu-kv-tier-dram-bank"
+    sources: ["runtime/emmu-kv/tier-dram-bank.ss" @@ "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4"]
+    spec:    ("dev/proofs/quint/emmu_kv_tier_dram_bank_spec.qnt" @@ "11223344556677881122334455667788")
+    oracle:  ("t/conformance/tier-dram-bank-itf-conformance.ss" @@ "99887766554433229988776655443322")
+
+private def renderedLiveReceipts : String :=
+  renderLiveReceiptsModule "SampleLiveReceipts" false
+    [{ targetName := "emmu-kv-tier-dram-bank"
+       subject := sampleLiveSubject
+       targetDigest := "deadbeef01234567deadbeef01234567"
+       traceCount := 10
+       killCount := 1 }]
+
+-- Round-trip: rendered Lean receipt module parses back cleanly and passes strict cross-audit
+private def parsedFromRendered : List DeclaredCodeSubject :=
+  parseLeanCodeSubjects renderedLiveReceipts
+
+#guard parsedFromRendered.length == 1
+#guard (auditDeclaredSubjects parsedFromRendered [sampleSuiteEntry] sampleDiskDigests true).isEmpty == true
+
+-- Comments containing fake `code_subject` examples are ignored by the parser
+private def commentedFakeLean : String :=
+  "-- code_subject \"ignored\" sources: [] spec: (\"a\" @@ \"b\") oracle: (\"c\" @@ \"d\")\n" ++
+  "/- code_subject \"ignored2\" sources: [] spec: (\"a\" @@ \"b\") oracle: (\"c\" @@ \"d\") -/\n" ++
+  renderedLiveReceipts
+
+#guard (parseLeanCodeSubjects commentedFakeLean).length == 1
+
+-- Strict cross-audit rejects placeholder digests ("live-sha")
+private def placeholderDeclared : DeclaredCodeSubject :=
+  { moduleId := "emmu-kv-tier-dram-bank"
+    sourceFiles := [("runtime/emmu-kv/tier-dram-bank.ss", "live-sha")]
+    specFile := ("dev/proofs/quint/emmu_kv_tier_dram_bank_spec.qnt", "11223344556677881122334455667788")
+    oracleFile := ("t/conformance/tier-dram-bank-itf-conformance.ss", "99887766554433229988776655443322") }
+
+#guard (auditDeclaredSubjects [placeholderDeclared] [sampleSuiteEntry] sampleDiskDigests true).contains
+  (.placeholderDigest "emmu-kv-tier-dram-bank" "runtime/emmu-kv/tier-dram-bank.ss" "live-sha") == true
+
+-- Strict cross-audit rejects stale/drifted file digests
+private def driftedDeclared : DeclaredCodeSubject :=
+  { moduleId := "emmu-kv-tier-dram-bank"
+    sourceFiles := [("runtime/emmu-kv/tier-dram-bank.ss", "00000000000000000000000000000000")]
+    specFile := ("dev/proofs/quint/emmu_kv_tier_dram_bank_spec.qnt", "11223344556677881122334455667788")
+    oracleFile := ("t/conformance/tier-dram-bank-itf-conformance.ss", "99887766554433229988776655443322") }
+
+#guard (auditDeclaredSubjects [driftedDeclared] [sampleSuiteEntry] sampleDiskDigests true).contains
+  (.digestMismatch "emmu-kv-tier-dram-bank" "runtime/emmu-kv/tier-dram-bank.ss"
+    "00000000000000000000000000000000" "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4") == true
+
+-- Identifier sanitizer produces clean camelCase identifiers
+#guard sanitizeLeanIdent "emmu-kv-tier-disk-store" == "emmuKvTierDiskStore"
+
+/-! ## 7. Kernel Axiom Audits (Zero `sorryAx`, Zero `native_decide`) -/
 
 #print axioms LeanPoo.Functional.ObjectContract.empiricalPhase_nil_iff
 #print axioms LeanPoo.Functional.ObjectContract.refineWithCodeRefutation_accepts_iff
@@ -226,5 +312,13 @@ private def docOnlyPatch : Patch SlotKey (fun k => Option (SlotVal k)) :=
 #print axioms LeanPoo.Proof.probes_patch_invalidates_realCodeSlotObligation
 #print axioms LeanPoo.Proof.unrelated_patch_preserves_empirical_obligation
 #print axioms LeanPoo.Proof.applyPatch_preserves_owned_obligation
+#print axioms LeanPoo.Quint.audit_rejects_empty_declared
+#print axioms LeanPoo.Quint.auditFileBinding_rejects_missing_disk
+#print axioms LeanPoo.Quint.auditFileBinding_rejects_placeholder_digest
+#print axioms LeanPoo.Quint.auditFileBinding_rejects_digest_mismatch
+#print axioms LeanPoo.Quint.audit_rejects_missing_suite_target
+#print axioms LeanPoo.Quint.audit_rejects_uncovered_suite_target
+#print axioms LeanPoo.Quint.audit_rejects_missing_source_in_suite
+#print axioms LeanPoo.Quint.audit_rejects_missing_source_in_lean
 
 end Tests.CodeBoundObjectContract

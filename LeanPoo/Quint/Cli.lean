@@ -1,6 +1,7 @@
 import LeanPoo.Quint.Runner
 import LeanPoo.Quint.LeanDag
 import LeanPoo.Quint.Conformance
+import LeanPoo.Quint.ReceiptBridge
 
 /-!
   Compiled native CLI entrypoint (`leanpoo-quint`) for zero-interpreter-overhead:
@@ -11,15 +12,19 @@ import LeanPoo.Quint.Conformance
      verification and incremental `.olean` building (`--lean-scan` / `--lean-file`).
   3. Unified whole-repo Quint + Lean formal coverage auditing (`--audit`).
   4. Anti-confirmation-bias model-to-implementation ITF differential conformance
-     (`--conformance`) and guarded fault-injection vacuity refutation (`--fault-check`).
+     (`--conformance`), guarded fault-injection vacuity refutation (`--fault-check`),
+     parallel refutation suites with live Lean receipt emission (`--refute-suite`),
+     and bidirectional Lean ↔ suite ↔ disk cross-auditing (`--audit-code-contracts`).
 -/
 
 private def hasAnyFlag (args : List String) (flags : List String) : Bool :=
   args.any (fun a => flags.contains a)
 
 def main (args : List String) : IO UInt32 :=
-  if hasAnyFlag args ["--refute-suite"] then
-    LeanPoo.Quint.runRefuteSuiteCli args
+  if hasAnyFlag args ["--audit-code-contracts"] then
+    LeanPoo.Quint.runAuditCodeContractsCli args
+  else if hasAnyFlag args ["--refute-suite"] then
+    LeanPoo.Quint.runRefuteSuiteBridgeCli args
   else if hasAnyFlag args ["--conformance"] then
     LeanPoo.Quint.runConformanceCli args
   else if hasAnyFlag args ["--fault-check"] then

@@ -125,6 +125,37 @@ macro_rules
          specFile := $sp
          oracleFile := $orac } : LeanPoo.Functional.EmpiricalRefutation.CodeSubject))
 
+/-- Declarative Scheme-style real-code `RefutationObligation` constructor:
+```lean
+code_bound_obligation mySubject
+  probes: [conformanceProbe "trace", faultKillProbe "fault"]
+```
+-/
+scoped syntax "code_bound_obligation " term
+  " probes: " term : term
+
+macro_rules
+  | `(code_bound_obligation $subj probes: $ps) =>
+    `(({ subject := $subj
+         requiredProbes := $ps } : LeanPoo.Functional.EmpiricalRefutation.RefutationObligation))
+
+/-- Declarative Scheme-style real-code `RefutationReceipt` constructor:
+```lean
+code_bound_receipt mySubject
+  digest:       myDigest
+  observations: [observedPass pTrace myDigest, observedPass pFault myDigest]
+```
+-/
+scoped syntax "code_bound_receipt " term
+  " digest: " term
+  " observations: " term : term
+
+macro_rules
+  | `(code_bound_receipt $subj digest: $dig observations: $obs) =>
+    `(({ subject := $subj
+         targetDigest := $dig
+         observations := $obs } : LeanPoo.Functional.EmpiricalRefutation.RefutationReceipt))
+
 /-- Clauses accepted inside a `code_contract_family` block (each elaborates to
 C4 CLOS-MOP `contract-and` + `policy-append` contributions). -/
 declare_syntax_cat codeContractClause

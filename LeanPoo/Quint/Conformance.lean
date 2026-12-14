@@ -520,17 +520,17 @@ def parseRefuteSuiteManifest (content : String) : List RefuteSuiteEntry :=
               faultMutant := mutStr }
       | _ => none
 
-private def resolveUnderRoot (root : System.FilePath) (p : String) : System.FilePath :=
+def resolveUnderRoot (root : System.FilePath) (p : String) : System.FilePath :=
   if p.startsWith "/" then System.FilePath.mk p else root / p
 
-private def hashFileIfExists (fp : System.FilePath) : IO (Option String) := do
+def hashFileIfExists (fp : System.FilePath) : IO (Option String) := do
   if ← fp.pathExists then
     let body ← IO.FS.readFile fp
     pure (some (hashString128 body))
   else
     pure none
 
-private def buildLiveCodeSubject (root : System.FilePath) (e : RefuteSuiteEntry) :
+def buildLiveCodeSubject (root : System.FilePath) (e : RefuteSuiteEntry) :
     IO (CodeSubject × String × String) := do
   let mut srcDigests : List (String × String) := []
   for sf in e.sourceFiles do

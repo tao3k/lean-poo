@@ -1,0 +1,615 @@
+import LeanPoo.Quint.Conformance
+import LeanPoo.Functional.EmpiricalRefutation
+
+/-!
+  Real-Code Receipt Bridge & Bidirectional Lean ↔ Suite Cross-Audit
+  (`LeanPoo.Quint.ReceiptBridge`).
+
+  Closes the last gap between Lean 4 real-code contracts (`CodeSubject`,
+  `RefutationReceipt`, `ObjectContract.refineWithCodeRefutation`) and live
+  executable verification (`leanpoo-quint --refute-suite`):
+
+  1. **Lean `code_subject` Parser (`parseLeanCodeSubjects`)**:
+     Deterministically parses real `code_subject ... sources: [...] spec: ...
+     oracle: ...` declarations from any Lean 4 source file while ignoring line
+     and block comments.
+  2. **Bidirectional Cross-Audit (`auditDeclaredSubjects`)**:
+     Mechanically verifies with kernel-proved soundness theorems (`0 sorryAx`,
+     `0 native_decide`) that:
+     - Every Lean `code_subject` maps to a live entry in `refutation-suite.tsv`
+       and vice versa (zero paper-only subjects, zero uncertified suite targets).
+     - Every production source file matches bidirectionally between Lean and
+       the live suite manifest.
+     - Every declared source file, `.qnt` spec, and executable oracle exists on
+       disk with a non-empty content hash.
+     - In strict digest mode (default), placeholder strings (`"live-sha"`,
+       `"placeholder"`, `"todo"`, etc.) and stale/drifted digests are rejected.
+  3. **Deterministic Live Receipt Emission (`renderLiveReceiptsModule`)**:
+     Emits a clean, Scheme-styled, kernel-verifiable Lean 4 receipt module
+     populated with the exact live 128-bit content digests from disk and
+     `by decide` admission theorems — written atomically only when changed so
+     `.olean` caches stay warm across repeated runs.
+-/
+
+namespace LeanPoo.Quint
+
+open LeanPoo.Functional.EmpiricalRefutation
+
+/-! ## 1. Pure Lexer & Parser for Scheme-Style Lean `code_subject` Declarations -/
+
+/-- A `code_subject` declaration extracted from a Lean 4 source file. -/
+structure DeclaredCodeSubject where
+  moduleId : String
+  sourceFiles : List (String × String)
+  specFile : String × String
+  oracleFile : String × String
+  deriving DecidableEq, Repr
+
+private inductive BridgeTok where
+  | str (val : String)
+  | word (val : String)
+  | lbracket
+  | rbracket
+  | lparen
+  | rparen
+  | comma
+  deriving DecidableEq, Repr
+
+private def isWordChar (c : Char) : Bool :=
+  c.isAlphanum || c == '_' || c == ':' || c == '@' || c == '-' || c == '.'
+
+private partial def skipLineComment : List Char → List Char
+  | [] => []
+  | '\n' :: rest => rest
+  | _ :: rest => skipLineComment rest
+
+private partial def skipBlockComment (depth : Nat) : List Char → List Char
+  | [] => []
+  | '/' :: '-' :: rest => skipBlockComment (depth + 1) rest
+  | '-' :: '/' :: rest =>
+      if depth <= 1 then rest else skipBlockComment (depth - 1) rest
+  | _ :: rest => skipBlockComment depth rest
+
+private partial def lexStringLit (acc : List Char) : List Char → String × List Char
+  | [] => (String.ofList acc.reverse, [])
+  | '\\' :: '"' :: rest => lexStringLit ('"' :: acc) rest
+  | '\\' :: '\\' :: rest => lexStringLit ('\\' :: acc) rest
+  | '\\' :: 'n' :: rest => lexStringLit ('\n' :: acc) rest
+  | '\\' :: 't' :: rest => lexStringLit ('\t' :: acc) rest
+  | '"' :: rest => (String.ofList acc.reverse, rest)
+  | c :: rest => lexStringLit (c :: acc) rest
+
+private partial def lexWord (acc : List Char) : List Char → String × List Char
+  | c :: rest =>
+      if isWordChar c then lexWord (c :: acc) rest
+      else (String.ofList acc.reverse, c :: rest)
+  | [] => (String.ofList acc.reverse, [])
+
+private partial def lexLeanSource (acc : List BridgeTok) : List Char → List BridgeTok
+  | [] => acc.reverse
+  | '-' :: '-' :: rest => lexLeanSource acc (skipLineComment rest)
+  | '/' :: '-' :: rest => lexLeanSource acc (skipBlockComment 1 rest)
+  | '"' :: rest =>
+      let (s, rest') := lexStringLit [] rest
+      lexLeanSource (.str s :: acc) rest'
+  | '[' :: rest => lexLeanSource (.lbracket :: acc) rest
+  | ']' :: rest => lexLeanSource (.rbracket :: acc) rest
+  | '(' :: rest => lexLeanSource (.lparen :: acc) rest
+  | ')' :: rest => lexLeanSource (.rparen :: acc) rest
+  | ',' :: rest => lexLeanSource (.comma :: acc) rest
+  | c :: rest =>
+      if c.isWhitespace then
+        lexLeanSource acc rest
+      else if isWordChar c then
+        let (w, rest') := lexWord [c] rest
+        lexLeanSource (.word w :: acc) rest'
+      else
+        lexLeanSource acc rest
+
+private def parseAtPair : List BridgeTok → Option ((String × String) × List BridgeTok)
+  | .lparen :: .str p :: .word "@@" :: .str d :: .rparen :: rest => some ((p, d), rest)
+  | .str p :: .word "@@" :: .str d :: rest => some ((p, d), rest)
+  | .lparen :: .str p :: .comma :: .str d :: .rparen :: rest => some ((p, d), rest)
+  | _ => none
+
+private partial def parseAtPairList (acc : List (String × String)) :
+    List BridgeTok → Option (List (String × String) × List BridgeTok)
+  | .rbracket :: rest => some (acc.reverse, rest)
+  | .comma :: rest => parseAtPairList acc rest
+  | toks =>
+      match parseAtPair toks with
+      | some (pair, rest) => parseAtPairList (pair :: acc) rest
+      | none => none
+
+private def parseOneCodeSubject (toks : List BridgeTok) :
+    Option (DeclaredCodeSubject × List BridgeTok) :=
+  match toks with
+  | .str modId :: .word "sources:" :: .lbracket :: rest1 =>
+      match parseAtPairList [] rest1 with
+      | some (srcs, .word "spec:" :: rest2) =>
+          match parseAtPair rest2 with
+          | some (sp, .word "oracle:" :: rest3) =>
+              match parseAtPair rest3 with
+              | some (orac, rest4) =>
+                  some ({ moduleId := modId
+                          sourceFiles := srcs
+                          specFile := sp
+                          oracleFile := orac }, rest4)
+              | none => none
+          | _ => none
+      | _ => none
+  | _ => none
+
+private partial def scanCodeSubjects (acc : List DeclaredCodeSubject) :
+    List BridgeTok → List DeclaredCodeSubject
+  | [] => acc.reverse
+  | .word "code_subject" :: rest =>
+      match parseOneCodeSubject rest with
+      | some (subj, rest') => scanCodeSubjects (subj :: acc) rest'
+      | none => scanCodeSubjects acc rest
+  | _ :: rest => scanCodeSubjects acc rest
+
+/-- Parse all Scheme-style `code_subject` declarations from a Lean 4 source file. -/
+def parseLeanCodeSubjects (source : String) : List DeclaredCodeSubject :=
+  scanCodeSubjects [] (lexLeanSource [] source.toList)
+
+/-! ## 2. Bidirectional Cross-Audit Engine & Kernel Soundness Theorems -/
+
+/-- Structured cross-audit diagnostics between Lean `code_subject` contracts,
+real files on disk, and live `refutation-suite.tsv` entries. -/
+inductive CrossAuditIssue where
+  | emptyDeclaredSubjects
+  | missingSuiteTarget (moduleId specPath oraclePath : String)
+  | uncoveredSuiteTarget (targetName specPath : String)
+  | missingSourceInSuite (moduleId sourcePath : String)
+  | missingSourceInLean (moduleId sourcePath : String)
+  | missingDiskFile (moduleId path : String)
+  | placeholderDigest (moduleId path digest : String)
+  | digestMismatch (moduleId path declaredDigest liveDigest : String)
+  deriving DecidableEq, Repr
+
+/-- Detect placeholder / non-cryptographic digest strings that violate
+strict real-code binding. -/
+def isPlaceholderDigest (digest : String) : Bool :=
+  let norm := digest.trimAscii.toString.toLower
+  norm.isEmpty ||
+    ["live-sha", "placeholder", "todo", "tbd", "unknown", "fake", "stub", "dummy"].contains norm
+
+/-- Look up the live content digest of a relative file path. -/
+def lookupDiskDigest (diskDigests : List (String × String)) (path : String) : Option String :=
+  (diskDigests.find? fun kv => kv.1 == path).map Prod.snd
+
+/-- Canonical oracle path extracted from a `RefuteSuiteEntry`. -/
+def entryOraclePath (e : RefuteSuiteEntry) : String :=
+  e.implArgs.headD e.implCmd
+
+/-- Audit a single `(path, declaredDigest)` binding against real disk digests. -/
+def auditFileBinding (moduleId path declaredDigest : String)
+    (diskDigests : List (String × String)) (strictDigests : Bool := true) :
+    List CrossAuditIssue :=
+  match lookupDiskDigest diskDigests path with
+  | none => [.missingDiskFile moduleId path]
+  | some liveDigest =>
+      if liveDigest.isEmpty then
+        [.missingDiskFile moduleId path]
+      else if strictDigests then
+        if isPlaceholderDigest declaredDigest then
+          [.placeholderDigest moduleId path declaredDigest]
+        else if declaredDigest != liveDigest then
+          [.digestMismatch moduleId path declaredDigest liveDigest]
+        else
+          []
+      else
+        []
+
+/-- Find the live `RefuteSuiteEntry` matching a declared Lean `code_subject`
+by its real `(specPath, oraclePath)` pair. -/
+def findMatchingSuiteEntry (d : DeclaredCodeSubject) (entries : List RefuteSuiteEntry) :
+    Option RefuteSuiteEntry :=
+  entries.find? fun e => e.specPath == d.specFile.1 && entryOraclePath e == d.oracleFile.1
+
+/-- Audit one declared Lean `code_subject` against the suite manifest and disk digests. -/
+def auditOneDeclaredSubject (d : DeclaredCodeSubject) (entries : List RefuteSuiteEntry)
+    (diskDigests : List (String × String)) (strictDigests : Bool := true) :
+    List CrossAuditIssue :=
+  let fileIssues :=
+    (d.sourceFiles.flatMap fun kv => auditFileBinding d.moduleId kv.1 kv.2 diskDigests strictDigests) ++
+    auditFileBinding d.moduleId d.specFile.1 d.specFile.2 diskDigests strictDigests ++
+    auditFileBinding d.moduleId d.oracleFile.1 d.oracleFile.2 diskDigests strictDigests
+  let suiteIssues :=
+    match findMatchingSuiteEntry d entries with
+    | none => [.missingSuiteTarget d.moduleId d.specFile.1 d.oracleFile.1]
+    | some e =>
+        let missingInSuite :=
+          d.sourceFiles.filterMap fun kv =>
+            if e.sourceFiles.contains kv.1 then none
+            else some (.missingSourceInSuite d.moduleId kv.1)
+        let missingInLean :=
+          e.sourceFiles.filterMap fun sf =>
+            if d.sourceFiles.any (fun kv => kv.1 == sf) then none
+            else some (.missingSourceInLean d.moduleId sf)
+        missingInSuite ++ missingInLean
+  fileIssues ++ suiteIssues
+
+/-- Full bidirectional cross-audit between Lean `code_subject` declarations,
+live `refutation-suite.tsv` entries, and real file digests on disk. -/
+def auditDeclaredSubjects (declared : List DeclaredCodeSubject)
+    (entries : List RefuteSuiteEntry) (diskDigests : List (String × String))
+    (strictDigests : Bool := true) : List CrossAuditIssue :=
+  if declared.isEmpty then
+    [.emptyDeclaredSubjects]
+  else
+    let declaredIssues :=
+      declared.flatMap fun d => auditOneDeclaredSubject d entries diskDigests strictDigests
+    let uncoveredIssues :=
+      entries.filterMap fun e =>
+        if declared.any (fun d => d.specFile.1 == e.specPath && d.oracleFile.1 == entryOraclePath e) then
+          none
+        else
+          some (.uncoveredSuiteTarget e.name e.specPath)
+    declaredIssues ++ uncoveredIssues
+
+/-! ### Kernel-Proved Cross-Audit Soundness Theorems -/
+
+theorem audit_rejects_empty_declared (entries : List RefuteSuiteEntry)
+    (diskDigests : List (String × String)) (strictDigests : Bool) :
+    CrossAuditIssue.emptyDeclaredSubjects ∈
+      auditDeclaredSubjects [] entries diskDigests strictDigests := by
+  simp [auditDeclaredSubjects]
+
+theorem auditFileBinding_rejects_missing_disk (moduleId path declaredDigest : String)
+    (diskDigests : List (String × String)) (strictDigests : Bool)
+    (hMiss : lookupDiskDigest diskDigests path = none) :
+    CrossAuditIssue.missingDiskFile moduleId path ∈
+      auditFileBinding moduleId path declaredDigest diskDigests strictDigests := by
+  simp [auditFileBinding, hMiss]
+
+theorem auditFileBinding_rejects_placeholder_digest (moduleId path declaredDigest liveDigest : String)
+    (diskDigests : List (String × String))
+    (hFound : lookupDiskDigest diskDigests path = some liveDigest)
+    (hNonEmpty : liveDigest.isEmpty = false)
+    (hPlaceholder : isPlaceholderDigest declaredDigest = true) :
+    CrossAuditIssue.placeholderDigest moduleId path declaredDigest ∈
+      auditFileBinding moduleId path declaredDigest diskDigests true := by
+  simp [auditFileBinding, hFound, hNonEmpty, hPlaceholder]
+
+theorem auditFileBinding_rejects_digest_mismatch (moduleId path declaredDigest liveDigest : String)
+    (diskDigests : List (String × String))
+    (hFound : lookupDiskDigest diskDigests path = some liveDigest)
+    (hNonEmpty : liveDigest.isEmpty = false)
+    (hNotPlaceholder : isPlaceholderDigest declaredDigest = false)
+    (hDrift : declaredDigest ≠ liveDigest) :
+    CrossAuditIssue.digestMismatch moduleId path declaredDigest liveDigest ∈
+      auditFileBinding moduleId path declaredDigest diskDigests true := by
+  have hNe : (declaredDigest != liveDigest) = true := by
+    simp [bne_iff_ne, hDrift]
+  simp [auditFileBinding, hFound, hNonEmpty, hNotPlaceholder, hNe]
+
+theorem audit_rejects_missing_suite_target (d : DeclaredCodeSubject)
+    (declared : List DeclaredCodeSubject) (entries : List RefuteSuiteEntry)
+    (diskDigests : List (String × String)) (strictDigests : Bool)
+    (hMem : d ∈ declared) (hNoMatch : findMatchingSuiteEntry d entries = none) :
+    CrossAuditIssue.missingSuiteTarget d.moduleId d.specFile.1 d.oracleFile.1 ∈
+      auditDeclaredSubjects declared entries diskDigests strictDigests := by
+  have hNonEmpty : declared.isEmpty = false := by
+    cases declared with
+    | nil => cases hMem
+    | cons _ _ => rfl
+  unfold auditDeclaredSubjects
+  simp only [hNonEmpty, Bool.false_eq_true, ↓reduceIte, List.mem_append, List.mem_flatMap]
+  left
+  refine ⟨d, hMem, ?_⟩
+  simp [auditOneDeclaredSubject, hNoMatch]
+
+theorem audit_rejects_uncovered_suite_target (e : RefuteSuiteEntry)
+    (declared : List DeclaredCodeSubject) (entries : List RefuteSuiteEntry)
+    (diskDigests : List (String × String)) (strictDigests : Bool)
+    (hNonEmpty : declared.isEmpty = false) (hMem : e ∈ entries)
+    (hUncovered : declared.any
+      (fun d => d.specFile.1 == e.specPath && d.oracleFile.1 == entryOraclePath e) = false) :
+    CrossAuditIssue.uncoveredSuiteTarget e.name e.specPath ∈
+      auditDeclaredSubjects declared entries diskDigests strictDigests := by
+  unfold auditDeclaredSubjects
+  simp only [hNonEmpty, Bool.false_eq_true, ↓reduceIte, List.mem_append, List.mem_filterMap]
+  right
+  exact ⟨e, hMem, by simp [hUncovered]⟩
+
+theorem audit_rejects_missing_source_in_suite (d : DeclaredCodeSubject) (e : RefuteSuiteEntry)
+    (src : String × String) (declared : List DeclaredCodeSubject)
+    (entries : List RefuteSuiteEntry) (diskDigests : List (String × String))
+    (strictDigests : Bool)
+    (hMemD : d ∈ declared) (hMatch : findMatchingSuiteEntry d entries = some e)
+    (hMemSrc : src ∈ d.sourceFiles) (hNotInSuite : e.sourceFiles.contains src.1 = false) :
+    CrossAuditIssue.missingSourceInSuite d.moduleId src.1 ∈
+      auditDeclaredSubjects declared entries diskDigests strictDigests := by
+  have hNonEmpty : declared.isEmpty = false := by
+    cases declared with
+    | nil => cases hMemD
+    | cons _ _ => rfl
+  unfold auditDeclaredSubjects
+  simp only [hNonEmpty, Bool.false_eq_true, ↓reduceIte, List.mem_append, List.mem_flatMap]
+  left
+  refine ⟨d, hMemD, ?_⟩
+  unfold auditOneDeclaredSubject
+  simp only [hMatch, List.mem_append, List.mem_filterMap]
+  right; left
+  exact ⟨src, hMemSrc, by simp only [hNotInSuite, Bool.false_eq_true, ↓reduceIte]⟩
+
+theorem audit_rejects_missing_source_in_lean (d : DeclaredCodeSubject) (e : RefuteSuiteEntry)
+    (sf : String) (declared : List DeclaredCodeSubject)
+    (entries : List RefuteSuiteEntry) (diskDigests : List (String × String))
+    (strictDigests : Bool)
+    (hMemD : d ∈ declared) (hMatch : findMatchingSuiteEntry d entries = some e)
+    (hMemSf : sf ∈ e.sourceFiles) (hNotInLean : d.sourceFiles.any (fun kv => kv.1 == sf) = false) :
+    CrossAuditIssue.missingSourceInLean d.moduleId sf ∈
+      auditDeclaredSubjects declared entries diskDigests strictDigests := by
+  have hNonEmpty : declared.isEmpty = false := by
+    cases declared with
+    | nil => cases hMemD
+    | cons _ _ => rfl
+  unfold auditDeclaredSubjects
+  simp only [hNonEmpty, Bool.false_eq_true, ↓reduceIte, List.mem_append, List.mem_flatMap]
+  left
+  refine ⟨d, hMemD, ?_⟩
+  unfold auditOneDeclaredSubject
+  simp only [hMatch, List.mem_append, List.mem_filterMap]
+  right; right
+  exact ⟨sf, hMemSf, by simp [hNotInLean]⟩
+
+/-! ## 3. Deterministic Live Lean Receipt Module Renderer -/
+
+/-- One verified live target record ready to be emitted into a Lean 4 receipt module. -/
+structure LiveReceiptRecord where
+  targetName : String
+  subject : CodeSubject
+  targetDigest : String
+  traceCount : Nat
+  killCount : Nat
+  deriving DecidableEq, Repr
+
+private def escapeLeanStr (s : String) : String :=
+  let s1 := s.replace "\\" "\\\\"
+  s1.replace "\"" "\\\""
+
+/-- Convert a kebab/snake/slash target name into a clean camelCase Lean identifier. -/
+def sanitizeLeanIdent (raw : String) : String :=
+  let parts := raw.splitOn "-" |>.flatMap (fun p => p.splitOn "_") |>.flatMap (fun p => p.splitOn "/")
+  let nonEmpty := parts.filter fun p => !p.isEmpty
+  let rec go (first : Bool) : List String → String
+    | [] => ""
+    | p :: rest =>
+        let cs := p.toList.filter Char.isAlphanum
+        let seg :=
+          match cs with
+          | [] => ""
+          | c :: cs' =>
+              let head := if first then c.toLower else c.toUpper
+              String.ofList (head :: cs')
+        seg ++ go (first && seg.isEmpty) rest
+  let base := go true nonEmpty
+  if base.isEmpty then "target"
+  else
+    match base.toList with
+    | c :: _ => if c.isAlpha then base else "t" ++ base
+    | [] => "target"
+
+private def renderOneReceiptBlock (r : LiveReceiptRecord) : String :=
+  let ident := sanitizeLeanIdent r.targetName
+  let srcLines :=
+    r.subject.sourceFiles.map fun (p, d) =>
+      s!"\"{escapeLeanStr p}\" @@ \"{escapeLeanStr d}\""
+  let srcList :=
+    match srcLines with
+    | [] => "[]"
+    | [one] => s!"[{one}]"
+    | many =>
+        "[\n      " ++ String.intercalate ",\n      " many ++ "\n    ]"
+  let sp := s!"(\"{escapeLeanStr r.subject.specFile.1}\" @@ \"{escapeLeanStr r.subject.specFile.2}\")"
+  let orac := s!"(\"{escapeLeanStr r.subject.oracleFile.1}\" @@ \"{escapeLeanStr r.subject.oracleFile.2}\")"
+  let traceProbe := s!"conformanceProbe \"{escapeLeanStr r.targetName}:itf-conformance\""
+  let killProbe := s!"faultKillProbe \"{escapeLeanStr r.targetName}:non-vacuity-fault-kill\""
+  String.intercalate "\n"
+    [ s!"def {ident}Subject : CodeSubject :="
+    , s!"  code_subject \"{escapeLeanStr r.subject.moduleId}\""
+    , s!"    sources: {srcList}"
+    , s!"    spec:    {sp}"
+    , s!"    oracle:  {orac}"
+    , ""
+    , s!"def {ident}Digest : String :="
+    , s!"  \"{escapeLeanStr r.targetDigest}\""
+    , ""
+    , s!"def {ident}Probes : List AdversarialProbe :="
+    , s!"  [ {traceProbe},"
+    , s!"    {killProbe} ]"
+    , ""
+    , s!"def {ident}Receipt : RefutationReceipt :="
+    , s!"  code_bound_receipt {ident}Subject"
+    , s!"    digest:       {ident}Digest"
+    , s!"    observations: [ observedPass ({traceProbe}) {ident}Digest,"
+    , s!"                    observedPass ({killProbe}) {ident}Digest ]"
+    , ""
+    , s!"theorem {ident}_receipt_admitted :"
+    , s!"    {ident}Receipt.admitted {ident}Subject {ident}Digest = true := by"
+    , "  decide" ]
+
+/-- Render a self-contained, warning-free Lean 4 live receipt module with real
+content digests and kernel-checked `by decide` admission theorems. -/
+def renderLiveReceiptsModule (ns : String) (spdxHeader : Bool)
+    (records : List LiveReceiptRecord) : String :=
+  let header : List String :=
+    if spdxHeader then
+      [ "-- SPDX-FileCopyrightText: 2026 tao3k team and Contributors"
+      , "-- SPDX-License-Identifier: Apache-2.0 AND LGPL-2.1-or-later"
+      , "--" ]
+    else
+      []
+  let preamble := header ++
+    [ "-- Machine-generated live real-code refutation receipts."
+    , "-- Regenerate via `leanpoo-quint --refute-suite ... --emit-receipts ...`."
+    , ""
+    , "import LeanPoo.Functional.EmpiricalRefutation"
+    , "import LeanPoo.Object.CodeContractSyntax"
+    , ""
+    , s!"namespace {ns}"
+    , ""
+    , "open LeanPoo.Functional.EmpiricalRefutation"
+    , "open LeanPoo.Object.CodeContractSyntax"
+    , "" ]
+  let blocks := records.map renderOneReceiptBlock
+  let subjNames := records.map fun r => s!"{sanitizeLeanIdent r.targetName}Subject"
+  let summary :=
+    [ ""
+    , "def allLiveSubjects : List CodeSubject :="
+    , "  [ " ++ String.intercalate ", " subjNames ++ " ]"
+    , ""
+    , "theorem all_live_subjects_bound :"
+    , "    allLiveSubjects.all CodeSubject.boundToRealCode = true := by"
+    , "  decide"
+    , ""
+    , s!"end {ns}"
+    , "" ]
+  String.intercalate "\n" preamble ++
+    String.intercalate "\n\n" blocks ++
+    String.intercalate "\n" summary
+
+/-! ## 4. IO Cross-Audit & Bridge CLI Entrypoints -/
+
+private def formatAuditIssue : CrossAuditIssue → String
+  | .emptyDeclaredSubjects =>
+      "[CODE-CONTRACT-AUDIT] empty_declared_subjects=true"
+  | .missingSuiteTarget m sp orac =>
+      s!"[CODE-CONTRACT-AUDIT] missing_suite_target module={m} spec={sp} oracle={orac}"
+  | .uncoveredSuiteTarget name sp =>
+      s!"[CODE-CONTRACT-AUDIT] uncovered_suite_target target={name} spec={sp}"
+  | .missingSourceInSuite m p =>
+      s!"[CODE-CONTRACT-AUDIT] missing_source_in_suite module={m} source={p}"
+  | .missingSourceInLean m p =>
+      s!"[CODE-CONTRACT-AUDIT] missing_source_in_lean module={m} source={p}"
+  | .missingDiskFile m p =>
+      s!"[CODE-CONTRACT-AUDIT] missing_disk_file module={m} path={p}"
+  | .placeholderDigest m p d =>
+      s!"[CODE-CONTRACT-AUDIT] placeholder_digest module={m} path={p} digest={d}"
+  | .digestMismatch m p decl live =>
+      s!"[CODE-CONTRACT-AUDIT] digest_mismatch module={m} path={p} declared={decl.take 12} live={live.take 12}"
+
+private def writeFileIfChangedAtomic (dst : System.FilePath) (content : String) : IO Bool := do
+  if ← dst.pathExists then
+    let existing ← IO.FS.readFile dst
+    if existing == content then
+      return false
+  if let some parent := dst.parent then
+    IO.FS.createDirAll parent
+  let pid ← IO.Process.getPID
+  let tmp := System.FilePath.mk s!"{dst.toString}.tmp-{pid}"
+  IO.FS.writeFile tmp content
+  IO.FS.rename tmp dst
+  pure true
+
+private def collectDiskDigestsForAudit (root : System.FilePath)
+    (declared : List DeclaredCodeSubject) (entries : List RefuteSuiteEntry) :
+    IO (List (String × String)) := do
+  let mut paths : List String := []
+  let addPath (ps : List String) (p : String) : List String :=
+    if ps.contains p then ps else ps ++ [p]
+  for d in declared do
+    for (p, _) in d.sourceFiles do
+      paths := addPath paths p
+    paths := addPath paths d.specFile.1
+    paths := addPath paths d.oracleFile.1
+  for e in entries do
+    for p in e.sourceFiles do
+      paths := addPath paths p
+    paths := addPath paths e.specPath
+    paths := addPath paths (entryOraclePath e)
+  let mut out : List (String × String) := []
+  for p in paths do
+    if let some h ← hashFileIfExists (resolveUnderRoot root p) then
+      out := out ++ [(p, h)]
+  pure out
+
+/-- Run the bidirectional Lean ↔ `refutation-suite.tsv` ↔ disk cross-audit. -/
+def runCodeContractCrossAudit (root : System.FilePath) (leanFile manifestPath : String)
+    (strictDigests : Bool := true) : IO UInt32 := do
+  let t0 ← IO.monoMsNow
+  let leanTxt ← IO.FS.readFile (resolveUnderRoot root leanFile)
+  let manifestTxt ← IO.FS.readFile (resolveUnderRoot root manifestPath)
+  let declared := parseLeanCodeSubjects leanTxt
+  let entries := parseRefuteSuiteManifest manifestTxt
+  let diskDigests ← collectDiskDigestsForAudit root declared entries
+  let issues := auditDeclaredSubjects declared entries diskDigests strictDigests
+  for iss in issues do
+    IO.eprintln (formatAuditIssue iss)
+  let elapsed := (← IO.monoMsNow) - t0
+  IO.println s!"LEANPOO_CODE_CONTRACT_AUDIT_SUMMARY lean={leanFile} declared={declared.length} suite={entries.length} strict_digests={strictDigests} issues={issues.length} elapsed_ms={elapsed}"
+  pure (if issues.isEmpty then 0 else 1)
+
+/-- Standalone `--audit-code-contracts` CLI entrypoint. -/
+def runAuditCodeContractsCli (args : List String) : IO UInt32 := do
+  let rec parse (leanFile manifestPath rootDir : String) (strictDigests : Bool) :
+      List String → IO (String × String × String × Bool)
+    | [] => pure (leanFile, manifestPath, rootDir, strictDigests)
+    | "--audit-code-contracts" :: v :: rest => parse v manifestPath rootDir strictDigests rest
+    | "--refute-suite" :: v :: rest => parse leanFile v rootDir strictDigests rest
+    | "--root" :: v :: rest => parse leanFile manifestPath v strictDigests rest
+    | "--allow-placeholder-digests" :: rest => parse leanFile manifestPath rootDir false rest
+    | other :: _ => throw (IO.userError s!"Unknown audit-code-contracts CLI flag: {other}")
+  let (leanFile, manifestPath, rootDir, strictDigests) ← parse "" "" "." true args
+  if leanFile.isEmpty || manifestPath.isEmpty then
+    IO.eprintln "Usage: leanpoo-quint --audit-code-contracts <file.lean> --refute-suite <manifest.tsv> [--root <dir>] [--allow-placeholder-digests]"
+    return 2
+  runCodeContractCrossAudit (System.FilePath.mk rootDir) leanFile manifestPath strictDigests
+
+/-- Wrapper around `--refute-suite` supporting `--emit-receipts <out.lean>`,
+`--receipt-namespace <Ns>`, `--spdx`, `--audit-lean <file.lean>`, and
+`--allow-placeholder-digests`. -/
+def runRefuteSuiteBridgeCli (args : List String) : IO UInt32 := do
+  let rec splitFlags (manifestPath rootDir receiptNs : String)
+      (emitPath? auditLean? : Option String) (spdx strictDigests : Bool)
+      (coreArgs : List String) :
+      List String → IO (String × String × String × Option String × Option String × Bool × Bool × List String)
+    | [] => pure (manifestPath, rootDir, receiptNs, emitPath?, auditLean?, spdx, strictDigests, coreArgs.reverse)
+    | "--emit-receipts" :: v :: rest =>
+        splitFlags manifestPath rootDir receiptNs (some v) auditLean? spdx strictDigests coreArgs rest
+    | "--receipt-namespace" :: v :: rest =>
+        splitFlags manifestPath rootDir v emitPath? auditLean? spdx strictDigests coreArgs rest
+    | "--audit-lean" :: v :: rest =>
+        splitFlags manifestPath rootDir receiptNs emitPath? (some v) spdx strictDigests coreArgs rest
+    | "--spdx" :: rest =>
+        splitFlags manifestPath rootDir receiptNs emitPath? auditLean? true strictDigests coreArgs rest
+    | "--allow-placeholder-digests" :: rest =>
+        splitFlags manifestPath rootDir receiptNs emitPath? auditLean? spdx false coreArgs rest
+    | "--refute-suite" :: v :: rest =>
+        splitFlags v rootDir receiptNs emitPath? auditLean? spdx strictDigests (v :: "--refute-suite" :: coreArgs) rest
+    | "--root" :: v :: rest =>
+        splitFlags manifestPath v receiptNs emitPath? auditLean? spdx strictDigests (v :: "--root" :: coreArgs) rest
+    | a :: rest =>
+        splitFlags manifestPath rootDir receiptNs emitPath? auditLean? spdx strictDigests (a :: coreArgs) rest
+  let (manifestPath, rootDir, receiptNs, emitPath?, auditLean?, spdx, strictDigests, coreArgs) ←
+    splitFlags "" "." "LiveRefutationReceipts" none none false true [] args
+  let rc ← runRefuteSuiteCli coreArgs
+  if rc != 0 then
+    return rc
+  let root := System.FilePath.mk rootDir
+  if let some outPath := emitPath? then
+    let manifestTxt ← IO.FS.readFile (resolveUnderRoot root manifestPath)
+    let entries := parseRefuteSuiteManifest manifestTxt
+    let mut records : List LiveReceiptRecord := []
+    for e in entries do
+      let (subject, targetDigest, _) ← buildLiveCodeSubject root e
+      records := records ++
+        [{ targetName := e.name
+           subject := subject
+           targetDigest := targetDigest
+           traceCount := e.traces
+           killCount := 1 }]
+    let rendered := renderLiveReceiptsModule receiptNs spdx records
+    let dst := resolveUnderRoot root outPath
+    let changed ← writeFileIfChangedAtomic dst rendered
+    IO.println s!"LEANPOO_RECEIPTS_EMITTED path={outPath} targets={records.length} changed={changed}"
+  if let some leanFile := auditLean? then
+    let auditRc ← runCodeContractCrossAudit root leanFile manifestPath strictDigests
+    if auditRc != 0 then
+      return auditRc
+  pure 0
+
+end LeanPoo.Quint
