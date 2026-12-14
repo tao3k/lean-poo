@@ -1,5 +1,5 @@
-import LeanPoo.Quint.Conformance
-import LeanPoo.Quint.ProbeAttestation
+import LeanPoo.Verification.Conformance
+import LeanPoo.Verification.ProbeAttestation
 import LeanPoo.Functional.EmpiricalRefutation
 
 /-!
@@ -32,8 +32,9 @@ import LeanPoo.Functional.EmpiricalRefutation
      `.olean` caches stay warm across repeated runs.
 -/
 
-namespace LeanPoo.Quint
+namespace LeanPoo.Verification
 
+open LeanPoo.Quint
 open LeanPoo.Functional.EmpiricalRefutation
 
 /-! ## 1. Pure Lexer & Parser for Scheme-Style Lean `code_subject` Declarations -/
@@ -730,4 +731,4 @@ def runRefuteSuiteBridgeCli (args : List String) : IO UInt32 := do
       return bindRc
   pure 0
 
-end LeanPoo.Quint
+end LeanPoo.Verification

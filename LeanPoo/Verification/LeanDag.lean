@@ -1,6 +1,6 @@
 import LeanPoo.Quint.Cache
 import LeanPoo.Quint.Loader
-import LeanPoo.Quint.ProcessGuard
+import LeanPoo.Verification.ProcessGuard
 import LeanPoo.Quint.Runner
 
 /-!
@@ -25,8 +25,9 @@ import LeanPoo.Quint.Runner
      `.qnt` + `.lean` coverage with zero silent skips.
 -/
 
-namespace LeanPoo.Quint
+namespace LeanPoo.Verification
 
+open LeanPoo.Quint
 open LeanPoo.Functional.ConstructionCache
 open LeanPoo.Functional.Transformation
 
@@ -828,4 +829,4 @@ def runFormalAuditCli (args : List String) : IO UInt32 := do
   IO.println s!"LEANPOO_FORMAL_AUDIT_SUMMARY quint_files={qPaths.length} quint_modules={qModules} quint_jobs={qJobs} quint_adversarial_files={qAdvFiles} quint_managed={qManagedFiles} lean_files={lNodes.length} lean_verifiable={lVerifiable} lean_waves={lPlan.waves.length} lean_imports_leanpoo={lImportsLeanPoo} lean_external_dep={lPlan.externalMissing.length} lean_cyclic={lPlan.cyclic.length} elapsed_ms={elapsed}"
   pure (if lPlan.cyclic.isEmpty then 0 else 1)
 
-end LeanPoo.Quint
+end LeanPoo.Verification

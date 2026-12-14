@@ -1,9 +1,7 @@
-import LeanPoo.Quint.Cache
-
 /-!
   Bounded POSIX process-group supervisor and RSS memory watchdog for
-  `LeanPoo.Quint` (native Lean 4 counterpart to `tools/process_guard.py` and
-  concrete runtime realization of `LeanPoo.Quint.jobGuardProtocol`).
+  `LeanPoo.Verification` (native Lean 4 counterpart to `tools/process_guard.py`
+  and concrete runtime realization of `LeanPoo.Quint.jobGuardProtocol`).
 
   Guarantees:
   1. Dedicated POSIX session & process group (`setsid := true`, `pgid = child.pid`)
@@ -17,7 +15,7 @@ import LeanPoo.Quint.Cache
      with `kill -KILL -<pgid>` on timeout, OOM breach, normal exit, or exception.
 -/
 
-namespace LeanPoo.Quint
+namespace LeanPoo.Verification
 
 structure GuardPolicy where
   timeoutMs : Nat := 45000
@@ -143,4 +141,4 @@ def runGuardedProcess (policy : GuardPolicy) (cmd : String) (args : Array String
     elapsedMs := elapsedMs
   }
 
-end LeanPoo.Quint
+end LeanPoo.Verification

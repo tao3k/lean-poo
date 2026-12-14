@@ -2,7 +2,7 @@ import LeanPoo.Functional.EmpiricalRefutation
 
 /-!
   Live Oracle Probe Attestation & Domain Proof-Binding Coverage Audit
-  (`LeanPoo.Quint.ProbeAttestation`).
+  (`LeanPoo.Verification.ProbeAttestation`).
 
   Pure, zero-IO, kernel-verified foundation for two anti-confirmation-bias
   capabilities:
@@ -20,7 +20,7 @@ import LeanPoo.Functional.EmpiricalRefutation
      proofs that were never coupled to a live real-code receipt.
 -/
 
-namespace LeanPoo.Quint
+namespace LeanPoo.Verification
 
 open LeanPoo.Functional.EmpiricalRefutation
 
@@ -423,4 +423,4 @@ theorem auditDomainProofBindings_accepts_when_all_bound
   rw [h1, h2, h3]
   rfl
 
-end LeanPoo.Quint
+end LeanPoo.Verification

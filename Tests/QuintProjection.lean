@@ -1,7 +1,7 @@
 import LeanPoo.Quint.Emit
 import LeanPoo.Quint.Loader
-import LeanPoo.Quint.LeanDag
-import LeanPoo.Quint.Conformance
+import LeanPoo.Verification.LeanDag
+import LeanPoo.Verification.Conformance
 import LeanPoo.Functional.EmpiricalRefutation
 import LeanPoo.Proof.EmpiricalRefinement
 import Examples.QuintProjection
@@ -402,18 +402,18 @@ private def sampleLeanSrc : String :=
   "def x : Nat := 1\n" ++
   "import NotInHeader\n"
 
-#guard LeanPoo.Quint.scanLeanImports sampleLeanSrc ==
+#guard LeanPoo.Verification.scanLeanImports sampleLeanSrc ==
   ["LeanPoo.Quint.Spec", "Std.Data.HashMap", "LocalBase"]
 
-private def sampleLeanNodes : List LeanPoo.Quint.LeanNode :=
+private def sampleLeanNodes : List LeanPoo.Verification.LeanNode :=
   [ { relPath := "Base.lean", moduleName := "Base", imports := ["LeanPoo.Quint.Spec"] },
     { relPath := "Mid.lean", moduleName := "Mid", imports := ["Base", "Std"] },
     { relPath := "Top.lean", moduleName := "Top", imports := ["Mid"] },
     { relPath := "Ext.lean", moduleName := "Ext", imports := ["MissingExternalLib"] },
     { relPath := "ExtDown.lean", moduleName := "ExtDown", imports := ["Ext"] } ]
 
-private def sampleLeanPlan : LeanPoo.Quint.LeanDagPlan :=
-  LeanPoo.Quint.planLeanWaves sampleLeanNodes
+private def sampleLeanPlan : LeanPoo.Verification.LeanDagPlan :=
+  LeanPoo.Verification.planLeanWaves sampleLeanNodes
     (fun m => m == "LeanPoo.Quint.Spec" || m == "Std")
 
 #guard sampleLeanPlan.waves.length == 3
@@ -421,31 +421,31 @@ private def sampleLeanPlan : LeanPoo.Quint.LeanDagPlan :=
 #guard sampleLeanPlan.externalMissing.length == 2
 #guard sampleLeanPlan.cyclic.isEmpty
 
-private def sampleClosure : List LeanPoo.Quint.LeanNode :=
-  LeanPoo.Quint.filterWithTransitiveDeps sampleLeanNodes (fun nd => nd.moduleName == "Mid")
+private def sampleClosure : List LeanPoo.Verification.LeanNode :=
+  LeanPoo.Verification.filterWithTransitiveDeps sampleLeanNodes (fun nd => nd.moduleName == "Mid")
 
 #guard (sampleClosure.map (·.moduleName)) == ["Base", "Mid"]
 
 -- Regression: anti-confirmation-bias conformance & unique fault-injection guards.
-#guard LeanPoo.Quint.conformanceCampaignPassed
+#guard LeanPoo.Verification.conformanceCampaignPassed
   [{ traceIndex := 0, quintGenerated := true, implExitZero := true }] == true
-#guard LeanPoo.Quint.conformanceCampaignPassed
+#guard LeanPoo.Verification.conformanceCampaignPassed
   [ { traceIndex := 0, quintGenerated := true, implExitZero := true },
     { traceIndex := 1, quintGenerated := true, implExitZero := false } ] == false
-#guard LeanPoo.Quint.applyUniqueFault "a + b" "a" "c" == some "c + b"
-#guard LeanPoo.Quint.applyUniqueFault "a + a" "a" "c" == none
-#guard LeanPoo.Quint.applyUniqueFault "x + y" "z" "c" == none
-#guard LeanPoo.Quint.faultCampaignPassed true
+#guard LeanPoo.Verification.applyUniqueFault "a + b" "a" "c" == some "c + b"
+#guard LeanPoo.Verification.applyUniqueFault "a + a" "a" "c" == none
+#guard LeanPoo.Verification.applyUniqueFault "x + y" "z" "c" == none
+#guard LeanPoo.Verification.faultCampaignPassed true
   [{ caseName := "t1", uniqueAnchor := true, oracleRejectedFault := true }] == true
-#guard LeanPoo.Quint.faultCampaignPassed true
+#guard LeanPoo.Verification.faultCampaignPassed true
   [{ caseName := "t1", uniqueAnchor := true, oracleRejectedFault := false }] == false
 
-private def sampleConfIdA : LeanPoo.Quint.ConformanceCacheIdentity :=
+private def sampleConfIdA : LeanPoo.Verification.ConformanceCacheIdentity :=
   { specHash := "s1", importsHash := "i1", watchHash := "w1",
     mainModule? := some "m", invariant? := none, maxSteps := 20, traces := 10,
     seedStart := 1, implCmd := "gxi", implArgs := ["oracle.ss"] }
 
-private def sampleConfIdB : LeanPoo.Quint.ConformanceCacheIdentity :=
+private def sampleConfIdB : LeanPoo.Verification.ConformanceCacheIdentity :=
   { sampleConfIdA with watchHash := "w2" }
 
 #guard sampleConfIdA.canonicalString != sampleConfIdB.canonicalString
@@ -520,16 +520,16 @@ private def sampleVacuousReceipt : LeanPoo.Functional.EmpiricalRefutation.Refuta
 #print axioms LeanPoo.Quint.quint_cache_invalidated_by_step_change
 #print axioms LeanPoo.Quint.jobGuard_trace_sound
 #print axioms LeanPoo.Quint.QntArtifact.toCheckJobs_extension_companions_len
-#print axioms LeanPoo.Quint.lean_cache_admitted_reuse
-#print axioms LeanPoo.Quint.lean_cache_invalidated_by_source_change
-#print axioms LeanPoo.Quint.lean_cache_invalidated_by_deps_change
-#print axioms LeanPoo.Quint.topoWavePartition_deps_resolved
-#print axioms LeanPoo.Quint.planLeanWaves_complete
-#print axioms LeanPoo.Quint.conformance_sound_rejects_divergence
-#print axioms LeanPoo.Quint.applyUniqueFault_rejects_ambiguous_or_missing
-#print axioms LeanPoo.Quint.fault_campaign_sound_rejects_surviving_mutant
-#print axioms LeanPoo.Quint.conformance_cache_invalidated_by_spec_change
-#print axioms LeanPoo.Quint.conformance_cache_invalidated_by_watch_change
+#print axioms LeanPoo.Verification.lean_cache_admitted_reuse
+#print axioms LeanPoo.Verification.lean_cache_invalidated_by_source_change
+#print axioms LeanPoo.Verification.lean_cache_invalidated_by_deps_change
+#print axioms LeanPoo.Verification.topoWavePartition_deps_resolved
+#print axioms LeanPoo.Verification.planLeanWaves_complete
+#print axioms LeanPoo.Verification.conformance_sound_rejects_divergence
+#print axioms LeanPoo.Verification.applyUniqueFault_rejects_ambiguous_or_missing
+#print axioms LeanPoo.Verification.fault_campaign_sound_rejects_surviving_mutant
+#print axioms LeanPoo.Verification.conformance_cache_invalidated_by_spec_change
+#print axioms LeanPoo.Verification.conformance_cache_invalidated_by_watch_change
 #print axioms LeanPoo.Functional.EmpiricalRefutation.refutation_rejects_unbacked_translation
 #print axioms LeanPoo.Functional.EmpiricalRefutation.refutation_rejects_vacuous_oracle
 #print axioms LeanPoo.Functional.EmpiricalRefutation.refutation_rejects_missing_conformance

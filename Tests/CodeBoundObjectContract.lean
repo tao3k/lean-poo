@@ -3,7 +3,7 @@ import LeanPoo.Object.CodeBoundMOP
 import LeanPoo.Object.CodeBoundModule
 import LeanPoo.Proof.CodeBoundObject
 import LeanPoo.Object.CodeContractSyntax
-import LeanPoo.Quint.ReceiptBridge
+import LeanPoo.Verification.ReceiptBridge
 
 /-!
   Executable, Syntax & Kernel Axiom Tests for Native POO Real-Code Contract
@@ -18,7 +18,7 @@ open LeanPoo.Functional.EmpiricalRefutation
 open LeanPoo.Object
 open LeanPoo.Object.CodeContractSyntax
 open LeanPoo.Proof
-open LeanPoo.Quint
+open LeanPoo.Verification
 
 /-! ## 1. Prototype Carrier & Scheme-Style Real-Code Subject Declarations -/
 
@@ -481,15 +481,15 @@ private def lexicalHygieneAsBinder : List Nat → Nat
 #print axioms requiredProbeEntry_slot_holds
 #print axioms requiredProbeProtocol_admitted
 #print axioms requiredProbeProtocol_discharges_base
-#print axioms LeanPoo.Quint.parseAttestedProbeLine_rejects_noise
-#print axioms LeanPoo.Quint.parseCachedProbeLine_rejects_noise
-#print axioms LeanPoo.Quint.decodeProbeFields_rejects_empty_id
-#print axioms LeanPoo.Quint.decodeProbeFields_rejects_unknown_kind
-#print axioms LeanPoo.Quint.decodeProbeFields_kind_roundtrip
-#print axioms LeanPoo.Quint.auditDomainProofBindings_rejects_unbound
-#print axioms LeanPoo.Quint.auditDomainProofBindings_rejects_dangling
-#print axioms LeanPoo.Quint.auditDomainProofBindings_rejects_missing_witness
-#print axioms LeanPoo.Quint.auditDomainProofBindings_accepts_when_all_bound
+#print axioms LeanPoo.Verification.parseAttestedProbeLine_rejects_noise
+#print axioms LeanPoo.Verification.parseCachedProbeLine_rejects_noise
+#print axioms LeanPoo.Verification.decodeProbeFields_rejects_empty_id
+#print axioms LeanPoo.Verification.decodeProbeFields_rejects_unknown_kind
+#print axioms LeanPoo.Verification.decodeProbeFields_kind_roundtrip
+#print axioms LeanPoo.Verification.auditDomainProofBindings_rejects_unbound
+#print axioms LeanPoo.Verification.auditDomainProofBindings_rejects_dangling
+#print axioms LeanPoo.Verification.auditDomainProofBindings_rejects_missing_witness
+#print axioms LeanPoo.Verification.auditDomainProofBindings_accepts_when_all_bound
 #print axioms directBoundEntry_admitted
 #print axioms directBoundEntry_slot_holds
 #print axioms directBoundProtocol_admitted
@@ -517,13 +517,13 @@ private def lexicalHygieneAsBinder : List Nat → Nat
 #print axioms LeanPoo.Proof.probes_patch_invalidates_realCodeSlotObligation
 #print axioms LeanPoo.Proof.unrelated_patch_preserves_empirical_obligation
 #print axioms LeanPoo.Proof.applyPatch_preserves_owned_obligation
-#print axioms LeanPoo.Quint.audit_rejects_empty_declared
-#print axioms LeanPoo.Quint.auditFileBinding_rejects_missing_disk
-#print axioms LeanPoo.Quint.auditFileBinding_rejects_placeholder_digest
-#print axioms LeanPoo.Quint.auditFileBinding_rejects_digest_mismatch
-#print axioms LeanPoo.Quint.audit_rejects_missing_suite_target
-#print axioms LeanPoo.Quint.audit_rejects_uncovered_suite_target
-#print axioms LeanPoo.Quint.audit_rejects_missing_source_in_suite
-#print axioms LeanPoo.Quint.audit_rejects_missing_source_in_lean
+#print axioms LeanPoo.Verification.audit_rejects_empty_declared
+#print axioms LeanPoo.Verification.auditFileBinding_rejects_missing_disk
+#print axioms LeanPoo.Verification.auditFileBinding_rejects_placeholder_digest
+#print axioms LeanPoo.Verification.auditFileBinding_rejects_digest_mismatch
+#print axioms LeanPoo.Verification.audit_rejects_missing_suite_target
+#print axioms LeanPoo.Verification.audit_rejects_uncovered_suite_target
+#print axioms LeanPoo.Verification.audit_rejects_missing_source_in_suite
+#print axioms LeanPoo.Verification.audit_rejects_missing_source_in_lean
 
 end Tests.CodeBoundObjectContract

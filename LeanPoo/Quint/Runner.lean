@@ -1,7 +1,7 @@
 import LeanPoo.Quint.Cache
 import LeanPoo.Quint.Emit
 import LeanPoo.Quint.Loader
-import LeanPoo.Quint.ProcessGuard
+import LeanPoo.Verification.ProcessGuard
 import Std.Data.HashMap
 
 /-!
@@ -27,6 +27,8 @@ import Std.Data.HashMap
 -/
 
 namespace LeanPoo.Quint
+
+open LeanPoo.Verification
 
 /-! ## 1. Configuration & Result Structures -/
 

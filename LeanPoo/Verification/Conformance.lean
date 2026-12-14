@@ -1,6 +1,6 @@
 import LeanPoo.Quint.Cache
-import LeanPoo.Quint.ProcessGuard
-import LeanPoo.Quint.ProbeAttestation
+import LeanPoo.Verification.ProcessGuard
+import LeanPoo.Verification.ProbeAttestation
 import LeanPoo.Functional.EmpiricalRefutation
 
 /-!
@@ -25,8 +25,9 @@ import LeanPoo.Functional.EmpiricalRefutation
      - `applyUniqueFault_rejects_ambiguous_or_missing`
 -/
 
-namespace LeanPoo.Quint
+namespace LeanPoo.Verification
 
+open LeanPoo.Quint
 open LeanPoo.Functional.EmpiricalRefutation
 
 /-! ## 1. Pure Conformance & Fault-Injection Models + Kernel Theorems -/
@@ -787,4 +788,4 @@ def runRefuteSuiteCli (args : List String) : IO UInt32 := do
   let (rc, _) ← runRefuteSuiteCliWithOutcomes args
   pure rc
 
-end LeanPoo.Quint
+end LeanPoo.Verification
