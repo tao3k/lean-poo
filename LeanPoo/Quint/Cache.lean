@@ -24,15 +24,29 @@ open LeanPoo.Proof
 
 /-! ## 1. Atomic Quint Verification Job & Identity Model -/
 
-/-- Model-checking backend executed by `quint verify`. -/
+/-- Execution backend for an atomic Quint check job:
+- `.test`: native Rust `quint test` for deterministic `run` traces (0 JVM).
+- `.sim maxSamples`: native Rust `quint run` randomized simulation (0 JVM).
+- `.tlc`: exhaustive TLC model checking via `quint verify --backend=tlc`.
+- `.apalache`: bounded SMT model checking via `quint verify --backend=apalache`. -/
 inductive QuintBackend where
+  | test
+  | sim (maxSamples : Nat := 2000)
   | tlc
   | apalache
   deriving DecidableEq, Repr
 
 def QuintBackend.asTag : QuintBackend → String
+  | .test => "test"
+  | .sim n => s!"sim-{n}"
   | .tlc => "tlc"
   | .apalache => "apalache"
+
+/-- True iff the backend requires an Apalache server endpoint (`tlc` transpilation
+or `apalache` BMC); native Rust `test` and `sim` execute directly with 0 JVM startup. -/
+def QuintBackend.needsApalacheServer : QuintBackend → Bool
+  | .test | .sim _ => false
+  | .tlc | .apalache => true
 
 /-- Expected outcome of an atomic verification job (positive vs red-team mutant). -/
 inductive QuintExpectation where

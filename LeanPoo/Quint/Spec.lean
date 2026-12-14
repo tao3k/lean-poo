@@ -116,6 +116,9 @@ namespace QntExpr
 @[inline] def put (m k v : QntExpr) : QntExpr := .method m "put" [k, v]
 @[inline] def keys (m : QntExpr) : QntExpr := .method m "keys" []
 @[inline] def inSet (x s : QntExpr) : QntExpr := .method x "in" [s]
+@[inline] def contains (s x : QntExpr) : QntExpr := .method s "contains" [x]
+@[inline] def fst (t : QntExpr) : QntExpr := .field t "_1"
+@[inline] def snd (t : QntExpr) : QntExpr := .field t "_2"
 @[inline] def size (s : QntExpr) : QntExpr := .method s "size" []
 @[inline] def length (xs : QntExpr) : QntExpr := .method xs "length" []
 @[inline] def append (xs x : QntExpr) : QntExpr := .method xs "append" [x]
@@ -186,16 +189,19 @@ structure QntParam where
   fixedArg : Option QntExpr := none
   deriving Repr
 
-/-- State-transition action specifying optional local `val` bindings (`lets`),
-preconditions (`guards`), and modified state slots (`updates`); every untouched
-state variable is framed automatically (`v' = v`). Actions with
-`includeInStep := false` remain callable from deterministic `run` tests and can
-be promoted into `step` by red-team mutant mixins (`setActionInStep`). -/
+/-- State-transition action specifying optional pre-guard `val` bindings (`lets`),
+preconditions (`guards`), optional post-guard `val` bindings (`postGuardLets`,
+evaluated only after `guards` succeed—essential for guarded map `.get(k)` reads),
+and modified state slots (`updates`); every untouched state variable is framed
+automatically (`v' = v`). Actions with `includeInStep := false` remain callable
+from deterministic `run` tests and can be promoted into `step` by red-team
+mutant mixins (`setActionInStep`). -/
 structure QntAction where
   name : String
   params : List QntParam := []
   lets : List (String × QntExpr) := []
   guards : List QntExpr := []
+  postGuardLets : List (String × QntExpr) := []
   updates : List (String × QntExpr) := []
   includeInStep : Bool := true
   deriving Repr
@@ -231,6 +237,7 @@ structure QntSpec where
   vars : List QntVar := []
   pureDefs : List QntPureDef := []
   actions : List QntAction := []
+  stepCalls : List QntExpr := []
   invariants : List QntInv := []
   runs : List QntRun := []
   helpers : List String := []
@@ -329,6 +336,11 @@ theorem stack_nil (base : QntSpec) : stack [] base = base := rfl
 @[instance_reducible] def addActions (acts : List QntAction) : Mixin :=
   fun _ inherited => { inherited with actions := inherited.actions ++ acts }
 
+/-- Add explicit concrete action call arms to `action step = any { ... }`
+(useful when a parameterized action is sampled at multiple concrete call sites). -/
+@[instance_reducible] def addStepCalls (calls : List QntExpr) : Mixin :=
+  fun _ inherited => { inherited with stepCalls := inherited.stepCalls ++ calls }
+
 /-- Conjoin additional safety invariants onto a specification prototype
 (monotonic conjunctive combination matching `Protocol.strengthenInvMixin`). -/
 @[instance_reducible] def addInvariants (invs : List QntInv) : Mixin :=
@@ -420,6 +432,7 @@ def product (s1 s2 : QntSpec) (name : String) : QntSpec where
   vars := s1.vars ++ s2.vars
   pureDefs := s1.pureDefs ++ s2.pureDefs
   actions := s1.actions ++ s2.actions
+  stepCalls := s1.stepCalls ++ s2.stepCalls
   invariants := s1.invariants ++ s2.invariants
   runs := []
   helpers := s1.helpers ++ s2.helpers
@@ -517,6 +530,10 @@ theorem replaceActionUpdate_oraclePreserving (target : String) (varName : String
 
 theorem injectAction_oraclePreserving (buggy : QntAction) :
     OraclePreserving (injectAction buggy) :=
+  fun _ _ => ⟨rfl, rfl⟩
+
+theorem addStepCalls_oraclePreserving (calls : List QntExpr) :
+    OraclePreserving (addStepCalls calls) :=
   fun _ _ => ⟨rfl, rfl⟩
 
 theorem compose_oraclePreserving {m1 m2 : Mixin}

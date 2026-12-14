@@ -118,18 +118,28 @@ private def emitTypedParams (params : List (String × QntType)) : String :=
 def QntPureDef.emit (d : QntPureDef) : String :=
   s!"  pure def {d.name}{emitTypedParams d.params}: {d.retTy.emit} =\n    {d.body.emit}"
 
-/-- Emit one action declaration with optional local `val` bindings (`lets`),
-all guards, explicit updates, and automatically synthesized `v' = v` frame
-conditions for untouched slots. -/
+/-- Emit one action declaration with optional pre-guard `val` bindings (`lets`),
+all guards, optional post-guard `val` bindings (`postGuardLets`), explicit
+updates, and automatically synthesized `v' = v` frame conditions for untouched
+slots. -/
 def QntAction.emit (spec : QntSpec) (act : QntAction) : String :=
-  let indent := if act.lets.isEmpty then "    " else "      "
-  let guardLines := act.guards.map (fun g => s!"{indent}{g.emit},")
-  let updateLines := act.updates.map (fun (k, rhs) => s!"{indent}{k}' = {rhs.emit},")
-  let frameLines := (spec.frameVars act).map (fun v => s!"{indent}{v}' = {v},")
-  let bodyLines := guardLines ++ updateLines ++ frameLines
+  let outerIndent := if act.lets.isEmpty then "    " else "      "
+  let guardLines := act.guards.map (fun g => s!"{outerIndent}{g.emit},")
+  let innerIndent := if act.postGuardLets.isEmpty then outerIndent else outerIndent ++ "  "
+  let updateLines := act.updates.map (fun (k, rhs) => s!"{innerIndent}{k}' = {rhs.emit},")
+  let frameLines := (spec.frameVars act).map (fun v => s!"{innerIndent}{v}' = {v},")
+  let assignLines := updateLines ++ frameLines
   let allBody :=
-    if bodyLines.isEmpty then s!"{indent}true"
-    else joinWith "\n" bodyLines
+    if act.postGuardLets.isEmpty then
+      let bodyLines := guardLines ++ assignLines
+      if bodyLines.isEmpty then s!"{outerIndent}true"
+      else joinWith "\n" bodyLines
+    else
+      let postLetLines := act.postGuardLets.map (fun (nm, rhs) => s!"{outerIndent}val {nm} = {rhs.emit}")
+      let innerBlock :=
+        if assignLines.isEmpty then s!"{outerIndent}all \{\n{innerIndent}true\n{outerIndent}},"
+        else s!"{outerIndent}all \{\n{joinWith "\n" assignLines}\n{outerIndent}},"
+      joinWith "\n" (guardLines ++ postLetLines ++ [innerBlock])
   if act.lets.isEmpty then
     s!"  action {act.name}{emitParamSig act.params}: bool = all \{\n{allBody}\n  }"
   else
@@ -191,10 +201,12 @@ def QntSpec.emitModule (spec : QntSpec) : String :=
   let helperBlock := spec.helpers.map (fun h => s!"  {h}")
   let actionBlocks := spec.actions.map (QntAction.emit spec)
   let activeStepActions := spec.stepActions
+  let stepCallArms := spec.stepCalls.map (fun e => s!"    {e.emit},")
+  let allStepArms := activeStepActions.map emitStepArm ++ stepCallArms
   let stepBlock :=
-    if activeStepActions.isEmpty then "  action step = false"
+    if allStepArms.isEmpty then "  action step = false"
     else
-      let arms := joinWith "\n" (activeStepActions.map emitStepArm)
+      let arms := joinWith "\n" allStepArms
       s!"  action step = any \{\n{arms}\n  }"
   let invBlocks := spec.invariants.map (fun i => s!"  val {i.name} = {i.expr.emit}")
   let invAllBlock :=
@@ -245,10 +257,12 @@ def QntSpec.emitSharedBaseModule (baseName : String) (spec : QntSpec) : String :
   let helperBlock := spec.helpers.map (fun h => s!"  {h}")
   let actionBlocks := spec.actions.map (QntAction.emit spec)
   let activeStepActions := spec.stepActions
+  let stepCallArms := spec.stepCalls.map (fun e => s!"    {e.emit},")
+  let allBaseStepArms := activeStepActions.map emitStepArm ++ stepCallArms
   let baseStepBlock :=
-    if activeStepActions.isEmpty then "  action baseStep = false"
+    if allBaseStepArms.isEmpty then "  action baseStep = false"
     else
-      let arms := joinWith "\n" (activeStepActions.map emitStepArm)
+      let arms := joinWith "\n" allBaseStepArms
       s!"  action baseStep = any \{\n{arms}\n  }"
   let invBlocks := spec.invariants.map (fun i => s!"  val {i.name} = {i.expr.emit}")
   let invAllBlock :=
@@ -294,17 +308,21 @@ private def emitDeltaMutantChild (baseName : String) (positive mutant : QntSpec)
   let stepBlock :=
     if overriddenNames.isEmpty && allPosInStep then
       let addedStep := renamedDeltas.filter QntAction.includeInStep
-      if addedStep.isEmpty then "  action step = baseStep"
+      let posCallTexts := positive.stepCalls.map QntExpr.emit
+      let extraCalls := mutant.stepCalls.filter (fun e => !posCallTexts.contains e.emit)
+      let addedArms := addedStep.map emitStepArm ++ extraCalls.map (fun e => s!"    {e.emit},")
+      if addedArms.isEmpty then "  action step = baseStep"
       else
-        let arms := "    baseStep," :: addedStep.map emitStepArm
+        let arms := "    baseStep," :: addedArms
         s!"  action step = any \{\n{joinWith "\n" arms}\n  }"
     else
       let resolvedStepActs := mutant.stepActions.map (fun a =>
         if overriddenNames.contains a.name then { a with name := a.name ++ "__mut" } else a)
-      if resolvedStepActs.isEmpty then "  action step = false"
+      let callArms := mutant.stepCalls.map (fun e => s!"    {e.emit},")
+      let allArms := resolvedStepActs.map emitStepArm ++ callArms
+      if allArms.isEmpty then "  action step = false"
       else
-        let arms := resolvedStepActs.map emitStepArm
-        s!"  action step = any \{\n{joinWith "\n" arms}\n  }"
+        s!"  action step = any \{\n{joinWith "\n" allArms}\n  }"
   let typedRunBlocks := mutant.runs.map QntRun.emit
   let rawRunBlocks := mutant.smokeRuns.map (fun (nm, body) => s!"  run {nm} = \{\n{body}\n  }")
   let sections : List String :=

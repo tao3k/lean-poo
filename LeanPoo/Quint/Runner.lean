@@ -295,17 +295,31 @@ private def withServerPool (cfg : RunnerConfig) (desired : Nat)
 private def runSingleQuintJob (cfg : RunnerConfig) (endpoint? : Option String)
     (job : QuintCheckJob) (id : QuintCheckIdentity) (cacheKey : String)
     (cacheDir : System.FilePath) : IO JobOutcome := do
-  let mut args : Array String := #["verify"]
-  if job.backend == .tlc then
-    args := args.push "--backend=tlc"
-  if let some ep := endpoint? then
-    args := args.push s!"--server-endpoint={ep}"
-  if let some m := job.mainModule? then
-    args := args.push s!"--main={m}"
-  args := args.push s!"--invariant={job.invariant}"
-  if let some steps := job.maxSteps? then
-    args := args.push s!"--max-steps={steps}"
-  args := args.push job.specPath
+  let optMain : Array String :=
+    match job.mainModule? with
+    | some m => #[s!"--main={m}"]
+    | none => #[]
+  let optEp : Array String :=
+    match endpoint? with
+    | some ep => #[s!"--server-endpoint={ep}"]
+    | none => #[]
+  let optSteps : Array String :=
+    match job.maxSteps? with
+    | some steps => #[s!"--max-steps={steps}"]
+    | none => #[]
+  let args : Array String :=
+    match job.backend with
+    | .test =>
+        #["test"] ++ optMain ++ #[job.specPath]
+    | .sim maxSamples =>
+        #["run"] ++ optMain ++ #[s!"--invariant={job.invariant}"] ++ optSteps ++
+          #[s!"--max-samples={maxSamples}", job.specPath]
+    | .tlc =>
+        #["verify", "--backend=tlc"] ++ optEp ++ optMain ++
+          #[s!"--invariant={job.invariant}", job.specPath]
+    | .apalache =>
+        #["verify"] ++ optEp ++ optMain ++ #[s!"--invariant={job.invariant}"] ++
+          optSteps ++ #[job.specPath]
   let out ← runCmdOutput cfg.quintBin args (some (System.FilePath.mk cfg.rootDir))
   let ok :=
     match job.expect with
@@ -361,24 +375,19 @@ def runQuintJobs (cfg : RunnerConfig) (jobs : List QuintCheckJob) : IO RunnerSum
       failed := 0
       outcomes := cachedOutcomes
     }
-  let desiredWorkers := max 1 (min cfg.workers misses.length)
-  let missOutcomes ← withServerPool cfg desiredWorkers fun leases => do
-    if leases.isEmpty then
-      -- Graceful fallback when apalache-mc is not locally discoverable yet.
-      let mut res : List JobOutcome := []
-      for (job, id, key) in misses do
-        let o ← runSingleQuintJob cfg none job id key cacheDir
-        res := res ++ [o]
-      pure res
+  let directMisses := misses.filter (fun (j, _, _) => !j.backend.needsApalacheServer)
+  let serverMisses := misses.filter (fun (j, _, _) => j.backend.needsApalacheServer)
+  let directOutcomes ←
+    if directMisses.isEmpty then
+      pure []
     else
-      let shards := shardList leases.length misses
-      let pairs := shards.zip leases
-      let tasks ← pairs.mapM fun (shard, lease) =>
+      let directWorkers := max 1 (min cfg.workers directMisses.length)
+      let shards := shardList directWorkers directMisses
+      let tasks ← shards.mapM fun shard =>
         IO.asTask (prio := .dedicated) do
-          let ep := s!"localhost:{lease.port}"
           let mut res : List JobOutcome := []
           for (job, id, key) in shard do
-            let o ← runSingleQuintJob cfg (some ep) job id key cacheDir
+            let o ← runSingleQuintJob cfg none job id key cacheDir
             res := res ++ [o]
           pure res
       let mut allRes : List JobOutcome := []
@@ -387,6 +396,37 @@ def runQuintJobs (cfg : RunnerConfig) (jobs : List QuintCheckJob) : IO RunnerSum
         | .ok chunk => allRes := allRes ++ chunk
         | .error err => throw err
       pure allRes
+  let serverOutcomes ←
+    if serverMisses.isEmpty then
+      pure []
+    else
+      let desiredWorkers := max 1 (min cfg.workers serverMisses.length)
+      withServerPool cfg desiredWorkers fun leases => do
+        if leases.isEmpty then
+          -- Graceful fallback when apalache-mc is not locally discoverable yet.
+          let mut res : List JobOutcome := []
+          for (job, id, key) in serverMisses do
+            let o ← runSingleQuintJob cfg none job id key cacheDir
+            res := res ++ [o]
+          pure res
+        else
+          let shards := shardList leases.length serverMisses
+          let pairs := shards.zip leases
+          let tasks ← pairs.mapM fun (shard, lease) =>
+            IO.asTask (prio := .dedicated) do
+              let ep := s!"localhost:{lease.port}"
+              let mut res : List JobOutcome := []
+              for (job, id, key) in shard do
+                let o ← runSingleQuintJob cfg (some ep) job id key cacheDir
+                res := res ++ [o]
+              pure res
+          let mut allRes : List JobOutcome := []
+          for t in tasks do
+            match ← IO.wait t with
+            | .ok chunk => allRes := allRes ++ chunk
+            | .error err => throw err
+          pure allRes
+  let missOutcomes := directOutcomes ++ serverOutcomes
   let allOutcomes := cachedOutcomes ++ missOutcomes
   let failedCount := allOutcomes.foldl (fun n o => if o.passed then n else n + 1) 0
   pure {
@@ -399,17 +439,43 @@ def runQuintJobs (cfg : RunnerConfig) (jobs : List QuintCheckJob) : IO RunnerSum
 
 /-! ## 5. Single-Source-of-Truth Job Derivation from `QntArtifact` & Reusable CLI -/
 
-/-- Derive all atomic TLC, Apalache BMC, and zero-`sed` POO mutant jobs directly
-from a `QntArtifact` (Single Source of Truth — zero duplicated mutant lists). -/
+/-- Derive atomic `quint test`, Rust `quint run` simulation, TLC, Apalache BMC,
+and zero-`sed` POO mutant jobs directly from a `QntArtifact` (Single Source of
+Truth — zero duplicated mutant lists). -/
 def QntArtifact.toCheckJobs (a : QntArtifact) (maxSteps : Nat := 10)
-    (includeTlc includeApalache includeMutants : Bool := true) : List QuintCheckJob :=
+    (includeTlc includeApalache includeMutants : Bool := true)
+    (includeTest includeSim : Bool := false)
+    (simSteps : Nat := 25) (simSamples : Nat := 2000)
+    (mutantSimSteps : Nat := 20) (mutantSimSamples : Nat := 500)
+    (mutantBackend : QuintBackend := .tlc)
+    (invariant : String := "invAll") : List QuintCheckJob :=
+  let testJobs :=
+    if includeTest && (!a.positive.runs.isEmpty || !a.positive.smokeRuns.isEmpty) then
+      [ { label := s!"[POS-TEST] {a.positive.moduleName}"
+          specPath := a.relPath
+          backend := .test
+          mainModule? := some a.positive.moduleName
+          invariant := invariant
+          maxSteps? := none
+          expect := .pass } ]
+    else []
+  let simJobs :=
+    if includeSim then
+      [ { label := s!"[POS-SIM] {a.positive.moduleName} ({simSamples}x{simSteps})"
+          specPath := a.relPath
+          backend := .sim simSamples
+          mainModule? := some a.positive.moduleName
+          invariant := invariant
+          maxSteps? := some simSteps
+          expect := .pass } ]
+    else []
   let tlcJobs :=
     if includeTlc then
       [ { label := s!"[POS-TLC] {a.positive.moduleName}"
           specPath := a.relPath
           backend := .tlc
           mainModule? := some a.positive.moduleName
-          invariant := "invAll"
+          invariant := invariant
           maxSteps? := none
           expect := .pass } ]
     else []
@@ -419,28 +485,50 @@ def QntArtifact.toCheckJobs (a : QntArtifact) (maxSteps : Nat := 10)
           specPath := a.relPath
           backend := .apalache
           mainModule? := some a.positive.moduleName
-          invariant := "invAll"
+          invariant := invariant
           maxSteps? := some maxSteps
           expect := .pass } ]
     else []
   let mutJobs :=
     if includeMutants then
+      let mSteps :=
+        match mutantBackend with
+        | .sim _ => some mutantSimSteps
+        | .apalache => some maxSteps
+        | _ => none
+      let mBackend :=
+        match mutantBackend with
+        | .sim _ => .sim mutantSimSamples
+        | other => other
+      let tag :=
+        match mBackend with
+        | .sim _ => "NEG-SIM"
+        | .apalache => "NEG-BMC"
+        | _ => "NEG-POO"
       a.mutants.map fun m =>
-        { label := s!"[NEG-POO] {a.positive.moduleName}::{m.moduleName}"
+        { label := s!"[{tag}] {a.positive.moduleName}::{m.moduleName}"
           specPath := a.relPath
-          backend := .tlc
+          backend := mBackend
           mainModule? := some m.moduleName
-          invariant := "invAll"
-          maxSteps? := none
+          invariant := invariant
+          maxSteps? := mSteps
           expect := .fail }
     else []
-  tlcJobs ++ bmcJobs ++ mutJobs
+  testJobs ++ simJobs ++ tlcJobs ++ bmcJobs ++ mutJobs
 
-/-- Spec entry pairing a `Thunk QntArtifact` (lazy construction!) with its BMC step bound. -/
+/-- Spec entry pairing a `Thunk QntArtifact` (lazy construction!) with its
+verification profile (BMC step bound, TLC finiteness flag, Rust simulation
+parameters, and target invariant). -/
 structure LazyVerifyTarget where
   relPath : String
   moduleName : String
   maxSteps : Nat := 10
+  invariant : String := "invAll"
+  supportsTlc : Bool := true
+  simSteps : Nat := 25
+  simSamples : Nat := 2000
+  mutantSimSteps : Nat := 20
+  mutantSimSamples : Nat := 500
   artifact : Thunk QntArtifact
 
 private def matchesFilter (filter? : Option String) (relPath moduleName : String) : Bool :=
@@ -449,54 +537,85 @@ private def matchesFilter (filter? : Option String) (relPath moduleName : String
   | some needle =>
       (relPath.splitOn needle).length > 1 || (moduleName.splitOn needle).length > 1
 
+private structure VerifySelection where
+  runTest : Bool := false
+  runSim : Bool := false
+  runTlc : Bool := false
+  runBmc : Bool := false
+  runMut : Bool := false
+
+private def buildTargetJobs (tgt : LazyVerifyTarget) (sel : VerifySelection) :
+    List QuintCheckJob :=
+  let anyExplicit := sel.runTest || sel.runSim || sel.runTlc || sel.runBmc || sel.runMut
+  let (incTest, incSim, incTlc, incBmc, incMut) :=
+    if !anyExplicit then (false, false, tgt.supportsTlc, true, true)
+    else (sel.runTest, sel.runSim, sel.runTlc && tgt.supportsTlc, sel.runBmc, sel.runMut)
+  let mutBackend : QuintBackend :=
+    if sel.runSim && !sel.runTlc && !sel.runBmc then .sim tgt.mutantSimSamples
+    else if !tgt.supportsTlc then
+      if sel.runBmc then .apalache else .sim tgt.mutantSimSamples
+    else .tlc
+  tgt.artifact.get.toCheckJobs
+    (maxSteps := tgt.maxSteps)
+    (includeTlc := incTlc)
+    (includeApalache := incBmc)
+    (includeMutants := incMut)
+    (includeTest := incTest)
+    (includeSim := incSim)
+    (simSteps := tgt.simSteps)
+    (simSamples := tgt.simSamples)
+    (mutantSimSteps := tgt.mutantSimSteps)
+    (mutantSimSamples := tgt.mutantSimSamples)
+    (mutantBackend := mutBackend)
+    (invariant := tgt.invariant)
+
 /-- Reusable CLI verifier for any downstream `LeanPoo.Quint` repository:
 Flags:
-- `--tlc` / `--apalache` / `--mutants` / `--all` (default `--all`)
+- `--test`: native Rust `quint test` on positive modules with `runs` (0 JVM)
+- `--sim`: native Rust `quint run` randomized simulation (0 JVM)
+- `--fast`: shorthand for `--test --sim --mutants` (pure Rust evaluator, 0 JVM, parallel + cached)
+- `--tlc` / `--apalache` / `--mutants` / `--all` (default: `--tlc --apalache --mutants`)
 - `--only <substr>` (atomic filter matching spec path, module name, or mutant name;
   unmatched `LazyVerifyTarget` thunks are NEVER forced)
-- `--workers <N>` (parallel bounded Apalache server slots, capped by `maxHostSlots`)
+- `--workers <N>` (parallel workers / bounded Apalache server slots, capped by `maxHostSlots`)
 - `--no-cache` (bypass content-addressed cache for cold verification)
 - `--cache-dir <dir>` (default `.cache/quint-verify`)
 - `--root <dir>` (repository root, default `.`) -/
 def runVerifyCli (targets : List LazyVerifyTarget) (args : List String) : IO UInt32 := do
-  let rec parse (runTlc runBmc runMut : Bool) (filter? : Option String) (cfg : RunnerConfig) :
-      List String → IO (Bool × Bool × Bool × Option String × RunnerConfig)
-    | [] => pure (runTlc, runBmc, runMut, filter?, cfg)
-    | "--tlc" :: rest => parse true runBmc runMut filter? cfg rest
-    | "--apalache" :: rest => parse runTlc true runMut filter? cfg rest
-    | "--mutants" :: rest => parse runTlc runBmc true filter? cfg rest
-    | "--all" :: rest => parse true true true filter? cfg rest
-    | "--no-cache" :: rest => parse runTlc runBmc runMut filter? { cfg with useCache := false } rest
-    | "--only" :: v :: rest => parse runTlc runBmc runMut (some v) cfg rest
-    | "--root" :: v :: rest => parse runTlc runBmc runMut filter? { cfg with rootDir := v } rest
-    | "--cache-dir" :: v :: rest => parse runTlc runBmc runMut filter? { cfg with cacheDir := v } rest
+  let rec parse (sel : VerifySelection) (filter? : Option String) (cfg : RunnerConfig) :
+      List String → IO (VerifySelection × Option String × RunnerConfig)
+    | [] => pure (sel, filter?, cfg)
+    | "--test" :: rest => parse { sel with runTest := true } filter? cfg rest
+    | "--sim" :: rest => parse { sel with runSim := true } filter? cfg rest
+    | "--fast" :: rest => parse { sel with runTest := true, runSim := true, runMut := true } filter? cfg rest
+    | "--tlc" :: rest => parse { sel with runTlc := true } filter? cfg rest
+    | "--apalache" :: rest => parse { sel with runBmc := true } filter? cfg rest
+    | "--mutants" :: rest => parse { sel with runMut := true } filter? cfg rest
+    | "--all" :: rest =>
+        parse { runTest := true, runSim := true, runTlc := true, runBmc := true, runMut := true }
+          filter? cfg rest
+    | "--no-cache" :: rest => parse sel filter? { cfg with useCache := false } rest
+    | "--only" :: v :: rest => parse sel (some v) cfg rest
+    | "--root" :: v :: rest => parse sel filter? { cfg with rootDir := v } rest
+    | "--cache-dir" :: v :: rest => parse sel filter? { cfg with cacheDir := v } rest
     | "--workers" :: v :: rest =>
         let nextCfg := match v.toNat? with | some n => { cfg with workers := max 1 n } | none => cfg
-        parse runTlc runBmc runMut filter? nextCfg rest
+        parse sel filter? nextCfg rest
     | "--max-slots" :: v :: rest =>
         let nextCfg := match v.toNat? with | some n => { cfg with maxHostSlots := max 1 n } | none => cfg
-        parse runTlc runBmc runMut filter? nextCfg rest
+        parse sel filter? nextCfg rest
     | other :: _ =>
         throw (IO.userError s!"Unknown verify CLI flag: {other}")
-  let (t, b, m, filt, finalCfg) ← parse false false false none {} args
-  let (incTlc, incBmc, incMut) :=
-    if !t && !b && !m then (true, true, true) else (t, b, m)
+  let (sel, filt, finalCfg) ← parse {} none {} args
   let mut jobs : List QuintCheckJob := []
   for tgt in targets do
     if matchesFilter filt tgt.relPath tgt.moduleName then
-      let art := tgt.artifact.get
-      jobs := jobs ++ art.toCheckJobs tgt.maxSteps incTlc incBmc incMut
-    else if let some needle := filt then
-      -- Allow filtering directly by a mutant module name without forcing unrelated specs
-      -- only when no spec-level match exists; handled below if needed.
-      let _ := needle
-      pure ()
+      jobs := jobs ++ buildTargetJobs tgt sel
   if jobs.isEmpty then
     if let some needle := filt then
       -- Fallback: search mutant names across targets if filter targeted a specific mutant.
       for tgt in targets do
-        let art := tgt.artifact.get
-        let allJobs := art.toCheckJobs tgt.maxSteps incTlc incBmc incMut
+        let allJobs := buildTargetJobs tgt sel
         jobs := jobs ++ allJobs.filter (fun j => (j.label.splitOn needle).length > 1)
   if jobs.isEmpty then
     IO.eprintln s!"LEANPOO_QUINT_VERIFY_EMPTY (no matching jobs for filter={filt.getD "<all>"})"

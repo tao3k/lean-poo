@@ -80,7 +80,7 @@ def clhGateLayer : QntSpec.Mixin :=
     (LeanPoo.Prototype.compose
       (QntSpec.addActions
         [ { name := "writerAcquireGate",
-            guards := [(v "owner").eq (.int 0), (v "wPhase").eq (.int 0)],
+            guards := [(v "owner").eq (.int 0), (v "wPhase").eq (.int 0), (v "seq").lt (.int 6)],
             updates := [("owner", .int 1)] } ])
       (QntSpec.addVars
         [ { name := "owner", ty := .int, init := .int 0 },

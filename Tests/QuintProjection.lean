@@ -133,8 +133,34 @@ private def composedText : String := composedLedgerAuditSpec.emitModule
 #guard (composedText.splitOn "var auditLog: AuditTag -> int").length == 2
 #guard (composedText.splitOn "pure def validAuditTag(t: AuditTag): bool").length == 2
 #guard (composedText.splitOn "nondet tag = oneOf(Set(1, 2))").length == 2
+#guard (composedText.splitOn ".then(3.reps(_ => recordAudit(1)))").length == 2
 #guard (composedText.splitOn "auditEpoch' = auditEpoch,").length >= 2
 #guard (composedText.splitOn "free' = free,").length >= 2
+#guard !LeanPoo.Quint.QuintBackend.test.needsApalacheServer
+#guard !(LeanPoo.Quint.QuintBackend.sim 500).needsApalacheServer
+#guard LeanPoo.Quint.QuintBackend.tlc.needsApalacheServer
+#guard LeanPoo.Quint.QuintBackend.apalache.needsApalacheServer
+
+private def guardedLookupSpec : QntSpec :=
+  QntSpec.stack
+    [ QntSpec.addStepCalls [.call "touch" [.int 1], .call "touch" [.int 2]],
+      QntSpec.addActions
+        [ { name := "touch",
+            params := [{ name := "k", ty := .int }],
+            guards := [(QntExpr.var "k").inSet ((QntExpr.var "m").keys)],
+            postGuardLets := [("cur", (QntExpr.var "m").get (QntExpr.var "k"))],
+            updates := [("m", (QntExpr.var "m").put (QntExpr.var "k") ((QntExpr.var "cur").add (.int 1)))],
+            includeInStep := false } ],
+      QntSpec.addVars
+        [ { name := "m", ty := .map .int .int, init := .mapLit [(.int 1, .int 0)] } ] ]
+    (QntSpec.empty "guarded_lookup_test")
+
+private def guardedLookupText : String := guardedLookupSpec.emitModule
+#guard (guardedLookupText.splitOn "k.in(m.keys()),\n    val cur = m.get(k)\n    all {").length == 2
+#guard (guardedLookupText.splitOn "touch(1),\n    touch(2),").length == 2
+#guard ((dualProjection.toArtifact "conserved_ledger_suite.qnt").toCheckJobs
+  (includeTlc := false) (includeApalache := false) (includeMutants := true)
+  (includeTest := true) (includeSim := true) (mutantBackend := .sim 500)).length == 5
 
 #print axioms beginAcquire_frame_disjoint
 #print axioms mutantForgetOddSeq_preserves_oracle
