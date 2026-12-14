@@ -309,6 +309,8 @@ private def runSingleQuintJob (cfg : RunnerConfig) (endpoint? : Option String)
     | none => #[]
   let args : Array String :=
     match job.backend with
+    | .typecheck =>
+        #["typecheck", job.specPath]
     | .test =>
         #["test"] ++ optMain ++ #[job.specPath]
     | .sim maxSamples =>
@@ -449,72 +451,99 @@ def QntArtifact.toCheckJobs (a : QntArtifact) (maxSteps : Nat := 10)
     (mutantSimSteps : Nat := 20) (mutantSimSamples : Nat := 500)
     (mutantBackend : QuintBackend := .tlc)
     (invariant : String := "invAll") : List QuintCheckJob :=
-  let testJobs :=
-    if includeTest && (!a.positive.runs.isEmpty || !a.positive.smokeRuns.isEmpty) then
-      [ { label := s!"[POS-TEST] {a.positive.moduleName}"
+  match a.positive.moduleKind with
+  | .library =>
+      [ { label := s!"[TYPECHECK] {a.positive.moduleName}"
           specPath := a.relPath
-          backend := .test
-          mainModule? := some a.positive.moduleName
-          invariant := invariant
+          backend := .typecheck
+          mainModule? := none
+          invariant := ""
           maxSteps? := none
           expect := .pass } ]
-    else []
-  let simJobs :=
-    if includeSim then
-      [ { label := s!"[POS-SIM] {a.positive.moduleName} ({simSamples}x{simSteps})"
-          specPath := a.relPath
-          backend := .sim simSamples
-          mainModule? := some a.positive.moduleName
-          invariant := invariant
-          maxSteps? := some simSteps
-          expect := .pass } ]
-    else []
-  let tlcJobs :=
-    if includeTlc then
-      [ { label := s!"[POS-TLC] {a.positive.moduleName}"
-          specPath := a.relPath
-          backend := .tlc
-          mainModule? := some a.positive.moduleName
-          invariant := invariant
-          maxSteps? := none
-          expect := .pass } ]
-    else []
-  let bmcJobs :=
-    if includeApalache then
-      [ { label := s!"[POS-BMC] {a.positive.moduleName} (max-steps={maxSteps})"
-          specPath := a.relPath
-          backend := .apalache
-          mainModule? := some a.positive.moduleName
-          invariant := invariant
-          maxSteps? := some maxSteps
-          expect := .pass } ]
-    else []
-  let mutJobs :=
-    if includeMutants then
-      let mSteps :=
-        match mutantBackend with
-        | .sim _ => some mutantSimSteps
-        | .apalache => some maxSteps
-        | _ => none
-      let mBackend :=
-        match mutantBackend with
-        | .sim _ => .sim mutantSimSamples
-        | other => other
-      let tag :=
-        match mBackend with
-        | .sim _ => "NEG-SIM"
-        | .apalache => "NEG-BMC"
-        | _ => "NEG-POO"
-      a.mutants.map fun m =>
-        { label := s!"[{tag}] {a.positive.moduleName}::{m.moduleName}"
-          specPath := a.relPath
-          backend := mBackend
-          mainModule? := some m.moduleName
-          invariant := invariant
-          maxSteps? := mSteps
-          expect := .fail }
-    else []
-  testJobs ++ simJobs ++ tlcJobs ++ bmcJobs ++ mutJobs
+  | .extension _ =>
+      if includeTest && (!a.positive.runs.isEmpty || !a.positive.smokeRuns.isEmpty) then
+        [ { label := s!"[POS-TEST] {a.positive.moduleName}"
+            specPath := a.relPath
+            backend := .test
+            mainModule? := some a.positive.moduleName
+            invariant := invariant
+            maxSteps? := none
+            expect := .pass } ]
+      else
+        [ { label := s!"[TYPECHECK] {a.positive.moduleName}"
+            specPath := a.relPath
+            backend := .typecheck
+            mainModule? := none
+            invariant := ""
+            maxSteps? := none
+            expect := .pass } ]
+  | .stateMachine =>
+    let testJobs :=
+      if includeTest && (!a.positive.runs.isEmpty || !a.positive.smokeRuns.isEmpty) then
+        [ { label := s!"[POS-TEST] {a.positive.moduleName}"
+            specPath := a.relPath
+            backend := .test
+            mainModule? := some a.positive.moduleName
+            invariant := invariant
+            maxSteps? := none
+            expect := .pass } ]
+      else []
+    let simJobs :=
+      if includeSim then
+        [ { label := s!"[POS-SIM] {a.positive.moduleName} ({simSamples}x{simSteps})"
+            specPath := a.relPath
+            backend := .sim simSamples
+            mainModule? := some a.positive.moduleName
+            invariant := invariant
+            maxSteps? := some simSteps
+            expect := .pass } ]
+      else []
+    let tlcJobs :=
+      if includeTlc then
+        [ { label := s!"[POS-TLC] {a.positive.moduleName}"
+            specPath := a.relPath
+            backend := .tlc
+            mainModule? := some a.positive.moduleName
+            invariant := invariant
+            maxSteps? := none
+            expect := .pass } ]
+      else []
+    let bmcJobs :=
+      if includeApalache then
+        [ { label := s!"[POS-BMC] {a.positive.moduleName} (max-steps={maxSteps})"
+            specPath := a.relPath
+            backend := .apalache
+            mainModule? := some a.positive.moduleName
+            invariant := invariant
+            maxSteps? := some maxSteps
+            expect := .pass } ]
+      else []
+    let mutJobs :=
+      if includeMutants then
+        let mSteps :=
+          match mutantBackend with
+          | .sim _ => some mutantSimSteps
+          | .apalache => some maxSteps
+          | _ => none
+        let mBackend :=
+          match mutantBackend with
+          | .sim _ => .sim mutantSimSamples
+          | other => other
+        let tag :=
+          match mBackend with
+          | .sim _ => "NEG-SIM"
+          | .apalache => "NEG-BMC"
+          | _ => "NEG-POO"
+        a.mutants.map fun m =>
+          { label := s!"[{tag}] {a.positive.moduleName}::{m.moduleName}"
+            specPath := a.relPath
+            backend := mBackend
+            mainModule? := some m.moduleName
+            invariant := invariant
+            maxSteps? := mSteps
+            expect := .fail }
+      else []
+    testJobs ++ simJobs ++ tlcJobs ++ bmcJobs ++ mutJobs
 
 /-- Spec entry pairing a `Thunk QntArtifact` (lazy construction!) with its
 verification profile (BMC step bound, TLC finiteness flag, Rust simulation

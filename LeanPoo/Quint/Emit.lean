@@ -144,7 +144,7 @@ def QntAction.emit (spec : QntSpec) (act : QntAction) : String :=
   let guardLines := act.guards.map (fun g => s!"{outerIndent}{g.emit},")
   let innerIndent := if act.postGuardLets.isEmpty then outerIndent else outerIndent ++ "  "
   let updateLines := act.updates.map (fun (k, rhs) => s!"{innerIndent}{k}' = {rhs.emit},")
-  let frameLines := emitFrameLines innerIndent (spec.frameVars act)
+  let frameLines := emitFrameLines innerIndent (spec.emittedFrameVars act)
   let assignLines := updateLines ++ frameLines
   let allBody :=
     if act.postGuardLets.isEmpty then
@@ -234,19 +234,38 @@ def QntSpec.emitModule (spec : QntSpec) : String :=
   let typedRunBlocks := spec.runs.map QntRun.emit
   let rawRunBlocks := spec.smokeRuns.map (fun (nm, body) => s!"  run {nm} = \{\n{body}\n  }")
   let sections : List String :=
-    (if importBlock.isEmpty then [] else [joinWith "\n" importBlock]) ++
-    (if typeBlock.isEmpty then [] else [joinWith "\n" typeBlock]) ++
-    (if constBlock.isEmpty then [] else [joinWith "\n" constBlock]) ++
-    (if varBlock.isEmpty then [] else [joinWith "\n" varBlock]) ++
-    pureDefBlock ++
-    [initBlock] ++
-    (if helperBlock.isEmpty then [] else [joinWith "\n" helperBlock]) ++
-    actionBlocks ++
-    [stepBlock] ++
-    (if invBlocks.isEmpty then [] else [joinWith "\n" invBlocks]) ++
-    [invAllBlock] ++
-    typedRunBlocks ++
-    rawRunBlocks
+    match spec.moduleKind with
+    | .library =>
+        (if importBlock.isEmpty then [] else [joinWith "\n" importBlock]) ++
+        (if typeBlock.isEmpty then [] else [joinWith "\n" typeBlock]) ++
+        (if constBlock.isEmpty then [] else [joinWith "\n" constBlock]) ++
+        pureDefBlock ++
+        (if helperBlock.isEmpty then [] else [joinWith "\n" helperBlock])
+    | .extension _ =>
+        (if importBlock.isEmpty then [] else [joinWith "\n" importBlock]) ++
+        (if typeBlock.isEmpty then [] else [joinWith "\n" typeBlock]) ++
+        (if constBlock.isEmpty then [] else [joinWith "\n" constBlock]) ++
+        (if varBlock.isEmpty then [] else [joinWith "\n" varBlock]) ++
+        pureDefBlock ++
+        (if helperBlock.isEmpty then [] else [joinWith "\n" helperBlock]) ++
+        actionBlocks ++
+        (if invBlocks.isEmpty then [] else [joinWith "\n" invBlocks]) ++
+        typedRunBlocks ++
+        rawRunBlocks
+    | .stateMachine =>
+        (if importBlock.isEmpty then [] else [joinWith "\n" importBlock]) ++
+        (if typeBlock.isEmpty then [] else [joinWith "\n" typeBlock]) ++
+        (if constBlock.isEmpty then [] else [joinWith "\n" constBlock]) ++
+        (if varBlock.isEmpty then [] else [joinWith "\n" varBlock]) ++
+        pureDefBlock ++
+        [initBlock] ++
+        (if helperBlock.isEmpty then [] else [joinWith "\n" helperBlock]) ++
+        actionBlocks ++
+        [stepBlock] ++
+        (if invBlocks.isEmpty then [] else [joinWith "\n" invBlocks]) ++
+        [invAllBlock] ++
+        typedRunBlocks ++
+        rawRunBlocks
   s!"module {spec.moduleName} \{\n{joinWith "\n\n" sections}\n}"
 
 /-- Emit a complete Quint file containing the positive module and all derived
@@ -321,9 +340,11 @@ private def emitDeltaMutantChild (baseName : String) (positive mutant : QntSpec)
   let deltaActionBlocks := renamedDeltas.map (QntAction.emit mutant)
   let allPosInStep := positive.stepActions.all (fun p =>
     !overriddenNames.contains p.name &&
-      mutant.stepActions.any (fun a => a.name == p.name))
+      mutant.stepActions.any (fun a => a.name == p.name && emitStepArm a == emitStepArm p))
+  let allPosStepCalls := positive.stepCalls.all (fun c =>
+    mutant.stepCalls.any (fun mc => mc.emit == c.emit))
   let stepBlock :=
-    if overriddenNames.isEmpty && allPosInStep then
+    if overriddenNames.isEmpty && allPosInStep && allPosStepCalls then
       let promotedStep := mutant.stepActions.filter (fun a =>
         !overriddenNames.contains a.name &&
           !(positive.stepActions.any (fun p => p.name == a.name)))

@@ -179,6 +179,56 @@ private def promotedDeltaText : String :=
   (includeTlc := false) (includeApalache := false) (includeMutants := true)
   (includeTest := true) (includeSim := true) (mutantBackend := .sim 500)).length == 5
 
+-- Regression: delta mutant changing only a parameter's `fixedArg` must emit a
+-- mutated `step` arm rather than falling back to `action step = baseStep`.
+private def fixedArgDeltaBase : QntSpec :=
+  QntSpec.stack
+    [ QntSpec.addActions
+        [ { name := "stepChecked",
+            params := [{ name := "safe", ty := .bool, fixedArg := some (.bool true) }],
+            updates := [("ok", QntExpr.var "safe")] } ],
+      QntSpec.addVars [{ name := "ok", ty := .bool, init := .bool true }] ]
+    (QntSpec.empty "fixed_arg_pos")
+
+private def fixedArgDeltaMut : QntSpec :=
+  QntSpec.deriveMutant fixedArgDeltaBase "neg_fixed_arg"
+    [ QntSpec.overrideAction "stepChecked" fun a =>
+        { a with params := [{ name := "safe", ty := .bool, fixedArg := some (.bool false) }] } ]
+
+private def fixedArgDeltaText : String :=
+  LeanPoo.Quint.emitDeltaSuite "" "fixed_arg_base" fixedArgDeltaBase [fixedArgDeltaMut]
+
+#guard (fixedArgDeltaText.splitOn "stepChecked(false),").length == 2
+
+-- Regression: `.library` and `.extension` multi-file module emission & Runner jobs.
+private def pureLibSpec : QntSpec :=
+  QntSpec.stack
+    [ QntSpec.setModuleKind .library,
+      QntSpec.addConsts [{ name := "CAP", value := .int 8 }] ]
+    (QntSpec.empty "pure_lib")
+
+private def pureLibText : String := pureLibSpec.emitModule
+#guard (pureLibText.splitOn "action init").length == 1
+#guard (pureLibText.splitOn "action step").length == 1
+#guard (pureLibText.splitOn "val invAll").length == 1
+#guard !LeanPoo.Quint.QuintBackend.typecheck.needsApalacheServer
+#guard (({ relPath := "pure_lib.qnt", positive := pureLibSpec } : QntArtifact).toCheckJobs
+  (includeTest := true) (includeSim := true)).length == 1
+
+private def extTestSpec : QntSpec :=
+  QntSpec.stack
+    [ QntSpec.setModuleKind (.extension ["x", "y"]),
+      QntSpec.addImports [{ spec := "import base.* from \"./base\"" }],
+      QntSpec.addActions [{ name := "pokeX", updates := [("x", .int 1)], includeInStep := false }],
+      QntSpec.addRuns [{ name := "t1", steps := [.call "pokeX" [], .expect (.bool true)] }] ]
+    (QntSpec.empty "ext_tests")
+
+private def extTestText : String := extTestSpec.emitModule
+#guard (extTestText.splitOn "y' = y,").length == 2
+#guard (extTestText.splitOn "action init").length == 1
+#guard (({ relPath := "ext_tests.qnt", positive := extTestSpec } : QntArtifact).toCheckJobs
+  (includeTest := true) (includeSim := true)).length == 1
+
 #print axioms beginAcquire_frame_disjoint
 #print axioms mutantForgetOddSeq_preserves_oracle
 #print axioms product_ledger_actions_frame_audit_vars

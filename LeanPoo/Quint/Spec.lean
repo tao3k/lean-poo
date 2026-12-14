@@ -227,10 +227,24 @@ structure QntRun where
   steps : List QntRunStep := []
   deriving Repr
 
+/-- Module emission profile for multi-file Quint specifications:
+- `.stateMachine`: full standalone state machine (`init`, `step`, `invAll`).
+- `.library`: pure constants, type aliases, and `pure def` helpers imported by
+  sibling modules (emits no `init`, `step`, or `invAll`).
+- `.extension baseVars`: test or adversarial module importing a sibling state
+  machine (`import base.* from "./base"`); auto-frames `baseVars ++ spec.vars`
+  in any declared helper actions and emits no redundant `init` / `step` / `invAll`. -/
+inductive QntModuleKind where
+  | stateMachine
+  | library
+  | extension (baseVars : List String := [])
+  deriving DecidableEq, Repr
+
 /-- First-class Quint module prototype compiled into `LeanPoo`'s dictionary
 representation via `derive_dictionary`. -/
 structure QntSpec where
   moduleName : String
+  moduleKind : QntModuleKind := .stateMachine
   imports : List QntImport := []
   typeAliases : List QntTypeAlias := []
   consts : List QntConst := []
@@ -256,6 +270,15 @@ def QntAction.updatedVars (act : QntAction) : List String :=
 emitted as `v' = v` frame conditions). -/
 def QntSpec.frameVars (spec : QntSpec) (act : QntAction) : List String :=
   (spec.vars.map QntVar.name).filter (fun v => !act.updatedVars.contains v)
+
+/-- Frame variable names emitted for `act`, including imported `baseVars` when
+`spec.moduleKind` is `.extension baseVars`. -/
+def QntSpec.emittedFrameVars (spec : QntSpec) (act : QntAction) : List String :=
+  let allVars :=
+    match spec.moduleKind with
+    | .extension baseVars => baseVars ++ spec.vars.map QntVar.name
+    | _ => spec.vars.map QntVar.name
+  allVars.filter (fun v => !act.updatedVars.contains v)
 
 /-- Declared action names of `spec`. -/
 def QntSpec.actionNames (spec : QntSpec) : List String :=
@@ -311,6 +334,10 @@ theorem stack_nil (base : QntSpec) : stack [] base = base := rfl
 /-- Rename the emitted Quint module. -/
 @[instance_reducible] def renameModule (newName : String) : Mixin :=
   fun _ inherited => { inherited with moduleName := newName }
+
+/-- Set the emitted module kind (`.stateMachine`, `.library`, or `.extension`). -/
+@[instance_reducible] def setModuleKind (kind : QntModuleKind) : Mixin :=
+  fun _ inherited => { inherited with moduleKind := kind }
 
 /-- Add module imports to a specification prototype. -/
 @[instance_reducible] def addImports (imps : List QntImport) : Mixin :=
@@ -481,6 +508,10 @@ def OraclePreserving (m : Mixin) : Prop :=
 
 theorem renameModule_oraclePreserving (newName : String) :
     OraclePreserving (renameModule newName) :=
+  fun _ _ => ⟨rfl, rfl⟩
+
+theorem setModuleKind_oraclePreserving (kind : QntModuleKind) :
+    OraclePreserving (setModuleKind kind) :=
   fun _ _ => ⟨rfl, rfl⟩
 
 theorem addImports_oraclePreserving (imps : List QntImport) :
