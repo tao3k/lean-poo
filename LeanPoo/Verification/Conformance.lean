@@ -203,12 +203,9 @@ private def writeConformanceReceipt (cacheDir : System.FilePath) (cacheKey : Str
   IO.FS.writeFile tmp body
   IO.FS.rename tmp dst
 
-/-- Run one conformance trace (`quint run --out-itf` + implementation oracle replay)
-under `ProcessGuard`, returning its verdict, peak RSS, and diagnostic log lines. -/
-private def runOneConformanceTrace (policy : GuardPolicy) (tmpDir : System.FilePath)
-    (specPath : String) (mainMod? invariant? : Option String) (maxSteps seed idx : Nat)
-    (implCmd : String) (implArgs : Array String) :
-    IO (TraceReplayVerdict × Nat × Array String × List AdversarialProbe) := do
+private def generateOneItfTrace (policy : GuardPolicy) (tmpDir : System.FilePath)
+    (specPath : String) (mainMod? invariant? : Option String) (maxSteps seed idx : Nat) :
+    IO (Bool × System.FilePath × Bool × Bool × Nat × Array String) := do
   let itfFile := tmpDir / s!"trace-{idx}.itf.json"
   let mut qArgs : Array String :=
     #["run", s!"--max-steps={maxSteps}", "--max-samples=1",
@@ -219,15 +216,28 @@ private def runOneConformanceTrace (policy : GuardPolicy) (tmpDir : System.FileP
     qArgs := qArgs.push s!"--invariant={inv}"
   qArgs := qArgs.push specPath
   let qOut ← runGuardedProcess policy "quint" qArgs
-  let mut peak := qOut.peakRssMb
   let mut logs : Array String := #[]
   let itfExists ← itfFile.pathExists
-  if qOut.exitCode != 0 || qOut.timedOut || qOut.oomKilled || !itfExists then
+  let genOk := qOut.exitCode == 0 && !qOut.timedOut && !qOut.oomKilled && itfExists
+  if !genOk then
     logs := logs.push s!"[CONFORMANCE-GEN-FAIL] trace={idx} seed={seed} rc={qOut.exitCode}"
     if !qOut.stderr.isEmpty then logs := logs.push qOut.stderr
     if !qOut.stdout.isEmpty then logs := logs.push qOut.stdout
+  pure (genOk, itfFile, qOut.timedOut, qOut.oomKilled, qOut.peakRssMb, logs)
+
+/-- Run one conformance trace (`quint run --out-itf` + implementation oracle replay)
+under `ProcessGuard`, returning its verdict, peak RSS, and diagnostic log lines. -/
+private def runOneConformanceTrace (policy : GuardPolicy) (tmpDir : System.FilePath)
+    (specPath : String) (mainMod? invariant? : Option String) (maxSteps seed idx : Nat)
+    (implCmd : String) (implArgs : Array String) :
+    IO (TraceReplayVerdict × Nat × Array String × List AdversarialProbe) := do
+  let (genOk, itfFile, qTimedOut, qOom, qRss, logs0) ←
+    generateOneItfTrace policy tmpDir specPath mainMod? invariant? maxSteps seed idx
+  let mut peak := qRss
+  let mut logs := logs0
+  if !genOk then
     return ({ traceIndex := idx, quintGenerated := false, implExitZero := false,
-              timedOut := qOut.timedOut, oomKilled := qOut.oomKilled }, peak, logs, [])
+              timedOut := qTimedOut, oomKilled := qOom }, peak, logs, [])
   let iOut ← runGuardedProcess policy implCmd (implArgs.push itfFile.toString)
   if iOut.peakRssMb > peak then peak := iOut.peakRssMb
   let ok := iOut.exitCode == 0 && !iOut.timedOut && !iOut.oomKilled
@@ -662,10 +672,12 @@ def runRefuteSuiteCliWithOutcomes (args : List String) :
       IO.eprintln s!"[REFUTATION-UNBOUND-CODE] target={e.name} sources={e.sourceFiles}"
       failedTargets := failedTargets + 1
       continue
-    let suiteKey := hashString128 <| String.intercalate "|"
+    let suiteKeyParts :=
       [ "refute-suite-v2", e.name, targetDigest, impHash, e.mainMod,
         toString e.traces, toString e.maxSteps, e.implCmd,
-        String.intercalate "," e.implArgs, e.faultAnchor, e.faultMutant ]
+        String.intercalate "," e.implArgs, e.faultAnchor, e.faultMutant ] ++
+      (if e.batchTraces then ["batch"] else [])
+    let suiteKey := hashString128 <| String.intercalate "|" suiteKeyParts
     let mut hitCache := false
     let mut cachedProbes : List AdversarialProbe := []
     if let some cd := cacheDir? then
@@ -687,31 +699,73 @@ def runRefuteSuiteCliWithOutcomes (args : List String) :
     let mut obs : List ProbeObservation := []
     let mut rawAttested : List AdversarialProbe := []
     try
-      let mut startIdx : Nat := 0
-      while startIdx < e.traces do
-        let endIdx := min e.traces (startIdx + batchSize)
-        let mut tasks : Array (Task (Except IO.Error (TraceReplayVerdict × Nat × Array String × List AdversarialProbe))) := #[]
-        for idx in [startIdx:endIdx] do
-          let seed := 1 + idx
-          let task ← IO.asTask (prio := .dedicated)
-            (runOneConformanceTrace policy tmpDir specFull mainMod? none e.maxSteps seed idx e.implCmd resolvedImplArgs)
-          tasks := tasks.push task
-        for task in tasks do
-          match task.get with
-          | .ok (v, rss, logs, attested) =>
-              if rss > peakRssMb then peakRssMb := rss
-              for ln in logs do IO.eprintln ln
-              rawAttested := rawAttested ++ attested
-              let p : AdversarialProbe :=
-                { probeId := s!"{e.name}:trace-{v.traceIndex}", kind := .differentialTrace, expectedRejection := false }
-              obs := obs ++ [{ probe := p, executed := v.quintGenerated, targetDigestObserved := targetDigest,
-                               observedRejected := !v.implExitZero, timedOut := v.timedOut, oomKilled := v.oomKilled }]
-          | .error err =>
-              IO.eprintln s!"[REFUTATION-TASK-ERROR] target={e.name} err={err}"
-              let p : AdversarialProbe :=
-                { probeId := s!"{e.name}:task-error", kind := .differentialTrace, expectedRejection := false }
-              obs := obs ++ [{ probe := p, executed := false, targetDigestObserved := targetDigest, observedRejected := true }]
-        startIdx := endIdx
+      if e.batchTraces then
+        let mut genFiles : Array String := #[]
+        let mut allGenOk := true
+        let mut startIdx : Nat := 0
+        while startIdx < e.traces do
+          let endIdx := min e.traces (startIdx + batchSize)
+          let mut tasks : Array (Task (Except IO.Error (Bool × System.FilePath × Bool × Bool × Nat × Array String))) := #[]
+          for idx in [startIdx:endIdx] do
+            let task ← IO.asTask (prio := .dedicated)
+              (generateOneItfTrace policy tmpDir specFull mainMod? none e.maxSteps (1 + idx) idx)
+            tasks := tasks.push task
+          for task in tasks do
+            match task.get with
+            | .ok (genOk, itfFile, qTo, qOom, rss, logs) =>
+                if rss > peakRssMb then peakRssMb := rss
+                for ln in logs do IO.eprintln ln
+                if genOk then genFiles := genFiles.push itfFile.toString
+                else
+                  allGenOk := false
+                  obs := obs ++ [{ probe := { probeId := s!"{e.name}:trace-{genFiles.size}", kind := .differentialTrace, expectedRejection := false },
+                                   executed := false, targetDigestObserved := targetDigest,
+                                   observedRejected := true, timedOut := qTo, oomKilled := qOom }]
+            | .error err =>
+                allGenOk := false
+                IO.eprintln s!"[REFUTATION-TASK-ERROR] target={e.name} err={err}"
+                obs := obs ++ [{ probe := { probeId := s!"{e.name}:task-error", kind := .differentialTrace, expectedRejection := false },
+                                 executed := false, targetDigestObserved := targetDigest, observedRejected := true }]
+          startIdx := endIdx
+        if allGenOk then
+          let iOut ← runGuardedProcess policy e.implCmd (resolvedImplArgs ++ genFiles)
+          if iOut.peakRssMb > peakRssMb then peakRssMb := iOut.peakRssMb
+          let ok := iOut.exitCode == 0 && !iOut.timedOut && !iOut.oomKilled
+          if ok then rawAttested := rawAttested ++ parseAttestedProbes iOut.stdout
+          else
+            IO.eprintln s!"[CONFORMANCE-DIVERGENCE] target={e.name} batch_traces={genFiles.size} rc={iOut.exitCode}"
+            if !iOut.stdout.isEmpty then IO.eprintln iOut.stdout
+            if !iOut.stderr.isEmpty then IO.eprintln iOut.stderr
+          for idx in [0:genFiles.size] do
+            obs := obs ++ [{ probe := { probeId := s!"{e.name}:trace-{idx}", kind := .differentialTrace, expectedRejection := false },
+                             executed := true, targetDigestObserved := targetDigest,
+                             observedRejected := !ok, timedOut := iOut.timedOut, oomKilled := iOut.oomKilled }]
+      else
+        let mut startIdx : Nat := 0
+        while startIdx < e.traces do
+          let endIdx := min e.traces (startIdx + batchSize)
+          let mut tasks : Array (Task (Except IO.Error (TraceReplayVerdict × Nat × Array String × List AdversarialProbe))) := #[]
+          for idx in [startIdx:endIdx] do
+            let seed := 1 + idx
+            let task ← IO.asTask (prio := .dedicated)
+              (runOneConformanceTrace policy tmpDir specFull mainMod? none e.maxSteps seed idx e.implCmd resolvedImplArgs)
+            tasks := tasks.push task
+          for task in tasks do
+            match task.get with
+            | .ok (v, rss, logs, attested) =>
+                if rss > peakRssMb then peakRssMb := rss
+                for ln in logs do IO.eprintln ln
+                rawAttested := rawAttested ++ attested
+                let p : AdversarialProbe :=
+                  { probeId := s!"{e.name}:trace-{v.traceIndex}", kind := .differentialTrace, expectedRejection := false }
+                obs := obs ++ [{ probe := p, executed := v.quintGenerated, targetDigestObserved := targetDigest,
+                                 observedRejected := !v.implExitZero, timedOut := v.timedOut, oomKilled := v.oomKilled }]
+            | .error err =>
+                IO.eprintln s!"[REFUTATION-TASK-ERROR] target={e.name} err={err}"
+                let p : AdversarialProbe :=
+                  { probeId := s!"{e.name}:task-error", kind := .differentialTrace, expectedRejection := false }
+                obs := obs ++ [{ probe := p, executed := false, targetDigestObserved := targetDigest, observedRejected := true }]
+          startIdx := endIdx
     finally
       try IO.FS.removeDirAll tmpDir catch _ => pure ()
     let attestedProbes := normalizeAttestedProbes rawAttested

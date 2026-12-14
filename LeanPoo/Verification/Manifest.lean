@@ -48,6 +48,7 @@ structure RefuteSuiteEntry where
   implArgs : List String
   faultAnchor : String
   faultMutant : String
+  batchTraces : Bool := false
   deriving DecidableEq, Repr
 
 private def jsonReqTrimmedStr (j : Lean.Json) (key ctx : String) : Except String String := do
@@ -146,6 +147,11 @@ def parseRefuteSuiteManifestE (content : String) : Except String (List RefuteSui
     let sourceFiles ← jsonReqStrList item "sources" ctx false
     let implCmd ← jsonReqTrimmedStr item "implCmd" ctx
     let implArgs ← jsonReqStrList item "implArgs" ctx true
+    let batchTraces ←
+      match item.getObjVal? "batchTraces" with
+      | .ok (.bool b) => pure b
+      | .ok _ => throw s!"{ctx}: field 'batchTraces' must be a JSON boolean"
+      | .error _ => pure false
     let faultObj ← (item.getObjVal? "fault").mapError fun e => s!"{ctx}: missing 'fault' object ({e})"
     let faultAnchor ← jsonReqRawStr faultObj "anchor" s!"{ctx}.fault"
     let faultMutant ← jsonReqRawStr faultObj "mutant" s!"{ctx}.fault"
@@ -153,7 +159,8 @@ def parseRefuteSuiteManifestE (content : String) : Except String (List RefuteSui
       { name := name, specPath := specPath, mainMod := mainMod,
         traces := traces, maxSteps := maxSteps, sourceFiles := sourceFiles,
         implCmd := implCmd, implArgs := implArgs,
-        faultAnchor := faultAnchor, faultMutant := faultMutant }
+        faultAnchor := faultAnchor, faultMutant := faultMutant,
+        batchTraces := batchTraces }
     seenNames := name :: seenNames
     out := out ++ [entry]
     idx := idx + 1

@@ -40,6 +40,15 @@ private def sampleValidManifestJson : String :=
 #guard (parseRefuteSuiteManifest sampleValidManifestJson).length == 1
 #guard ((parseRefuteSuiteManifest sampleValidManifestJson).head?.map (·.sourceFiles)) ==
   some ["std/a.ss", "std/b.ss"]
+#guard ((parseRefuteSuiteManifest sampleValidManifestJson).head?.map (·.batchTraces)) == some false
+#guard ((parseRefuteSuiteManifest
+  ("{\"targets\":[{\"name\":\"batched\",\"spec\":\"a.qnt\",\"main\":\"a\",\"traces\":4,\"maxSteps\":10," ++
+   "\"sources\":[\"a.ss\"],\"implCmd\":\"gxi\",\"implArgs\":[\"o.ss\"],\"batchTraces\":true," ++
+   "\"fault\":{\"anchor\":\"x\",\"mutant\":\"y\"}}]}")).head?.map (·.batchTraces)) == some true
+#guard (parseRefuteSuiteManifestE
+  ("{\"targets\":[{\"name\":\"bad-batch\",\"spec\":\"a.qnt\",\"main\":\"a\",\"traces\":4,\"maxSteps\":10," ++
+   "\"sources\":[\"a.ss\"],\"implCmd\":\"gxi\",\"implArgs\":[\"o.ss\"],\"batchTraces\":\"yes\"," ++
+   "\"fault\":{\"anchor\":\"x\",\"mutant\":\"y\"}}]}")).isOk == false
 #guard (parseRefuteSuiteManifestE "not json").isOk == false
 #guard (parseRefuteSuiteManifestE "{\"targets\":[]}").isOk == false
 #guard (parseRefuteSuiteManifestE
