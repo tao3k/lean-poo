@@ -8,7 +8,7 @@ name = "LeanPoo"
 
 [[lean_lib]]
 name = "Examples"
-roots = ["Examples.Support.GeneralizedFork", "Examples.Support.ComponentRounds", "Examples.Support.JointTopology", "Examples.Support.JointReceipts", "Examples.Support.RecursiveTopology", "Examples.Support.RecursiveApprovals"]
+roots = ["Examples.Support.GeneralizedFork", "Examples.Support.ComponentRounds", "Examples.Support.JointTopology", "Examples.Support.JointReceipts", "Examples.Support.RecursiveTopology", "Examples.Support.RecursiveApprovals", "Examples.QuintProjection"]
 
 [[lean_exe]]
 name = "c4Scale"
@@ -65,3 +65,7 @@ root = "Benchmarks.LegacyThunkShapeScale"
 [[lean_exe]]
 name = "quintProjection"
 root = "Examples.QuintProjection"
+
+[[lean_exe]]
+name = "leanpoo-quint"
+root = "LeanPoo.Quint.Cli"

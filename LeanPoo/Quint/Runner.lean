@@ -1,5 +1,8 @@
 import LeanPoo.Quint.Cache
 import LeanPoo.Quint.Emit
+import LeanPoo.Quint.Loader
+import LeanPoo.Quint.ProcessGuard
+import Std.Data.HashMap
 
 /-!
   Reusable bounded Apalache server-pool runner and incremental verifier for
@@ -37,12 +40,22 @@ structure RunnerConfig where
   basePort : Nat := 18822
   serverReadyTimeoutMs : Nat := 20000
   slotAcquireTimeoutMs : Nat := 60000
+  jobTimeoutMs : Nat := 45000
+  maxJobRssMb : Nat := 1024
+  nodeHeapMb : Nat := 768
+  jvmHeapMb : Nat := 1024
+  rayonThreads : Nat := 1
+  progressEvery : Nat := 25
   deriving Repr
 
 structure JobOutcome where
   label : String
   passed : Bool
   cached : Bool
+  timedOut : Bool := false
+  oomKilled : Bool := false
+  peakRssMb : Nat := 0
+  elapsedMs : Nat := 0
   detail : String := ""
   deriving Repr
 
@@ -51,6 +64,9 @@ structure RunnerSummary where
   cached : Nat
   executed : Nat
   failed : Nat
+  timedOut : Nat := 0
+  oomKilled : Nat := 0
+  peakRssMb : Nat := 0
   outcomes : List JobOutcome
   deriving Repr
 
@@ -229,7 +245,7 @@ private def waitForServerReady (outFile : System.FilePath) (errFile : System.Fil
   loop maxIters
 
 private def spawnServerOnSlot (apalacheBin : System.FilePath) (poolRoot : System.FilePath)
-    (slotIdx port timeoutMs : Nat) (lockDir : System.FilePath) : IO (Option SlotLease) := do
+    (slotIdx port timeoutMs jvmHeapMb : Nat) (lockDir : System.FilePath) : IO (Option SlotLease) := do
   let ownerPid ← IO.Process.getPID
   let outDir := poolRoot / s!"out-{slotIdx}-{ownerPid}"
   IO.FS.createDirAll outDir
@@ -247,7 +263,9 @@ private def spawnServerOnSlot (apalacheBin : System.FilePath) (poolRoot : System
       args := #["-c", shCmd],
       stdin := .null,
       stdout := .piped,
-      stderr := .piped }
+      stderr := .piped,
+      env := #[("JAVA_TOOL_OPTIONS", some s!"-Xmx{jvmHeapMb}m")],
+      setsid := true }
   let ready ← waitForServerReady outLog errLog child timeoutMs
   if ready then
     pure (some { slotIdx, port, lockDir, outDir, child })
@@ -272,7 +290,7 @@ private def acquireServerPool (cfg : RunnerConfig) (desired : Nat) :
         break
       if let some lockDir ← tryAcquireSlotLock poolRoot slotIdx then
         let port := cfg.basePort + slotIdx
-        match ← spawnServerOnSlot apalacheBin poolRoot slotIdx port cfg.serverReadyTimeoutMs lockDir with
+        match ← spawnServerOnSlot apalacheBin poolRoot slotIdx port cfg.serverReadyTimeoutMs cfg.jvmHeapMb lockDir with
         | some lease => acquired := acquired ++ [lease]
         | none => pure ()
     pure acquired
@@ -311,6 +329,13 @@ def isGenuineQuintViolation (exitCode : UInt32) (stdout stderr : String) : Bool 
       hasSub "violated"
     !hasBuildErr && hasViolation
 
+private def RunnerConfig.guardPolicy (cfg : RunnerConfig) : GuardPolicy where
+  timeoutMs := cfg.jobTimeoutMs
+  maxRssMb := cfg.maxJobRssMb
+  nodeHeapMb := cfg.nodeHeapMb
+  jvmHeapMb := cfg.jvmHeapMb
+  rayonThreads := cfg.rayonThreads
+
 private def runSingleQuintJob (cfg : RunnerConfig) (endpoint? : Option String)
     (job : QuintCheckJob) (id : QuintCheckIdentity) (cacheKey : String)
     (cacheDir : System.FilePath) : IO JobOutcome := do
@@ -341,60 +366,147 @@ private def runSingleQuintJob (cfg : RunnerConfig) (endpoint? : Option String)
     | .apalache =>
         #["verify"] ++ optEp ++ optMain ++ #[s!"--invariant={job.invariant}"] ++
           optSteps ++ #[job.specPath]
-  let out ← runCmdOutput cfg.quintBin args (some (System.FilePath.mk cfg.rootDir))
-  let ok :=
-    match job.expect with
-    | .pass => out.exitCode == 0
-    | .fail => isGenuineQuintViolation out.exitCode out.stdout out.stderr
-  if ok then
-    if cfg.useCache then
-      writeCacheReceipt cacheDir cacheKey id job.label
-    pure { label := job.label, passed := true, cached := false }
+  let out ← runGuardedProcess cfg.guardPolicy cfg.quintBin args (some (System.FilePath.mk cfg.rootDir))
+  if out.timedOut then
+    pure {
+      label := job.label
+      passed := false
+      cached := false
+      timedOut := true
+      peakRssMb := out.peakRssMb
+      elapsedMs := out.elapsedMs
+      detail := s!"[TIMEOUT-GUARD] exceeded {cfg.jobTimeoutMs}ms (elapsed={out.elapsedMs}ms, peak_rss={out.peakRssMb}MiB, process group reaped)"
+    }
+  else if out.oomKilled then
+    pure {
+      label := job.label
+      passed := false
+      cached := false
+      oomKilled := true
+      peakRssMb := out.peakRssMb
+      elapsedMs := out.elapsedMs
+      detail := s!"[OOM-GUARD] aggregate group RSS {out.peakRssMb}MiB exceeded limit {cfg.maxJobRssMb}MiB (elapsed={out.elapsedMs}ms, process group reaped)"
+    }
   else
-    let detail :=
-      if !out.stderr.trimAscii.toString.isEmpty then out.stderr.trimAscii.toString
-      else out.stdout.trimAscii.toString
-    pure { label := job.label, passed := false, cached := false, detail := detail }
+    let ok :=
+      match job.expect with
+      | .pass => out.exitCode == 0
+      | .fail => isGenuineQuintViolation out.exitCode out.stdout out.stderr
+    if ok then
+      if cfg.useCache then
+        writeCacheReceipt cacheDir cacheKey id job.label
+      pure {
+        label := job.label
+        passed := true
+        cached := false
+        peakRssMb := out.peakRssMb
+        elapsedMs := out.elapsedMs
+      }
+    else
+      let detail :=
+        if !out.stderr.trimAscii.toString.isEmpty then out.stderr.trimAscii.toString
+        else out.stdout.trimAscii.toString
+      pure {
+        label := job.label
+        passed := false
+        cached := false
+        peakRssMb := out.peakRssMb
+        elapsedMs := out.elapsedMs
+        detail := detail
+      }
 
-private def shardList {α : Type} (n : Nat) (xs : List α) : List (List α) :=
-  if n <= 1 then [xs]
-  else
-    let init : Array (List α) := Array.replicate n []
-    let indexed := xs.zipIdx
-    let filled := indexed.foldl (fun acc (x, idx) =>
-      let bucket := idx % n
-      acc.modify bucket (fun lst => lst ++ [x])) init
-    filled.toList.filter (fun l => !l.isEmpty)
+/-- Dynamic atomic work-stealing executor across `workerCount` dedicated tasks,
+eliminating static shard tail-latency while emitting periodic progress telemetry. -/
+private def runWorkStealing (cfg : RunnerConfig) (workerCount : Nat)
+    (endpoints : Array (Option String))
+    (work : Array (QuintCheckJob × QuintCheckIdentity × String))
+    (cacheDir : System.FilePath) (totalJobs cachedCount : Nat) (t0 : Nat) :
+    IO (List JobOutcome) := do
+  if work.isEmpty then return []
+  let wCount := max 1 (min workerCount work.size)
+  let nextIdx ← IO.mkRef (0 : Nat)
+  -- (doneCount, failCount, maxRssMb)
+  let progressRef ← IO.mkRef ((0, 0, 0) : Nat × Nat × Nat)
+  let tasks ← (List.range wCount).mapM fun wid =>
+    let ep? := endpoints[wid % max 1 endpoints.size]?.getD none
+    IO.asTask (prio := .dedicated) do
+      let mut res : Array JobOutcome := #[]
+      let mut running := true
+      while running do
+        let idx ← nextIdx.modifyGet fun i => (i, i + 1)
+        if h : idx < work.size then
+          let (job, id, key) := work[idx]'h
+          let o ← runSingleQuintJob cfg ep? job id key cacheDir
+          res := res.push o
+          let (doneNow, failsNow, peakNow) ← progressRef.modifyGet fun (d, f, p) =>
+            let d' := d + 1
+            let f' := if o.passed then f else f + 1
+            let p' := max p o.peakRssMb
+            ((d', f', p'), (d', f', p'))
+          if cfg.progressEvery > 0 &&
+              (doneNow % cfg.progressEvery == 0 || doneNow == work.size) then
+            let elapsedS := ((← IO.monoMsNow) - t0) / 1000
+            IO.eprintln s!"[PROGRESS] executed={doneNow}/{work.size} cached={cachedCount} total={totalJobs} failed={failsNow} peak_rss={peakNow}MiB elapsed={elapsedS}s"
+        else
+          running := false
+      pure res.toList
+  let mut allRes : List JobOutcome := []
+  for t in tasks do
+    match ← IO.wait t with
+    | .ok chunk => allRes := allRes ++ chunk
+    | .error err => throw err
+  pure allRes
 
 /-- Execute a list of atomic Quint verification jobs with:
 1. Content-addressed cache lookup (`LeanPoo.Functional.ConstructionCache` semantics),
 2. Zero servers spawned when all jobs hit cache,
-3. Host-bounded multi-port Apalache server pool + `IO.asTask` parallelism for misses,
-4. Guaranteed `try ... finally` server & temp-dir cleanup. -/
+3. Guarded POSIX process-group supervision (`jobGuardProtocol`) with wall-clock
+   timeout, aggregate RSS watchdog, and `NODE_OPTIONS`/`RAYON_NUM_THREADS`/`JAVA_TOOL_OPTIONS` caps,
+4. Dynamic atomic work-stealing across parallel workers / bounded Apalache server pool. -/
 def runQuintJobs (cfg : RunnerConfig) (jobs : List QuintCheckJob) : IO RunnerSummary := do
+  let t0 ← IO.monoMsNow
   let toolchain ← probeToolchain cfg.quintBin
   let cacheDir :=
     let p := System.FilePath.mk cfg.cacheDir
     if p.isAbsolute then p else System.FilePath.mk cfg.rootDir / p
-  let mut cachedOutcomes : List JobOutcome := []
-  let mut misses : List (QuintCheckJob × QuintCheckIdentity × String) := []
+  let mut cachedOutcomes : Array JobOutcome := #[]
+  let mut misses : Array (QuintCheckJob × QuintCheckIdentity × String) := #[]
+  let mut hashMemo : Std.HashMap String (String × String) := {}
   for job in jobs do
-    let resolvedJob :=
+    let resolvedPath :=
       let sp := System.FilePath.mk job.specPath
-      if sp.isAbsolute then job
-      else { job with specPath := (System.FilePath.mk cfg.rootDir / sp).toString }
-    let (id, cacheKey) ← computeJobCacheKey toolchain resolvedJob
+      if sp.isAbsolute then sp else System.FilePath.mk cfg.rootDir / sp
+    let keyStr := resolvedPath.toString
+    let (specHash, importsHash) ←
+      match hashMemo[keyStr]? with
+      | some pair => pure pair
+      | none =>
+          let specBody ← IO.FS.readFile resolvedPath
+          let sh := hashString128 specBody
+          let ih ← collectTransitiveImportHashes resolvedPath
+          hashMemo := hashMemo.insert keyStr (sh, ih)
+          pure (sh, ih)
+    let id : QuintCheckIdentity :=
+      { toolchain := toolchain
+        specHash := specHash
+        importsHash := importsHash
+        backend := job.backend
+        mainModule? := job.mainModule?
+        invariant := job.invariant
+        maxSteps? := job.maxSteps?
+        expect := job.expect }
+    let cacheKey := hashString128 id.canonicalString
     if cfg.useCache && (← hasCacheReceipt cacheDir cacheKey) then
-      cachedOutcomes := cachedOutcomes ++ [{ label := job.label, passed := true, cached := true }]
+      cachedOutcomes := cachedOutcomes.push { label := job.label, passed := true, cached := true }
     else
-      misses := misses ++ [(job, id, cacheKey)]
+      misses := misses.push (job, id, cacheKey)
   if misses.isEmpty then
     return {
       total := jobs.length
-      cached := cachedOutcomes.length
+      cached := cachedOutcomes.size
       executed := 0
       failed := 0
-      outcomes := cachedOutcomes
+      outcomes := cachedOutcomes.toList
     }
   let directMisses := misses.filter (fun (j, _, _) => !j.backend.needsApalacheServer)
   let serverMisses := misses.filter (fun (j, _, _) => j.backend.needsApalacheServer)
@@ -402,59 +514,32 @@ def runQuintJobs (cfg : RunnerConfig) (jobs : List QuintCheckJob) : IO RunnerSum
     if directMisses.isEmpty then
       pure []
     else
-      let directWorkers := max 1 (min cfg.workers directMisses.length)
-      let shards := shardList directWorkers directMisses
-      let tasks ← shards.mapM fun shard =>
-        IO.asTask (prio := .dedicated) do
-          let mut res : List JobOutcome := []
-          for (job, id, key) in shard do
-            let o ← runSingleQuintJob cfg none job id key cacheDir
-            res := res ++ [o]
-          pure res
-      let mut allRes : List JobOutcome := []
-      for t in tasks do
-        match ← IO.wait t with
-        | .ok chunk => allRes := allRes ++ chunk
-        | .error err => throw err
-      pure allRes
+      runWorkStealing cfg cfg.workers #[none] directMisses cacheDir jobs.length cachedOutcomes.size t0
   let serverOutcomes ←
     if serverMisses.isEmpty then
       pure []
     else
-      let desiredWorkers := max 1 (min cfg.workers serverMisses.length)
+      let desiredWorkers := max 1 (min cfg.workers serverMisses.size)
       withServerPool cfg desiredWorkers fun leases => do
         if leases.isEmpty then
-          -- Graceful fallback when apalache-mc is not locally discoverable yet.
-          let mut res : List JobOutcome := []
-          for (job, id, key) in serverMisses do
-            let o ← runSingleQuintJob cfg none job id key cacheDir
-            res := res ++ [o]
-          pure res
+          runWorkStealing cfg 1 #[none] serverMisses cacheDir jobs.length cachedOutcomes.size t0
         else
-          let shards := shardList leases.length serverMisses
-          let pairs := shards.zip leases
-          let tasks ← pairs.mapM fun (shard, lease) =>
-            IO.asTask (prio := .dedicated) do
-              let ep := s!"localhost:{lease.port}"
-              let mut res : List JobOutcome := []
-              for (job, id, key) in shard do
-                let o ← runSingleQuintJob cfg (some ep) job id key cacheDir
-                res := res ++ [o]
-              pure res
-          let mut allRes : List JobOutcome := []
-          for t in tasks do
-            match ← IO.wait t with
-            | .ok chunk => allRes := allRes ++ chunk
-            | .error err => throw err
-          pure allRes
+          let eps := leases.toArray.map fun l => some s!"localhost:{l.port}"
+          runWorkStealing cfg leases.length eps serverMisses cacheDir jobs.length cachedOutcomes.size t0
   let missOutcomes := directOutcomes ++ serverOutcomes
-  let allOutcomes := cachedOutcomes ++ missOutcomes
+  let allOutcomes := cachedOutcomes.toList ++ missOutcomes
   let failedCount := allOutcomes.foldl (fun n o => if o.passed then n else n + 1) 0
+  let timedOutCount := allOutcomes.foldl (fun n o => if o.timedOut then n + 1 else n) 0
+  let oomCount := allOutcomes.foldl (fun n o => if o.oomKilled then n + 1 else n) 0
+  let peakRss := allOutcomes.foldl (fun m o => max m o.peakRssMb) 0
   pure {
     total := jobs.length
-    cached := cachedOutcomes.length
+    cached := cachedOutcomes.size
     executed := missOutcomes.length
     failed := failedCount
+    timedOut := timedOutCount
+    oomKilled := oomCount
+    peakRssMb := peakRss
     outcomes := allOutcomes
   }
 
@@ -617,69 +702,158 @@ private def buildTargetJobs (tgt : LazyVerifyTarget) (sel : VerifySelection) :
     (mutantBackend := mutBackend)
     (invariant := tgt.invariant)
 
-/-- Reusable CLI verifier for any downstream `LeanPoo.Quint` repository:
+private def selectionToDiscoveryProfile (sel : VerifySelection) : DiscoveryProfile :=
+  let anyExplicit := sel.runTest || sel.runSim || sel.runTlc || sel.runBmc || sel.runMut
+  let (incTest, incSim, incTlc, incBmc, incMut) :=
+    if !anyExplicit then (true, true, false, false, true)
+    else (sel.runTest, sel.runSim, sel.runTlc, sel.runBmc, sel.runMut)
+  let mutBackend : QuintBackend :=
+    if incSim && !incTlc && !incBmc then .sim 500
+    else if incBmc then .apalache
+    else if incTlc then .tlc
+    else .sim 500
+  { includeTest := incTest
+    includeSim := incSim
+    includeTlc := incTlc
+    includeApalache := incBmc
+    includeMutants := incMut
+    mutantBackend := mutBackend }
+
+private def normalizeTargetRelPath (p : String) : String :=
+  if p.startsWith "./" then (p.drop 2).toString else p
+
+/-- Reusable CLI verifier unifying projected Lean POO `LazyVerifyTarget`s and
+direct path/directory-loaded `.qnt` files via `LeanPoo.Quint.Loader`.
 Flags:
 - `--test`: native Rust `quint test` on positive modules with `runs` (0 JVM)
 - `--sim`: native Rust `quint run` randomized simulation (0 JVM)
 - `--fast`: shorthand for `--test --sim --mutants` (pure Rust evaluator, 0 JVM, parallel + cached)
-- `--tlc` / `--apalache` / `--mutants` / `--all` (default: `--tlc --apalache --mutants`)
-- `--only <substr>` (atomic filter matching spec path, module name, or mutant name;
-  unmatched `LazyVerifyTarget` thunks are NEVER forced)
-- `--workers <N>` (parallel workers / bounded Apalache server slots, capped by `maxHostSlots`)
-- `--no-cache` (bypass content-addressed cache for cold verification)
+- `--tlc` / `--apalache` / `--mutants` / `--all`
+- `--scan <dir>`: recursively load and verify all `.qnt` files under `<dir>` directly
+  by path (deduplicated against projected `targets`, repeatable)
+- `--file <relPath>`: directly load and verify one `.qnt` file by path (repeatable)
+- `--only <substr>`: atomic filter matching spec path, module name, or mutant name
+- `--workers <N>`: parallel workers / bounded Apalache server slots, capped by `maxHostSlots`
+- `--no-cache`: bypass content-addressed cache for cold verification
+- `--quiet`: print only failures and final summary (recommended for large suites)
 - `--cache-dir <dir>` (default `.cache/quint-verify`)
 - `--root <dir>` (repository root, default `.`) -/
-def runVerifyCli (targets : List LazyVerifyTarget) (args : List String) : IO UInt32 := do
-  let rec parse (sel : VerifySelection) (filter? : Option String) (cfg : RunnerConfig) :
-      List String → IO (VerifySelection × Option String × RunnerConfig)
-    | [] => pure (sel, filter?, cfg)
-    | "--test" :: rest => parse { sel with runTest := true } filter? cfg rest
-    | "--sim" :: rest => parse { sel with runSim := true } filter? cfg rest
-    | "--fast" :: rest => parse { sel with runTest := true, runSim := true, runMut := true } filter? cfg rest
-    | "--tlc" :: rest => parse { sel with runTlc := true } filter? cfg rest
-    | "--apalache" :: rest => parse { sel with runBmc := true } filter? cfg rest
-    | "--mutants" :: rest => parse { sel with runMut := true } filter? cfg rest
+def runVerifyWithDirsCli (targets : List LazyVerifyTarget)
+    (defaultScanDirs : List String) (args : List String) : IO UInt32 := do
+  let rec parse (sel : VerifySelection) (filter? : Option String)
+      (scanDirs explicitFiles : List String) (quiet : Bool) (cfg : RunnerConfig) :
+      List String → IO (VerifySelection × Option String × List String × List String × Bool × RunnerConfig)
+    | [] => pure (sel, filter?, scanDirs, explicitFiles, quiet, cfg)
+    | "--test" :: rest => parse { sel with runTest := true } filter? scanDirs explicitFiles quiet cfg rest
+    | "--sim" :: rest => parse { sel with runSim := true } filter? scanDirs explicitFiles quiet cfg rest
+    | "--fast" :: rest =>
+        parse { sel with runTest := true, runSim := true, runMut := true }
+          filter? scanDirs explicitFiles quiet cfg rest
+    | "--tlc" :: rest => parse { sel with runTlc := true } filter? scanDirs explicitFiles quiet cfg rest
+    | "--apalache" :: rest => parse { sel with runBmc := true } filter? scanDirs explicitFiles quiet cfg rest
+    | "--mutants" :: rest => parse { sel with runMut := true } filter? scanDirs explicitFiles quiet cfg rest
     | "--all" :: rest =>
         parse { runTest := true, runSim := true, runTlc := true, runBmc := true, runMut := true }
-          filter? cfg rest
-    | "--no-cache" :: rest => parse sel filter? { cfg with useCache := false } rest
-    | "--only" :: v :: rest => parse sel (some v) cfg rest
-    | "--root" :: v :: rest => parse sel filter? { cfg with rootDir := v } rest
-    | "--cache-dir" :: v :: rest => parse sel filter? { cfg with cacheDir := v } rest
+          filter? scanDirs explicitFiles quiet cfg rest
+    | "--no-cache" :: rest =>
+        parse sel filter? scanDirs explicitFiles quiet { cfg with useCache := false } rest
+    | "--quiet" :: rest =>
+        parse sel filter? scanDirs explicitFiles true cfg rest
+    | "--scan" :: v :: rest =>
+        parse sel filter? (scanDirs ++ [v]) explicitFiles quiet cfg rest
+    | "--file" :: v :: rest =>
+        parse sel filter? scanDirs (explicitFiles ++ [v]) quiet cfg rest
+    | "--only" :: v :: rest => parse sel (some v) scanDirs explicitFiles quiet cfg rest
+    | "--root" :: v :: rest =>
+        parse sel filter? scanDirs explicitFiles quiet { cfg with rootDir := v } rest
+    | "--cache-dir" :: v :: rest =>
+        parse sel filter? scanDirs explicitFiles quiet { cfg with cacheDir := v } rest
     | "--workers" :: v :: rest =>
         let nextCfg := match v.toNat? with | some n => { cfg with workers := max 1 n } | none => cfg
-        parse sel filter? nextCfg rest
+        parse sel filter? scanDirs explicitFiles quiet nextCfg rest
     | "--max-slots" :: v :: rest =>
         let nextCfg := match v.toNat? with | some n => { cfg with maxHostSlots := max 1 n } | none => cfg
-        parse sel filter? nextCfg rest
+        parse sel filter? scanDirs explicitFiles quiet nextCfg rest
+    | "--timeout-ms" :: v :: rest =>
+        let nextCfg := match v.toNat? with | some n => { cfg with jobTimeoutMs := n } | none => cfg
+        parse sel filter? scanDirs explicitFiles quiet nextCfg rest
+    | "--max-rss-mb" :: v :: rest =>
+        let nextCfg := match v.toNat? with | some n => { cfg with maxJobRssMb := n } | none => cfg
+        parse sel filter? scanDirs explicitFiles quiet nextCfg rest
+    | "--node-heap-mb" :: v :: rest =>
+        let nextCfg := match v.toNat? with | some n => { cfg with nodeHeapMb := max 128 n } | none => cfg
+        parse sel filter? scanDirs explicitFiles quiet nextCfg rest
+    | "--rayon-threads" :: v :: rest =>
+        let nextCfg := match v.toNat? with | some n => { cfg with rayonThreads := max 1 n } | none => cfg
+        parse sel filter? scanDirs explicitFiles quiet nextCfg rest
     | other :: _ =>
         throw (IO.userError s!"Unknown verify CLI flag: {other}")
-  let (sel, filt, finalCfg) ← parse {} none {} args
-  let mut jobs : List QuintCheckJob := []
+  let (sel, filt, cliScanDirs, explicitFiles, quiet, finalCfg) ← parse {} none [] [] false {} args
+  let effectiveScanDirs := if cliScanDirs.isEmpty && explicitFiles.isEmpty then defaultScanDirs else cliScanDirs
+  let mut jobs : Array QuintCheckJob := #[]
+  let mut projectedPathSet : Std.HashSet String := {}
   for tgt in targets do
-    if matchesFilter filt tgt.relPath tgt.moduleName then
-      jobs := jobs ++ buildTargetJobs tgt sel
+    projectedPathSet := projectedPathSet.insert (normalizeTargetRelPath tgt.relPath)
+    if explicitFiles.isEmpty && matchesFilter filt tgt.relPath tgt.moduleName then
+      for j in buildTargetJobs tgt sel do
+        jobs := jobs.push j
+  let discProf := selectionToDiscoveryProfile sel
+  let mut directPaths : Array String := #[]
+  let mut seenDirect : Std.HashSet String := {}
+  for f in explicitFiles do
+    let nf := normalizeTargetRelPath f
+    if !seenDirect.contains nf then
+      seenDirect := seenDirect.insert nf
+      directPaths := directPaths.push nf
+  for dir in effectiveScanDirs do
+    let found ← discoverQuintPaths finalCfg.rootDir dir
+    for p in found do
+      let np := normalizeTargetRelPath p
+      if !projectedPathSet.contains np && !seenDirect.contains np then
+        seenDirect := seenDirect.insert np
+        directPaths := directPaths.push np
+  let mut pathMatchedDirect : Array String := #[]
+  for p in directPaths do
+    if matchesFilter filt p p then
+      pathMatchedDirect := pathMatchedDirect.push p
+  for p in pathMatchedDirect do
+    let analysis ← loadQuintFile finalCfg.rootDir p
+    for j in analysis.toCheckJobs discProf do
+      jobs := jobs.push j
   if jobs.isEmpty then
     if let some needle := filt then
-      -- Fallback: search mutant names across targets if filter targeted a specific mutant.
+      -- Fallback: search module/mutant labels across projected targets & direct paths.
       for tgt in targets do
-        let allJobs := buildTargetJobs tgt sel
-        jobs := jobs ++ allJobs.filter (fun j => (j.label.splitOn needle).length > 1)
-  if jobs.isEmpty then
+        for j in buildTargetJobs tgt sel do
+          if (j.label.splitOn needle).length > 1 then
+            jobs := jobs.push j
+      for p in directPaths do
+        let analysis ← loadQuintFile finalCfg.rootDir p
+        for j in analysis.toCheckJobs discProf do
+          if (j.label.splitOn needle).length > 1 then
+            jobs := jobs.push j
+  let jobList := jobs.toList
+  if jobList.isEmpty then
     IO.eprintln s!"LEANPOO_QUINT_VERIFY_EMPTY (no matching jobs for filter={filt.getD "<all>"})"
     return 1
   let t0 ← IO.monoMsNow
-  let summary ← runQuintJobs finalCfg jobs
+  let summary ← runQuintJobs finalCfg jobList
   let elapsed := (← IO.monoMsNow) - t0
   for o in summary.outcomes do
     if o.passed then
-      let tag := if o.cached then "CACHE-HIT" else "PASS"
-      IO.println s!"[{tag}] {o.label}"
+      if !quiet then
+        let tag := if o.cached then "CACHE-HIT" else "PASS"
+        IO.println s!"[{tag}] {o.label}"
     else
       IO.eprintln s!"[FAIL] {o.label}"
       if !o.detail.isEmpty then
         IO.eprintln o.detail
-  IO.println s!"LEANPOO_QUINT_VERIFY_SUMMARY total={summary.total} cached={summary.cached} executed={summary.executed} failed={summary.failed} elapsed_ms={elapsed}"
+  IO.println s!"LEANPOO_QUINT_VERIFY_SUMMARY total={summary.total} cached={summary.cached} executed={summary.executed} failed={summary.failed} timed_out={summary.timedOut} oom_killed={summary.oomKilled} peak_rss_mb={summary.peakRssMb} elapsed_ms={elapsed}"
   pure (if summary.failed == 0 then 0 else 1)
+
+/-- Reusable CLI verifier for projected `LazyVerifyTarget` suites (also supports
+`--scan <dir>` and `--file <relPath>` for ad-hoc direct `.qnt` verification). -/
+def runVerifyCli (targets : List LazyVerifyTarget) (args : List String) : IO UInt32 :=
+  runVerifyWithDirsCli targets [] args
 
 end LeanPoo.Quint

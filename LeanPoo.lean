@@ -465,4 +465,6 @@ import LeanPoo.Object.FixedReadRouteArity
 import LeanPoo.Quint.Spec
 import LeanPoo.Quint.Emit
 import LeanPoo.Quint.Cache
+import LeanPoo.Quint.Loader
+import LeanPoo.Quint.ProcessGuard
 import LeanPoo.Quint.Runner

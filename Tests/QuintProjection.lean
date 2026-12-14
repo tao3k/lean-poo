@@ -1,4 +1,5 @@
 import LeanPoo.Quint.Emit
+import LeanPoo.Quint.Loader
 import Examples.QuintProjection
 
 /-!
@@ -267,9 +268,68 @@ private def stepCallDeltaText : String :=
 #guard !(LeanPoo.Quint.isGenuineQuintViolation 0 "[ok] No violation found" "")
 #guard LeanPoo.Quint.isGenuineQuintViolation 1 "[violation] Found an issue (10ms)." ""
 
+-- Regression: direct `.qnt` source loader (`LeanPoo.Quint.Loader`) parses multi-module
+-- positive + negative-mutant files with intra-file inheritance and zero Lean AST rewrite.
+private def sampleMultiModQnt : String :=
+  "// module fake_in_comment { action step = false }\n" ++
+  "/* module fake_block_comment { val invAll = false } */\n" ++
+  "module base_core {\n" ++
+  "  var x: int\n" ++
+  "  var y: int\n" ++
+  "  action init = all { x' = 0, y' = 0 }\n" ++
+  "  val invBounds = x >= 0\n" ++
+  "  val invAll = invBounds and y >= 0\n" ++
+  "}\n" ++
+  "module pos_main {\n" ++
+  "  import base_core.*\n" ++
+  "  action step = all { x' = x + 1, y' = y }\n" ++
+  "  run smokeTest = init.then(step).expect(invAll)\n" ++
+  "}\n" ++
+  "module neg_drop_bound {\n" ++
+  "  import base_core.*\n" ++
+  "  action step = all { x' = -1, y' = y }\n" ++
+  "}\n"
+
+private def sampleAnalysis : LeanPoo.Quint.QntFileAnalysis :=
+  LeanPoo.Quint.scanQuintSource "sample/multi.qnt" sampleMultiModQnt
+
+private def sampleJobs : List LeanPoo.Quint.QuintCheckJob :=
+  sampleAnalysis.toCheckJobs
+
+#guard sampleAnalysis.modules.length == 3
+#guard (sampleAnalysis.modules.head?.map LeanPoo.Quint.QntModuleInfo.vars) == some ["x", "y"]
+#guard sampleJobs.length == 3
+#guard sampleJobs.any (fun j => j.backend == .test && j.mainModule? == some "pos_main" && j.expect == .pass)
+#guard sampleJobs.any (fun j => j.mainModule? == some "pos_main" && j.invariant == "invAll" && j.expect == .pass)
+#guard sampleJobs.any (fun j => j.mainModule? == some "neg_drop_bound" && j.invariant == "invAll" && j.expect == .fail)
+
+-- Regression: zero-rewrite POO extension inheriting an existing `.qnt` file by path.
+private def inheritedExtSpec : QntSpec :=
+  QntSpec.stack
+    [ QntSpec.addActions
+        [{ name := "pokeX", updates := [("x", .int 1)], includeInStep := false }],
+      QntSpec.addRuns
+        [{ name := "extPokeTest", steps := [.call "pokeX" [], .expect (.bool true)] }] ]
+    (QntSpec.inheritFromFile "ext_over_existing" "./existing" "existing_mod" ["x", "y"])
+
+private def inheritedExtText : String := inheritedExtSpec.emitModule
+#guard (inheritedExtText.splitOn "import existing_mod.* from \"./existing\"").length == 2
+#guard (inheritedExtText.splitOn "y' = y,").length == 2
+
+-- Regression: bounded process-group & RSS guard defaults on `RunnerConfig`.
+private def defaultRunnerCfg : LeanPoo.Quint.RunnerConfig := {}
+#guard defaultRunnerCfg.jobTimeoutMs == 45000
+#guard defaultRunnerCfg.maxJobRssMb == 1024
+#guard defaultRunnerCfg.nodeHeapMb == 768
+#guard defaultRunnerCfg.rayonThreads == 1
+
 #print axioms beginAcquire_frame_disjoint
 #print axioms mutantForgetOddSeq_preserves_oracle
 #print axioms product_ledger_actions_frame_audit_vars
 #print axioms dualProjection_unbounded_trace_sound
+#print axioms LeanPoo.Quint.isNegativeModuleName_negPrefix
+#print axioms LeanPoo.Quint.pickMasterInvariant_prefers_invAll
+#print axioms LeanPoo.Quint.inheritFromFile_moduleKind
+#print axioms LeanPoo.Quint.jobGuard_trace_sound
 
 end LeanPoo.Tests.QuintProjection
