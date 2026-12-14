@@ -1,5 +1,6 @@
 import LeanPoo.Quint.Cache
 import LeanPoo.Quint.ProcessGuard
+import LeanPoo.Quint.ProbeAttestation
 import LeanPoo.Functional.EmpiricalRefutation
 
 /-!
@@ -25,6 +26,8 @@ import LeanPoo.Functional.EmpiricalRefutation
 -/
 
 namespace LeanPoo.Quint
+
+open LeanPoo.Functional.EmpiricalRefutation
 
 /-! ## 1. Pure Conformance & Fault-Injection Models + Kernel Theorems -/
 
@@ -203,7 +206,7 @@ under `ProcessGuard`, returning its verdict, peak RSS, and diagnostic log lines.
 private def runOneConformanceTrace (policy : GuardPolicy) (tmpDir : System.FilePath)
     (specPath : String) (mainMod? invariant? : Option String) (maxSteps seed idx : Nat)
     (implCmd : String) (implArgs : Array String) :
-    IO (TraceReplayVerdict × Nat × Array String) := do
+    IO (TraceReplayVerdict × Nat × Array String × List AdversarialProbe) := do
   let itfFile := tmpDir / s!"trace-{idx}.itf.json"
   let mut qArgs : Array String :=
     #["run", s!"--max-steps={maxSteps}", "--max-samples=1",
@@ -222,16 +225,17 @@ private def runOneConformanceTrace (policy : GuardPolicy) (tmpDir : System.FileP
     if !qOut.stderr.isEmpty then logs := logs.push qOut.stderr
     if !qOut.stdout.isEmpty then logs := logs.push qOut.stdout
     return ({ traceIndex := idx, quintGenerated := false, implExitZero := false,
-              timedOut := qOut.timedOut, oomKilled := qOut.oomKilled }, peak, logs)
+              timedOut := qOut.timedOut, oomKilled := qOut.oomKilled }, peak, logs, [])
   let iOut ← runGuardedProcess policy implCmd (implArgs.push itfFile.toString)
   if iOut.peakRssMb > peak then peak := iOut.peakRssMb
   let ok := iOut.exitCode == 0 && !iOut.timedOut && !iOut.oomKilled
+  let attested := if ok then parseAttestedProbes iOut.stdout else []
   if !ok then
     logs := logs.push s!"[CONFORMANCE-DIVERGENCE] trace={idx} seed={seed} rc={iOut.exitCode}"
     if !iOut.stdout.isEmpty then logs := logs.push iOut.stdout
     if !iOut.stderr.isEmpty then logs := logs.push iOut.stderr
   pure ({ traceIndex := idx, quintGenerated := true, implExitZero := ok,
-          timedOut := iOut.timedOut, oomKilled := iOut.oomKilled }, peak, logs)
+          timedOut := iOut.timedOut, oomKilled := iOut.oomKilled }, peak, logs, attested)
 
 /-- Execute model-to-implementation differential conformance:
 Generates `traces` randomized Quint ITF traces from `specPath` via `quint run`
@@ -326,7 +330,7 @@ def runConformanceCli (args : List String) : IO UInt32 := do
     let mut startIdx : Nat := 0
     while startIdx < traces do
       let endIdx := min traces (startIdx + batchSize)
-      let mut tasks : Array (Task (Except IO.Error (TraceReplayVerdict × Nat × Array String))) := #[]
+      let mut tasks : Array (Task (Except IO.Error (TraceReplayVerdict × Nat × Array String × List AdversarialProbe))) := #[]
       for idx in [startIdx:endIdx] do
         let seed := seedStart + idx
         let task ← IO.asTask (prio := .dedicated)
@@ -334,7 +338,7 @@ def runConformanceCli (args : List String) : IO UInt32 := do
         tasks := tasks.push task
       for task in tasks do
         match task.get with
-        | .ok (v, rss, logs) =>
+        | .ok (v, rss, logs, _) =>
             if rss > peakRssMb then peakRssMb := rss
             for ln in logs do IO.eprintln ln
             verdicts := verdicts.push v
@@ -476,8 +480,6 @@ def runFaultCheckCli (args : List String) : IO UInt32 := do
 
 /-! ## 4. Code-Bound Empirical Refutation Suite (`--refute-suite`) -/
 
-open LeanPoo.Functional.EmpiricalRefutation
-
 /-- One declarative target in a `--refute-suite` TSV manifest.
 Columns (10 tab-separated fields):
 `name<TAB>specPath<TAB>mainMod<TAB>traces<TAB>maxSteps<TAB>sourceFilesCSV<TAB>implCmd<TAB>implArgsCSV<TAB>faultAnchor<TAB>faultMutant` -/
@@ -556,15 +558,24 @@ def buildLiveCodeSubject (root : System.FilePath) (e : RefuteSuiteEntry) :
   pure (subject, hashString128 digestPayload, impHash)
 
 private def writeRefutationSuiteReceipt (cacheDir : System.FilePath) (cacheKey : String)
-    (e : RefuteSuiteEntry) (targetDigest : String) (obsCount killCount : Nat) : IO Unit := do
+    (e : RefuteSuiteEntry) (targetDigest : String) (obsCount killCount : Nat)
+    (attestedProbes : List AdversarialProbe) : IO Unit := do
   IO.FS.createDirAll cacheDir
   let pid ← IO.Process.getPID
   let tmp := cacheDir / System.FilePath.mk s!".tmp-refute-{cacheKey}-{pid}"
   let dst := cacheDir / System.FilePath.mk s!"{cacheKey}.ok"
   let body :=
-    s!"name={e.name}\nspec={e.specPath}\ntarget_digest={targetDigest}\nobservations={obsCount}\nkills={killCount}\n"
+    String.intercalate "\n"
+      ([s!"name={e.name}", s!"spec={e.specPath}", s!"target_digest={targetDigest}",
+        s!"observations={obsCount}", s!"kills={killCount}"] ++
+       attestedProbes.map serializeCachedProbeLine) ++ "\n"
   IO.FS.writeFile tmp body
   IO.FS.rename tmp dst
+
+private def readRefutationSuiteCachedProbes (cacheDir : System.FilePath)
+    (cacheKey : String) : IO (List AdversarialProbe) := do
+  let dst := cacheDir / System.FilePath.mk s!"{cacheKey}.ok"
+  if ← dst.pathExists then pure (parseCachedProbes (← IO.FS.readFile dst)) else pure []
 
 /-- Execute one active non-vacuity fault-injection refutation against the REAL
 implementation oracle: mutates `specPath` via unique `faultAnchor -> faultMutant`,
@@ -643,10 +654,21 @@ private def runActiveOracleRefutation (policy : GuardPolicy) (root : System.File
       pure ({ probe := probe, executed := true, targetDigestObserved := targetDigest,
               observedRejected := killed, timedOut := sawTimeout, oomKilled := sawOom }, peak, logs)
 
+/-- Per-target outcome returned by `runRefuteSuiteCliWithOutcomes`, including
+live-attested `[REFUTE-PROBE]` observations captured from oracle stdout or cache. -/
+structure RefuteSuiteOutcome where
+  entry : RefuteSuiteEntry
+  subject : CodeSubject
+  targetDigest : String
+  attestedProbes : List AdversarialProbe
+  deriving DecidableEq, Repr
+
 /-- Execute a declarative `--refute-suite` manifest enforcing BOTH live real-code
 differential conformance AND active non-vacuity fault-injection kills, gated by
-the kernel-checked `RefutationReceipt.admitted` predicate. -/
-def runRefuteSuiteCli (args : List String) : IO UInt32 := do
+the kernel-checked `RefutationReceipt.admitted` predicate, returning both the
+exit code and per-target live-attested probe outcomes. -/
+def runRefuteSuiteCliWithOutcomes (args : List String) :
+    IO (UInt32 × List RefuteSuiteOutcome) := do
   let rec parse (manifestPath rootDir : String) (cacheDir? : Option String)
       (workers timeoutMs maxRssMb : Nat) :
       List String → IO (String × String × Option String × Nat × Nat × Nat)
@@ -665,20 +687,21 @@ def runRefuteSuiteCli (args : List String) : IO UInt32 := do
     parse "" "." none 4 45000 1024 args
   if manifestPath.isEmpty then
     IO.eprintln "Usage: leanpoo-quint --refute-suite <manifest.tsv> [--root <dir>] [--cache-dir <dir>] [--workers N]"
-    return 2
+    return (2, [])
   let t0 ← IO.monoMsNow
   let root := System.FilePath.mk rootDir
   let manifestTxt ← IO.FS.readFile (System.FilePath.mk manifestPath)
   let entries := parseRefuteSuiteManifest manifestTxt
   if entries.isEmpty then
     IO.eprintln s!"[REFUTATION-EMPTY-SUITE] manifest={manifestPath}"
-    return 1
+    return (1, [])
   let policy : GuardPolicy := { timeoutMs := timeoutMs, maxRssMb := maxRssMb, rayonThreads := 1 }
   let batchSize := max 1 workers
   let mut passedTargets : Nat := 0
   let mut cachedTargets : Nat := 0
   let mut failedTargets : Nat := 0
   let mut peakRssMb : Nat := 0
+  let mut outcomes : List RefuteSuiteOutcome := []
   for e in entries do
     let (subject, targetDigest, impHash) ← buildLiveCodeSubject root e
     if !subject.boundToRealCode then
@@ -686,28 +709,34 @@ def runRefuteSuiteCli (args : List String) : IO UInt32 := do
       failedTargets := failedTargets + 1
       continue
     let suiteKey := hashString128 <| String.intercalate "|"
-      [ "refute-suite-v1", e.name, targetDigest, impHash, e.mainMod,
+      [ "refute-suite-v2", e.name, targetDigest, impHash, e.mainMod,
         toString e.traces, toString e.maxSteps, e.implCmd,
         String.intercalate "," e.implArgs, e.faultAnchor, e.faultMutant ]
     let mut hitCache := false
+    let mut cachedProbes : List AdversarialProbe := []
     if let some cd := cacheDir? then
       if ← hasCacheReceipt (System.FilePath.mk cd) suiteKey then
         hitCache := true
+        cachedProbes ← readRefutationSuiteCachedProbes (System.FilePath.mk cd) suiteKey
     if hitCache then
       passedTargets := passedTargets + 1
       cachedTargets := cachedTargets + 1
-      IO.println s!"[REFUTE-CACHED] target={e.name} traces={e.traces} digest={targetDigest.take 12}"
+      outcomes := outcomes ++
+        [{ entry := e, subject := subject, targetDigest := targetDigest,
+           attestedProbes := cachedProbes }]
+      IO.println s!"[REFUTE-CACHED] target={e.name} traces={e.traces} probes={cachedProbes.length} digest={targetDigest.take 12}"
       continue
     let specFull := (resolveUnderRoot root e.specPath).toString
     let mainMod? := if e.mainMod.isEmpty then none else some e.mainMod
     let resolvedImplArgs := (e.implArgs.map fun a => (resolveUnderRoot root a).toString).toArray
     let tmpDir ← runTempDirPath s!"leanpoo-refute-{e.name}"
     let mut obs : List ProbeObservation := []
+    let mut rawAttested : List AdversarialProbe := []
     try
       let mut startIdx : Nat := 0
       while startIdx < e.traces do
         let endIdx := min e.traces (startIdx + batchSize)
-        let mut tasks : Array (Task (Except IO.Error (TraceReplayVerdict × Nat × Array String))) := #[]
+        let mut tasks : Array (Task (Except IO.Error (TraceReplayVerdict × Nat × Array String × List AdversarialProbe))) := #[]
         for idx in [startIdx:endIdx] do
           let seed := 1 + idx
           let task ← IO.asTask (prio := .dedicated)
@@ -715,32 +744,23 @@ def runRefuteSuiteCli (args : List String) : IO UInt32 := do
           tasks := tasks.push task
         for task in tasks do
           match task.get with
-          | .ok (v, rss, logs) =>
+          | .ok (v, rss, logs, attested) =>
               if rss > peakRssMb then peakRssMb := rss
               for ln in logs do IO.eprintln ln
+              rawAttested := rawAttested ++ attested
               let p : AdversarialProbe :=
-                { probeId := s!"{e.name}:trace-{v.traceIndex}"
-                  kind := .differentialTrace
-                  expectedRejection := false }
-              obs := obs ++
-                [{ probe := p
-                   executed := v.quintGenerated
-                   targetDigestObserved := targetDigest
-                   observedRejected := !v.implExitZero
-                   timedOut := v.timedOut
-                   oomKilled := v.oomKilled }]
+                { probeId := s!"{e.name}:trace-{v.traceIndex}", kind := .differentialTrace, expectedRejection := false }
+              obs := obs ++ [{ probe := p, executed := v.quintGenerated, targetDigestObserved := targetDigest,
+                               observedRejected := !v.implExitZero, timedOut := v.timedOut, oomKilled := v.oomKilled }]
           | .error err =>
               IO.eprintln s!"[REFUTATION-TASK-ERROR] target={e.name} err={err}"
               let p : AdversarialProbe :=
-                { probeId := s!"{e.name}:task-error"
-                  kind := .differentialTrace
-                  expectedRejection := false }
-              obs := obs ++
-                [{ probe := p, executed := false, targetDigestObserved := targetDigest,
-                   observedRejected := true }]
+                { probeId := s!"{e.name}:task-error", kind := .differentialTrace, expectedRejection := false }
+              obs := obs ++ [{ probe := p, executed := false, targetDigestObserved := targetDigest, observedRejected := true }]
         startIdx := endIdx
     finally
       try IO.FS.removeDirAll tmpDir catch _ => pure ()
+    let attestedProbes := normalizeAttestedProbes rawAttested
     -- Active non-vacuity refutation kill: prove the real oracle rejects an injected fault!
     let (killObs, killRss, killLogs) ← runActiveOracleRefutation policy root e targetDigest
     if killRss > peakRssMb then peakRssMb := killRss
@@ -750,14 +770,21 @@ def runRefuteSuiteCli (args : List String) : IO UInt32 := do
       { subject := subject, targetDigest := targetDigest, observations := obs }
     if receipt.admitted subject targetDigest then
       passedTargets := passedTargets + 1
+      outcomes := outcomes ++
+        [{ entry := e, subject := subject, targetDigest := targetDigest,
+           attestedProbes := attestedProbes }]
       if let some cd := cacheDir? then
-        writeRefutationSuiteReceipt (System.FilePath.mk cd) suiteKey e targetDigest obs.length 1
-      IO.println s!"[REFUTE-PASS] target={e.name} traces={e.traces} killed=1 digest={targetDigest.take 12}"
+        writeRefutationSuiteReceipt (System.FilePath.mk cd) suiteKey e targetDigest obs.length 1 attestedProbes
+      IO.println s!"[REFUTE-PASS] target={e.name} traces={e.traces} killed=1 probes={attestedProbes.length} digest={targetDigest.take 12}"
     else
       failedTargets := failedTargets + 1
       IO.eprintln s!"[REFUTE-FAIL] target={e.name} traces={e.traces} digest={targetDigest.take 12}"
   let elapsed := (← IO.monoMsNow) - t0
   IO.println s!"LEANPOO_REFUTE_SUITE_SUMMARY targets={entries.length} passed={passedTargets} cached={cachedTargets} failed={failedTargets} peak_rss_mb={peakRssMb} elapsed_ms={elapsed}"
-  pure (if failedTargets == 0 && passedTargets == entries.length then 0 else 1)
+  pure (if failedTargets == 0 && passedTargets == entries.length then 0 else 1, outcomes)
+
+def runRefuteSuiteCli (args : List String) : IO UInt32 := do
+  let (rc, _) ← runRefuteSuiteCliWithOutcomes args
+  pure rc
 
 end LeanPoo.Quint

@@ -263,6 +263,10 @@ scoped syntax "bind_code_contract " ident
 
 scoped syntax "bind_code_contract " ident
   " entry: " term
+  " require_probes: " term : command
+
+scoped syntax "bind_code_contract " ident
+  " entry: " term
   " extra_probes: " term : command
 
 macro_rules
@@ -270,6 +274,14 @@ macro_rules
     let admId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "_admitted")
     let slotId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "_slot_holds")
     `(def $name : LeanPoo.Object.CodeBoundEntry := $entry
+      theorem $admId : ($name).admitted = true := by decide
+      theorem $slotId : ($name).slotObligationHolds :=
+        LeanPoo.Object.CodeBoundEntry.admitted_implies_slot_holds $name $admId)
+  | `(bind_code_contract $name entry: $entry require_probes: $req) => do
+    let admId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "_admitted")
+    let slotId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "_slot_holds")
+    `(def $name : LeanPoo.Object.CodeBoundEntry :=
+        LeanPoo.Object.CodeBoundEntry.requireProbes $entry $req
       theorem $admId : ($name).admitted = true := by decide
       theorem $slotId : ($name).slotObligationHolds :=
         LeanPoo.Object.CodeBoundEntry.admitted_implies_slot_holds $name $admId)
@@ -298,6 +310,11 @@ scoped syntax "bind_code_protocol " ident " (" term "," term ")"
 scoped syntax "bind_code_protocol " ident " (" term "," term ")"
   " protocol: " term
   " entry: " term
+  " require_probes: " term : command
+
+scoped syntax "bind_code_protocol " ident " (" term "," term ")"
+  " protocol: " term
+  " entry: " term
   " extra_probes: " term : command
 
 macro_rules
@@ -311,6 +328,27 @@ macro_rules
         hasConformanceProbe := by decide
         hasRefutationProbe := by decide
       theorem $admId : ($entry : LeanPoo.Object.CodeBoundEntry).admitted = true := by decide)
+  | `(bind_code_protocol $name ($st, $eff) protocol: $proto entry: $entry require_probes: $req) => do
+    let baseId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "Base")
+    let admId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "_admitted")
+    let disId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "_discharges_base")
+    `(@[instance_reducible] def $baseId : LeanPoo.Proof.CodeBoundProtocol $st $eff where
+        toProtocol := $proto
+        codeSubject := ($entry : LeanPoo.Object.CodeBoundEntry).subject
+        adversarialProbes := ($entry : LeanPoo.Object.CodeBoundEntry).allProbes
+        boundToCode := by decide
+        hasConformanceProbe := by decide
+        hasRefutationProbe := by decide
+      @[instance_reducible] def $name : LeanPoo.Proof.CodeBoundProtocol $st $eff :=
+        LeanPoo.Proof.CodeBoundProtocol.applyMixin
+          (LeanPoo.Proof.CodeBoundProtocol.addAdversarialMixin $req)
+          $baseId
+      theorem $admId :
+          (LeanPoo.Object.CodeBoundEntry.requireProbes $entry $req).admitted = true := by decide
+      theorem $disId (r : LeanPoo.Functional.EmpiricalRefutation.RefutationReceipt) (digest : String)
+          (hDis : ($name).obligation.dischargedBy r digest = true) :
+          ($baseId).obligation.dischargedBy r digest = true :=
+        LeanPoo.Proof.CodeBoundProtocol.addAdversarialMixin_discharges_parent _ _ r digest hDis)
   | `(bind_code_protocol $name ($st, $eff) protocol: $proto entry: $entry extra_probes: $extra) => do
     let baseId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "Base")
     let admId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "_admitted")

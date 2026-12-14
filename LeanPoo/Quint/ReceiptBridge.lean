@@ -1,4 +1,5 @@
 import LeanPoo.Quint.Conformance
+import LeanPoo.Quint.ProbeAttestation
 import LeanPoo.Functional.EmpiricalRefutation
 
 /-!
@@ -365,33 +366,22 @@ structure LiveReceiptRecord where
   targetDigest : String
   traceCount : Nat
   killCount : Nat
+  attestedProbes : List AdversarialProbe := []
   deriving DecidableEq, Repr
 
 private def escapeLeanStr (s : String) : String :=
   let s1 := s.replace "\\" "\\\\"
   s1.replace "\"" "\\\""
 
-/-- Convert a kebab/snake/slash target name into a clean camelCase Lean identifier. -/
-def sanitizeLeanIdent (raw : String) : String :=
-  let parts := raw.splitOn "-" |>.flatMap (fun p => p.splitOn "_") |>.flatMap (fun p => p.splitOn "/")
-  let nonEmpty := parts.filter fun p => !p.isEmpty
-  let rec go (first : Bool) : List String → String
-    | [] => ""
-    | p :: rest =>
-        let cs := p.toList.filter Char.isAlphanum
-        let seg :=
-          match cs with
-          | [] => ""
-          | c :: cs' =>
-              let head := if first then c.toLower else c.toUpper
-              String.ofList (head :: cs')
-        seg ++ go (first && seg.isEmpty) rest
-  let base := go true nonEmpty
-  if base.isEmpty then "target"
-  else
-    match base.toList with
-    | c :: _ => if c.isAlpha then base else "t" ++ base
-    | [] => "target"
+private def renderProbeExpr (p : AdversarialProbe) : String :=
+  let idEsc := escapeLeanStr p.probeId
+  match p.kind, p.expectedRejection with
+  | .differentialTrace, false => s!"conformanceProbe \"{idEsc}\""
+  | .faultInjection, true => s!"faultKillProbe \"{idEsc}\""
+  | .boundaryOverflow, true => s!"boundaryKillProbe \"{idEsc}\""
+  | .permutationInvariance, true => s!"permutationKillProbe \"{idEsc}\""
+  | .concurrentInterleaving, true => s!"concurrencyKillProbe \"{idEsc}\""
+  | k, r => s!"\{ probeId := \"{idEsc}\", kind := .{reprStr k}, expectedRejection := {r} }"
 
 private def renderOneReceiptBlock (r : LiveReceiptRecord) : String :=
   let ident := sanitizeLeanIdent r.targetName
@@ -406,8 +396,18 @@ private def renderOneReceiptBlock (r : LiveReceiptRecord) : String :=
         "[\n      " ++ String.intercalate ",\n      " many ++ "\n    ]"
   let sp := s!"(\"{escapeLeanStr r.subject.specFile.1}\" @@ \"{escapeLeanStr r.subject.specFile.2}\")"
   let orac := s!"(\"{escapeLeanStr r.subject.oracleFile.1}\" @@ \"{escapeLeanStr r.subject.oracleFile.2}\")"
-  let traceProbe := s!"conformanceProbe \"{escapeLeanStr r.targetName}:itf-conformance\""
-  let killProbe := s!"faultKillProbe \"{escapeLeanStr r.targetName}:non-vacuity-fault-kill\""
+  let baseProbes : List AdversarialProbe :=
+    [ { probeId := s!"{r.targetName}:itf-conformance", kind := .differentialTrace, expectedRejection := false }
+    , { probeId := s!"{r.targetName}:non-vacuity-fault-kill", kind := .faultInjection, expectedRejection := true } ]
+  let extraLive := r.attestedProbes.filter fun p =>
+    !baseProbes.any (fun bp => bp.probeId == p.probeId)
+  let allProbeExprs := (baseProbes ++ extraLive).map renderProbeExpr
+  let probesBlock :=
+    "  [ " ++ String.intercalate ",\n    " allProbeExprs ++ " ]"
+  let obsBlock :=
+    "    observations: [ " ++
+      String.intercalate ",\n                    "
+        (allProbeExprs.map fun pe => s!"observedPass ({pe}) {ident}Digest") ++ " ]"
   String.intercalate "\n"
     [ s!"def {ident}Subject : CodeSubject :="
     , s!"  code_subject \"{escapeLeanStr r.subject.moduleId}\""
@@ -419,14 +419,12 @@ private def renderOneReceiptBlock (r : LiveReceiptRecord) : String :=
     , s!"  \"{escapeLeanStr r.targetDigest}\""
     , ""
     , s!"def {ident}Probes : List AdversarialProbe :="
-    , s!"  [ {traceProbe},"
-    , s!"    {killProbe} ]"
+    , probesBlock
     , ""
     , s!"def {ident}Receipt : RefutationReceipt :="
     , s!"  code_bound_receipt {ident}Subject"
     , s!"    digest:       {ident}Digest"
-    , s!"    observations: [ observedPass ({traceProbe}) {ident}Digest,"
-    , s!"                    observedPass ({killProbe}) {ident}Digest ]"
+    , obsBlock
     , ""
     , s!"theorem {ident}_receipt_admitted :"
     , s!"    {ident}Receipt.admitted {ident}Subject {ident}Digest = true := by"
@@ -560,65 +558,132 @@ def runCodeContractCrossAudit (root : System.FilePath) (leanFile manifestPath : 
   IO.println s!"LEANPOO_CODE_CONTRACT_AUDIT_SUMMARY lean={leanFile} declared={declared.length} suite={entries.length} strict_digests={strictDigests} issues={issues.length} elapsed_ms={elapsed}"
   pure (if issues.isEmpty then 0 else 1)
 
+private partial def collectLeanFilesRec (dir : System.FilePath) : IO (List System.FilePath) := do
+  if !(← dir.pathExists) then
+    return []
+  let entries ← dir.readDir
+  let mut out : List System.FilePath := []
+  for de in entries do
+    if de.fileName.startsWith "." then
+      continue
+    let m ← de.path.metadata
+    if m.type == .dir then
+      let sub ← collectLeanFilesRec de.path
+      out := out ++ sub
+    else if de.fileName.endsWith ".lean" then
+      out := out ++ [de.path]
+  pure out
+
+/-- Recursively audit a domain Lean proof directory (`--audit-proof-dir`),
+requiring EVERY suite target in `manifestPath` to be actively bound via
+`bind_code_contract` or `bind_code_protocol` inside at least one non-excluded
+domain proof file. -/
+def runDomainProofBindingAudit (root : System.FilePath) (proofDir manifestPath : String)
+    (excludePaths : List String := []) : IO UInt32 := do
+  let t0 ← IO.monoMsNow
+  let manifestTxt ← IO.FS.readFile (resolveUnderRoot root manifestPath)
+  let entries := parseRefuteSuiteManifest manifestTxt
+  let targetNames := entries.map RefuteSuiteEntry.name
+  let scanRoot := resolveUnderRoot root proofDir
+  let allFiles ← collectLeanFilesRec scanRoot
+  let excludedFull := excludePaths.map fun p => (resolveUnderRoot root p).toString
+  let mut bindings : List (String × DomainProofBinding) := []
+  let mut boundFileCount : Nat := 0
+  for fp in allFiles do
+    let s := fp.toString
+    if excludedFull.contains s then
+      continue
+    let txt ← IO.FS.readFile fp
+    let found := parseDomainProofBindings txt
+    if !found.isEmpty then
+      boundFileCount := boundFileCount + 1
+      for b in found do
+        bindings := bindings ++ [(s, b)]
+  let issues := auditDomainProofBindings targetNames bindings
+  for iss in issues do
+    match iss with
+    | .unboundSuiteTarget t expected =>
+        IO.eprintln s!"[PROOF-BINDING-AUDIT] unbound_suite_target target={t} expected_entry={expected}"
+  let elapsed := (← IO.monoMsNow) - t0
+  IO.println s!"LEANPOO_PROOF_BINDING_AUDIT_SUMMARY dir={proofDir} files_scanned={allFiles.length} bound_files={boundFileCount} bindings={bindings.length} targets={targetNames.length} unbound={issues.length} elapsed_ms={elapsed}"
+  pure (if issues.isEmpty then 0 else 1)
+
 /-- Standalone `--audit-code-contracts` CLI entrypoint. -/
 def runAuditCodeContractsCli (args : List String) : IO UInt32 := do
-  let rec parse (leanFile manifestPath rootDir : String) (strictDigests : Bool) :
-      List String → IO (String × String × String × Bool)
-    | [] => pure (leanFile, manifestPath, rootDir, strictDigests)
-    | "--audit-code-contracts" :: v :: rest => parse v manifestPath rootDir strictDigests rest
-    | "--refute-suite" :: v :: rest => parse leanFile v rootDir strictDigests rest
-    | "--root" :: v :: rest => parse leanFile manifestPath v strictDigests rest
-    | "--allow-placeholder-digests" :: rest => parse leanFile manifestPath rootDir false rest
+  let rec parse (leanFile manifestPath rootDir : String) (strictDigests : Bool)
+      (proofDir? : Option String) (excludeProofs : List String) :
+      List String → IO (String × String × String × Bool × Option String × List String)
+    | [] => pure (leanFile, manifestPath, rootDir, strictDigests, proofDir?, excludeProofs.reverse)
+    | "--audit-code-contracts" :: v :: rest => parse v manifestPath rootDir strictDigests proofDir? excludeProofs rest
+    | "--refute-suite" :: v :: rest => parse leanFile v rootDir strictDigests proofDir? excludeProofs rest
+    | "--root" :: v :: rest => parse leanFile manifestPath v strictDigests proofDir? excludeProofs rest
+    | "--audit-proof-dir" :: v :: rest => parse leanFile manifestPath rootDir strictDigests (some v) excludeProofs rest
+    | "--exclude-proof" :: v :: rest => parse leanFile manifestPath rootDir strictDigests proofDir? (v :: excludeProofs) rest
+    | "--allow-placeholder-digests" :: rest => parse leanFile manifestPath rootDir false proofDir? excludeProofs rest
     | other :: _ => throw (IO.userError s!"Unknown audit-code-contracts CLI flag: {other}")
-  let (leanFile, manifestPath, rootDir, strictDigests) ← parse "" "" "." true args
+  let (leanFile, manifestPath, rootDir, strictDigests, proofDir?, excludeProofs) ←
+    parse "" "" "." true none [] args
   if leanFile.isEmpty || manifestPath.isEmpty then
-    IO.eprintln "Usage: leanpoo-quint --audit-code-contracts <file.lean> --refute-suite <manifest.tsv> [--root <dir>] [--allow-placeholder-digests]"
+    IO.eprintln "Usage: leanpoo-quint --audit-code-contracts <file.lean> --refute-suite <manifest.tsv> [--root <dir>] [--audit-proof-dir <dir>] [--exclude-proof <file.lean>] [--allow-placeholder-digests]"
     return 2
-  runCodeContractCrossAudit (System.FilePath.mk rootDir) leanFile manifestPath strictDigests
+  let root := System.FilePath.mk rootDir
+  let rc1 ← runCodeContractCrossAudit root leanFile manifestPath strictDigests
+  if rc1 != 0 then
+    return rc1
+  if let some pDir := proofDir? then
+    return (← runDomainProofBindingAudit root pDir manifestPath (leanFile :: excludeProofs))
+  pure 0
 
 /-- Wrapper around `--refute-suite` supporting `--emit-receipts <out.lean>`,
-`--receipt-namespace <Ns>`, `--spdx`, `--audit-lean <file.lean>`, and
+`--receipt-namespace <Ns>`, `--spdx`, `--audit-lean <file.lean>`,
+`--audit-proof-dir <dir>`, `--exclude-proof <file.lean>`, and
 `--allow-placeholder-digests`. -/
 def runRefuteSuiteBridgeCli (args : List String) : IO UInt32 := do
   let rec splitFlags (manifestPath rootDir receiptNs : String)
-      (emitPath? auditLean? : Option String) (spdx strictDigests : Bool)
-      (coreArgs : List String) :
-      List String → IO (String × String × String × Option String × Option String × Bool × Bool × List String)
-    | [] => pure (manifestPath, rootDir, receiptNs, emitPath?, auditLean?, spdx, strictDigests, coreArgs.reverse)
+      (emitPath? auditLean? proofDir? : Option String) (excludeProofs : List String)
+      (spdx strictDigests : Bool) (coreArgs : List String) :
+      List String →
+        IO (String × String × String × Option String × Option String × Option String ×
+            List String × Bool × Bool × List String)
+    | [] =>
+        pure (manifestPath, rootDir, receiptNs, emitPath?, auditLean?, proofDir?,
+              excludeProofs.reverse, spdx, strictDigests, coreArgs.reverse)
     | "--emit-receipts" :: v :: rest =>
-        splitFlags manifestPath rootDir receiptNs (some v) auditLean? spdx strictDigests coreArgs rest
+        splitFlags manifestPath rootDir receiptNs (some v) auditLean? proofDir? excludeProofs spdx strictDigests coreArgs rest
     | "--receipt-namespace" :: v :: rest =>
-        splitFlags manifestPath rootDir v emitPath? auditLean? spdx strictDigests coreArgs rest
+        splitFlags manifestPath rootDir v emitPath? auditLean? proofDir? excludeProofs spdx strictDigests coreArgs rest
     | "--audit-lean" :: v :: rest =>
-        splitFlags manifestPath rootDir receiptNs emitPath? (some v) spdx strictDigests coreArgs rest
+        splitFlags manifestPath rootDir receiptNs emitPath? (some v) proofDir? excludeProofs spdx strictDigests coreArgs rest
+    | "--audit-proof-dir" :: v :: rest =>
+        splitFlags manifestPath rootDir receiptNs emitPath? auditLean? (some v) excludeProofs spdx strictDigests coreArgs rest
+    | "--exclude-proof" :: v :: rest =>
+        splitFlags manifestPath rootDir receiptNs emitPath? auditLean? proofDir? (v :: excludeProofs) spdx strictDigests coreArgs rest
     | "--spdx" :: rest =>
-        splitFlags manifestPath rootDir receiptNs emitPath? auditLean? true strictDigests coreArgs rest
+        splitFlags manifestPath rootDir receiptNs emitPath? auditLean? proofDir? excludeProofs true strictDigests coreArgs rest
     | "--allow-placeholder-digests" :: rest =>
-        splitFlags manifestPath rootDir receiptNs emitPath? auditLean? spdx false coreArgs rest
+        splitFlags manifestPath rootDir receiptNs emitPath? auditLean? proofDir? excludeProofs spdx false coreArgs rest
     | "--refute-suite" :: v :: rest =>
-        splitFlags v rootDir receiptNs emitPath? auditLean? spdx strictDigests (v :: "--refute-suite" :: coreArgs) rest
+        splitFlags v rootDir receiptNs emitPath? auditLean? proofDir? excludeProofs spdx strictDigests (v :: "--refute-suite" :: coreArgs) rest
     | "--root" :: v :: rest =>
-        splitFlags manifestPath v receiptNs emitPath? auditLean? spdx strictDigests (v :: "--root" :: coreArgs) rest
+        splitFlags manifestPath v receiptNs emitPath? auditLean? proofDir? excludeProofs spdx strictDigests (v :: "--root" :: coreArgs) rest
     | a :: rest =>
-        splitFlags manifestPath rootDir receiptNs emitPath? auditLean? spdx strictDigests (a :: coreArgs) rest
-  let (manifestPath, rootDir, receiptNs, emitPath?, auditLean?, spdx, strictDigests, coreArgs) ←
-    splitFlags "" "." "LiveRefutationReceipts" none none false true [] args
-  let rc ← runRefuteSuiteCli coreArgs
+        splitFlags manifestPath rootDir receiptNs emitPath? auditLean? proofDir? excludeProofs spdx strictDigests (a :: coreArgs) rest
+  let (manifestPath, rootDir, receiptNs, emitPath?, auditLean?, proofDir?,
+       excludeProofs, spdx, strictDigests, coreArgs) ←
+    splitFlags "" "." "LiveRefutationReceipts" none none none [] false true [] args
+  let (rc, outcomes) ← runRefuteSuiteCliWithOutcomes coreArgs
   if rc != 0 then
     return rc
   let root := System.FilePath.mk rootDir
   if let some outPath := emitPath? then
-    let manifestTxt ← IO.FS.readFile (resolveUnderRoot root manifestPath)
-    let entries := parseRefuteSuiteManifest manifestTxt
-    let mut records : List LiveReceiptRecord := []
-    for e in entries do
-      let (subject, targetDigest, _) ← buildLiveCodeSubject root e
-      records := records ++
-        [{ targetName := e.name
-           subject := subject
-           targetDigest := targetDigest
-           traceCount := e.traces
-           killCount := 1 }]
+    let records : List LiveReceiptRecord :=
+      outcomes.map fun o =>
+        { targetName := o.entry.name
+          subject := o.subject
+          targetDigest := o.targetDigest
+          traceCount := o.entry.traces
+          killCount := 1
+          attestedProbes := o.attestedProbes }
     let rendered := renderLiveReceiptsModule receiptNs spdx records
     let dst := resolveUnderRoot root outPath
     let changed ← writeFileIfChangedAtomic dst rendered
@@ -627,6 +692,14 @@ def runRefuteSuiteBridgeCli (args : List String) : IO UInt32 := do
     let auditRc ← runCodeContractCrossAudit root leanFile manifestPath strictDigests
     if auditRc != 0 then
       return auditRc
+  if let some pDir := proofDir? then
+    let excl :=
+      (match emitPath? with | some p => [p] | none => []) ++
+      (match auditLean? with | some p => [p] | none => []) ++
+      excludeProofs
+    let bindRc ← runDomainProofBindingAudit root pDir manifestPath excl
+    if bindRc != 0 then
+      return bindRc
   pure 0
 
 end LeanPoo.Quint

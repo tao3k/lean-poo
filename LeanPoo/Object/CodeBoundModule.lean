@@ -63,6 +63,14 @@ and `CodeBoundProtocol` specialization without mutating the base receipt probes.
 def withExtraProbes (entry : CodeBoundEntry) (ps : List AdversarialProbe) : CodeBoundEntry :=
   { entry with extraProbes := entry.extraProbes ++ ps }
 
+/-- Strengthen `entry`'s kernel-checked `probes` requirement with live-attested
+domain probes. Because `codeBinding.obligation` requires EVERY probe in
+`entry.probes` to be discharged by `entry.receipt` at `entry.digest`, calling
+`requireProbes` causes `admitted` (`by decide`) to FAIL unless each required
+probe was actually executed and passed in the live receipt. -/
+def requireProbes (entry : CodeBoundEntry) (req : List AdversarialProbe) : CodeBoundEntry :=
+  { entry with probes := entry.probes ++ req }
+
 /-- Override the C4 prototype layer name and parent chain of a `CodeBoundEntry`. -/
 def withLayer (entry : CodeBoundEntry) (layer : String)
     (parents : List String := ["CodeBoundRoot"]) : CodeBoundEntry :=
@@ -238,6 +246,35 @@ theorem unrelated_layerTag_patch_preserves_slot
   have hEq := hOnlyTag key hTouched
   subst hEq
   simp [standardCodeSlotObligation, realCodeSlotObligation] at hDep
+
+/-- Any required domain probe in `req` that is NOT attested as satisfied in
+`entry.receipt` at `entry.digest` deterministically causes
+`(entry.requireProbes req).admitted` to be `false` — eliminating unattested
+static probe declarations. -/
+theorem requireProbes_rejects_unattested (entry : CodeBoundEntry)
+    (req : List AdversarialProbe) (p : AdversarialProbe)
+    (hMem : p ∈ req)
+    (hMissing : entry.receipt.observations.any
+      (fun o => o.probe == p && o.satisfied entry.digest) = false) :
+    (entry.requireProbes req).admitted = false := by
+  have hNotDis :
+      (codeBinding.obligation (entry.requireProbes req)).dischargedBy
+        entry.receipt entry.digest = false := by
+    unfold RefutationObligation.dischargedBy codeBinding requireProbes
+    have hAllFalse :
+        (entry.probes ++ req).all
+          (fun q => entry.receipt.observations.any
+            (fun o => o.probe == q && o.satisfied entry.digest)) = false := by
+      rw [List.all_eq_false]
+      exact ⟨p, List.mem_append_right entry.probes hMem, by simp [hMissing]⟩
+    simp [hAllFalse]
+  cases hAdm : (entry.requireProbes req).admitted with
+  | false => rfl
+  | true =>
+      have hDis := admitted_implies_discharged (entry.requireProbes req) hAdm
+      simp [requireProbes] at hDis hNotDis
+      rw [hDis] at hNotDis
+      contradiction
 
 end CodeBoundEntry
 

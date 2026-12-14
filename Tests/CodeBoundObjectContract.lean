@@ -321,6 +321,83 @@ def_code_contract_suite directBoundSuite
 #guard (renderedLiveReceipts.splitOn "Entry : CodeBoundEntry").length == 2
 #guard (renderedLiveReceipts.splitOn "all_live_entries_admitted").length == 2
 
+/-! ## 6c. Live `[REFUTE-PROBE]` Attestation, `require_probes:`, Domain Binding Audit & Lexical Hygiene -/
+
+private def sampleEntryWithLiveBoundary : CodeBoundEntry :=
+  { sampleEntry with
+    probes := [pTrace, pFault, pBoundary]
+    receipt :=
+      code_bound_receipt realSubject
+        digest: "sha256:dram-v1"
+        observations:
+          [ observedPass pTrace "sha256:dram-v1",
+            observedPass pFault "sha256:dram-v1",
+            observedPass pBoundary "sha256:dram-v1" ] }
+
+bind_code_contract requiredProbeEntry
+  entry:          sampleEntryWithLiveBoundary
+  require_probes: [pBoundary]
+
+bind_code_protocol requiredProbeProtocol (Nat, Bool)
+  protocol:       sampleUnitSpec
+  entry:          sampleEntryWithLiveBoundary
+  require_probes: [pBoundary]
+
+-- RED TEAM: requiring an unattested probe MUST fail `admitted`!
+#guard (sampleEntry.requireProbes [concurrencyKillProbe "unattested:never-ran"]).admitted == false
+
+-- Live `[REFUTE-PROBE]` stdout parser & cache-line round-trip
+private def sampleOracleStdout : String :=
+  String.intercalate "\n"
+    [ "unrelated info line"
+    , "[REFUTE-PROBE] kind=concurrency id=fabric-session:atomic-close-fence-barrier"
+    , "[REFUTE-PROBE] kind=boundary id=tier-dram-bank:unallocated-slab-fail-closed"
+    , "[REFUTE-PROBE] kind=boundary id=tier-dram-bank:unallocated-slab-fail-closed"
+    , "[REFUTE-PROBE] kind=unknown id=ignored" ]
+
+#guard (parseAttestedProbes sampleOracleStdout).map AdversarialProbe.probeId ==
+  ["fabric-session:atomic-close-fence-barrier", "tier-dram-bank:unallocated-slab-fail-closed"]
+
+#guard (parseCachedProbes
+  (String.intercalate "\n" ((parseAttestedProbes sampleOracleStdout).map serializeCachedProbeLine))) ==
+  parseAttestedProbes sampleOracleStdout
+
+-- Rendered receipt includes live-attested probes
+private def renderedWithLiveProbes : String :=
+  renderLiveReceiptsModule "TestReceipts" false
+    [{ targetName := "emmu-kv-tier-dram-bank"
+       subject := realSubject
+       targetDigest := "sha256:dram-v1"
+       traceCount := 6
+       killCount := 1
+       attestedProbes := parseAttestedProbes sampleOracleStdout }]
+
+#guard (renderedWithLiveProbes.splitOn "concurrencyKillProbe \"fabric-session:atomic-close-fence-barrier\"").length >= 3
+#guard (renderedWithLiveProbes.splitOn "boundaryKillProbe \"tier-dram-bank:unallocated-slab-fail-closed\"").length >= 3
+
+-- Domain proof-binding coverage parser & audit
+private def sampleDomainProofSrc : String :=
+  "-- comment: bind_code_contract fake entry: ignoredEntry\n" ++
+  "bind_code_contract myContract\n  entry: Kontinuum.LiveRefutationReceipts.emmuKvTierDramBankEntry\n"
+
+#guard (parseDomainProofBindings sampleDomainProofSrc).map DomainProofBinding.entryBaseIdent ==
+  ["emmuKvTierDramBankEntry"]
+
+#guard (auditDomainProofBindings ["emmu-kv-tier-dram-bank"]
+  ((parseDomainProofBindings sampleDomainProofSrc).map fun b => ("DramSafety.lean", b))).isEmpty
+
+#guard (auditDomainProofBindings ["emmu-kv-tier-dram-bank", "unbound-target"]
+  ((parseDomainProofBindings sampleDomainProofSrc).map fun b => ("DramSafety.lean", b))) ==
+  [.unboundSuiteTarget "unbound-target" "unboundTargetEntry"]
+
+-- Lexical hygiene regression: `as` remains a normal local binder even with
+-- `LeanPoo.Object.CodeContractSyntax` and `LeanPoo.Deriving.DictionaryCompiler` imported.
+private def lexicalHygieneAsBinder : List Nat → Nat
+  | [] => 0
+  | a :: as => a + lexicalHygieneAsBinder as
+
+#guard lexicalHygieneAsBinder [1, 2, 3] == 6
+
 /-! ## 7. Kernel Axiom Audits (Zero `sorryAx`, Zero `native_decide`) -/
 
 #print axioms LeanPoo.Object.CodeBoundEntry.admitted_implies_discharged
@@ -329,6 +406,18 @@ def_code_contract_suite directBoundSuite
 #print axioms LeanPoo.Object.CodeBoundEntry.rejects_empty_sources
 #print axioms LeanPoo.Object.CodeBoundEntry.digest_patch_invalidates_slot
 #print axioms LeanPoo.Object.CodeBoundEntry.unrelated_layerTag_patch_preserves_slot
+#print axioms LeanPoo.Object.CodeBoundEntry.requireProbes_rejects_unattested
+#print axioms requiredProbeEntry_admitted
+#print axioms requiredProbeEntry_slot_holds
+#print axioms requiredProbeProtocol_admitted
+#print axioms requiredProbeProtocol_discharges_base
+#print axioms LeanPoo.Quint.parseAttestedProbeLine_rejects_noise
+#print axioms LeanPoo.Quint.parseCachedProbeLine_rejects_noise
+#print axioms LeanPoo.Quint.decodeProbeFields_rejects_empty_id
+#print axioms LeanPoo.Quint.decodeProbeFields_rejects_unknown_kind
+#print axioms LeanPoo.Quint.decodeProbeFields_kind_roundtrip
+#print axioms LeanPoo.Quint.auditDomainProofBindings_rejects_unbound
+#print axioms LeanPoo.Quint.auditDomainProofBindings_accepts_when_all_bound
 #print axioms directBoundEntry_admitted
 #print axioms directBoundEntry_slot_holds
 #print axioms directBoundProtocol_admitted
