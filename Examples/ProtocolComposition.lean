@@ -1,11 +1,12 @@
-import LeanPoo.Object.Style
+import LeanPoo.Object.Definition
+import LeanPoo.Object.MOP
 import LeanPoo.Proof.Refinement
 import LeanPoo.Proof.Registry
 
 /-!
-End-to-end example combining Scheme-POO-style prototype definitions
-(`LeanPoo.Object.Style`) with protocol refinement (`LeanPoo.Proof.Refinement`)
-and incremental proof-registry reuse (`LeanPoo.Proof.Registry`).
+End-to-end example combining `LeanPoo.Object.Definition` + `LeanPoo.Object.MOP`
+with stuttering protocol refinement (`LeanPoo.Proof.Refinement`) and
+incremental proof-registry reuse (`LeanPoo.Proof.Registry`).
 -/
 
 namespace LeanPoo.Examples.ProtocolComposition
@@ -13,7 +14,6 @@ namespace LeanPoo.Examples.ProtocolComposition
 open LeanPoo.Object
 open LeanPoo.Proof
 open LeanPoo.Functional.Transformation
-open scoped LeanPoo.Object.Style
 
 inductive ConfigKey where
   | capacity
@@ -25,13 +25,13 @@ abbrev ConfigValue : ConfigKey → Type
   | .capacity | .reserved | .available => Nat
 
 def buildConfig : Except String (Option Nat × Option Nat) := do
-  let base ← (proto (ConfigKey, ConfigValue) "PoolBase" do
-    slot .capacity ?= 64
-    slot .reserved := 8
-    slot .available | self =>
-      some ((self .capacity).getD 0 - (self .reserved).getD 0)).mapError (fun _ => "base")
-  let scaled ← (extend base as "ScaledPool" do
-    slot .capacity => (· * 2)).mapError (fun _ => "scaled")
+  let base ← (Object.define (Key := ConfigKey) (Value := ConfigValue) "PoolBase" do
+    Declaration.Builder.default .capacity 64
+    Declaration.Builder.value .reserved 8
+    Declaration.Builder.slot .available (.self fun self =>
+      some ((self .capacity).getD 0 - (self .reserved).getD 0))).mapError (fun _ => "base")
+  let scaled ← (base.extendWith "ScaledPool" do
+    Declaration.Builder.modifyInherited .capacity (Option.map (· * 2))).mapError (fun _ => "scaled")
   return (base.read .available, scaled.read .available)
 
 #guard match buildConfig with

@@ -228,7 +228,8 @@ import LeanPoo.Proof.Product
 import LeanPoo.Proof.Protocol
 import LeanPoo.Proof.Refinement
 import LeanPoo.Proof.Registry
-import LeanPoo.Object.Style
+import LeanPoo.Proof.DispatchProtocol
+import LeanPoo.Object.MOP
 import LeanPoo.Object.Debug
 
 import LeanPoo.Functional.Transformation
