@@ -2,6 +2,8 @@ import LeanPoo.Quint.Emit
 import LeanPoo.Quint.Loader
 import LeanPoo.Quint.LeanDag
 import LeanPoo.Quint.Conformance
+import LeanPoo.Functional.EmpiricalRefutation
+import LeanPoo.Proof.EmpiricalRefinement
 import Examples.QuintProjection
 
 /-!
@@ -438,6 +440,74 @@ private def sampleClosure : List LeanPoo.Quint.LeanNode :=
 #guard LeanPoo.Quint.faultCampaignPassed true
   [{ caseName := "t1", uniqueAnchor := true, oracleRejectedFault := false }] == false
 
+private def sampleConfIdA : LeanPoo.Quint.ConformanceCacheIdentity :=
+  { specHash := "s1", importsHash := "i1", watchHash := "w1",
+    mainModule? := some "m", invariant? := none, maxSteps := 20, traces := 10,
+    seedStart := 1, implCmd := "gxi", implArgs := ["oracle.ss"] }
+
+private def sampleConfIdB : LeanPoo.Quint.ConformanceCacheIdentity :=
+  { sampleConfIdA with watchHash := "w2" }
+
+#guard sampleConfIdA.canonicalString != sampleConfIdB.canonicalString
+
+-- Regression: Code-Bound Empirical Refutation & POO CodeBoundProtocol gates.
+private def sampleRealSubject : LeanPoo.Functional.EmpiricalRefutation.CodeSubject :=
+  { moduleId := ":demo/real-engine"
+    sourceFiles := [("src/engine.ss", "hash-src-v1")]
+    specFile := ("spec/engine.qnt", "hash-spec-v1")
+    oracleFile := ("oracle/engine-itf.ss", "hash-oracle-v1") }
+
+private def sampleMentalOnlySubject : LeanPoo.Functional.EmpiricalRefutation.CodeSubject :=
+  { sampleRealSubject with sourceFiles := [] }
+
+private def sampleConfProbe : LeanPoo.Functional.EmpiricalRefutation.AdversarialProbe :=
+  { probeId := "trace-0", kind := .differentialTrace, expectedRejection := false }
+
+private def sampleKillProbe : LeanPoo.Functional.EmpiricalRefutation.AdversarialProbe :=
+  { probeId := "fault-0", kind := .faultInjection, expectedRejection := true }
+
+private def samplePermProbe : LeanPoo.Functional.EmpiricalRefutation.AdversarialProbe :=
+  { probeId := "perm-0", kind := .permutationInvariance, expectedRejection := true }
+
+private def sampleValidReceipt : LeanPoo.Functional.EmpiricalRefutation.RefutationReceipt :=
+  { subject := sampleRealSubject
+    targetDigest := "digest-v1"
+    observations :=
+      [ { probe := sampleConfProbe, executed := true, targetDigestObserved := "digest-v1", observedRejected := false },
+        { probe := sampleKillProbe, executed := true, targetDigestObserved := "digest-v1", observedRejected := true } ] }
+
+private def sampleVacuousReceipt : LeanPoo.Functional.EmpiricalRefutation.RefutationReceipt :=
+  { subject := sampleRealSubject
+    targetDigest := "digest-v1"
+    observations :=
+      [ { probe := sampleConfProbe, executed := true, targetDigestObserved := "digest-v1", observedRejected := false } ] }
+
+#guard sampleRealSubject.boundToRealCode == true
+#guard sampleMentalOnlySubject.boundToRealCode == false
+#guard sampleValidReceipt.admitted sampleRealSubject "digest-v1" == true
+#guard sampleValidReceipt.admitted sampleRealSubject "digest-v2" == false
+#guard sampleValidReceipt.admitted sampleMentalOnlySubject "digest-v1" == false
+#guard sampleVacuousReceipt.admitted sampleRealSubject "digest-v1" == false
+
+private def sampleCodeBoundProto : LeanPoo.Proof.CodeBoundProtocol Nat Unit where
+  inv n := n ≥ 0
+  authorized _ _ := True
+  transition n _ n' := n' = n + 1
+  step_sound _ _ _ _ _ hTr := by omega
+  codeSubject := sampleRealSubject
+  adversarialProbes := [sampleConfProbe, sampleKillProbe]
+  boundToCode := by decide
+  hasConformanceProbe := by decide
+  hasRefutationProbe := by decide
+
+private def sampleExtendedProto : LeanPoo.Proof.CodeBoundProtocol Nat Unit :=
+  LeanPoo.Proof.CodeBoundProtocol.applyMixin
+    (LeanPoo.Proof.CodeBoundProtocol.addAdversarialMixin [samplePermProbe])
+    sampleCodeBoundProto
+
+#guard sampleCodeBoundProto.obligation.dischargedBy sampleValidReceipt "digest-v1" == true
+#guard sampleExtendedProto.obligation.dischargedBy sampleValidReceipt "digest-v1" == false
+
 #print axioms beginAcquire_frame_disjoint
 #print axioms mutantForgetOddSeq_preserves_oracle
 #print axioms product_ledger_actions_frame_audit_vars
@@ -458,5 +528,21 @@ private def sampleClosure : List LeanPoo.Quint.LeanNode :=
 #print axioms LeanPoo.Quint.conformance_sound_rejects_divergence
 #print axioms LeanPoo.Quint.applyUniqueFault_rejects_ambiguous_or_missing
 #print axioms LeanPoo.Quint.fault_campaign_sound_rejects_surviving_mutant
+#print axioms LeanPoo.Quint.conformance_cache_invalidated_by_spec_change
+#print axioms LeanPoo.Quint.conformance_cache_invalidated_by_watch_change
+#print axioms LeanPoo.Functional.EmpiricalRefutation.refutation_rejects_unbacked_translation
+#print axioms LeanPoo.Functional.EmpiricalRefutation.refutation_rejects_vacuous_oracle
+#print axioms LeanPoo.Functional.EmpiricalRefutation.refutation_rejects_missing_conformance
+#print axioms LeanPoo.Functional.EmpiricalRefutation.refutation_rejects_any_divergence_or_survivor
+#print axioms LeanPoo.Functional.EmpiricalRefutation.refutation_invalidated_by_code_drift
+#print axioms LeanPoo.Functional.EmpiricalRefutation.refutation_invalidated_by_subject_drift
+#print axioms LeanPoo.Functional.EmpiricalRefutation.extendProbes_monotone_obligation
+#print axioms LeanPoo.Functional.EmpiricalRefutation.requireEmpiricalRefutation_refuses_unadmitted
+#print axioms LeanPoo.Proof.CodeBoundProtocol.addAdversarialMixin_discharges_parent
+#print axioms LeanPoo.Proof.CodeBoundProtocol.guardWithProbeMixin_discharges_parent
+#print axioms LeanPoo.Proof.CertifiedEmpiricalProtocol.trace_sound
+#print axioms LeanPoo.Proof.CertifiedEmpiricalProtocol.every_probe_satisfied
+#print axioms LeanPoo.Proof.CertifiedEmpiricalProtocol.non_vacuous_refutation
+#print axioms LeanPoo.Proof.CertifiedEmpiricalProtocol.product_joint_discharged
 
 end LeanPoo.Tests.QuintProjection

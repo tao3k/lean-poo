@@ -18,7 +18,9 @@ private def hasAnyFlag (args : List String) (flags : List String) : Bool :=
   args.any (fun a => flags.contains a)
 
 def main (args : List String) : IO UInt32 :=
-  if hasAnyFlag args ["--conformance"] then
+  if hasAnyFlag args ["--refute-suite"] then
+    LeanPoo.Quint.runRefuteSuiteCli args
+  else if hasAnyFlag args ["--conformance"] then
     LeanPoo.Quint.runConformanceCli args
   else if hasAnyFlag args ["--fault-check"] then
     LeanPoo.Quint.runFaultCheckCli args

@@ -462,6 +462,8 @@ import LeanPoo.Object.PublishedReadPreorder
 import LeanPoo.Object.PublishedReadEligibility
 import LeanPoo.Object.PackedReadRoutes
 import LeanPoo.Object.FixedReadRouteArity
+import LeanPoo.Functional.EmpiricalRefutation
+import LeanPoo.Proof.EmpiricalRefinement
 import LeanPoo.Quint.Spec
 import LeanPoo.Quint.Emit
 import LeanPoo.Quint.Cache
