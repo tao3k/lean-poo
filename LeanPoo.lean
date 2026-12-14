@@ -453,5 +453,14 @@ import LeanPoo.Proof.Gerbil.ShapeAdmission
 import LeanPoo.Proof.Gerbil.SlotAssembly
 
 import LeanPoo.Object.ClosConstruction
+import LeanPoo.Object.ClosAdmission.ClassDispatchDependencies
+import LeanPoo.Object.ClosAdmission.LiveQualifierGroups
+import LeanPoo.Object.ClosAdmission.LifecyclePublication
+import LeanPoo.Object.ReverseIndexTraversal
+import LeanPoo.Object.CompactPrototypeMap
+import LeanPoo.Object.PublishedReadPreorder
+import LeanPoo.Object.PublishedReadEligibility
+import LeanPoo.Object.PackedReadRoutes
+import LeanPoo.Object.FixedReadRouteArity
 import LeanPoo.Quint.Spec
 import LeanPoo.Quint.Emit
