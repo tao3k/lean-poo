@@ -195,9 +195,9 @@ def oracleAffinityScore (src testFile : String) : Nat :=
   let subBonus := if !subDir.isEmpty && hasSubstr tLow subDir then 0 else 20
   let topBonus := if !topDir.isEmpty && hasSubstr tLow topDir then 0 else 10
   let suitePenalty :=
-    if tLow.startsWith "t/yanxu/" then 0
-    else if tLow.startsWith "t/conformance/" then 5
-    else 15
+    if tLow.startsWith "t/conformance/" then 0
+    else if hasSubstr tLow "pbt" || hasSubstr tLow "unit" then 5
+    else 10
   stemBonus + subBonus + topBonus + suitePenalty
 
 private def buildOneBinding (testImports : List (String × List String)) (src : String) :
@@ -285,12 +285,15 @@ private partial def collectSchemeFilesRec (rootDir dir : System.FilePath) (testS
       out := out.push rel
   pure out
 
-/-- Discover all `(production .ss -> existing test .ss[])` bindings across `testDirs`
-where the test filename ends with `testSuffix` (default `"-test.ss"` for `gxtest`)
-and the imported production `.ss` file exists on disk under `rootDir`. -/
-def discoverProductionOracleGraph (rootDir : System.FilePath) (pkgPrefix : String)
-    (testDirs : List String) (testSuffix : String := "-test.ss") :
-    IO (List ProductionOracleBinding) := do
+/-- Discover `(production .ss -> existing test .ss[])` bindings across `testDirs`.
+When `compiledLibDir?` is provided, returns `(allBindings, compiledReadyBindings)`
+where `compiledReadyBindings` retains only compiled production sources and ranks
+compiled-ready test files (whose imported `pkgPrefix` production modules all have
+compiled `.ssi` artifacts) ahead of partially-compiled tests. -/
+def discoverProductionOracleGraphWithCompiled (rootDir : System.FilePath) (pkgPrefix : String)
+    (testDirs : List String) (compiledLibDir? : Option String)
+    (testSuffix : String := "-test.ss") :
+    IO (List ProductionOracleBinding × List ProductionOracleBinding) := do
   let mut testFiles : Array String := #[]
   for td in testDirs do
     let dirFp := if td.startsWith "/" then System.FilePath.mk td else rootDir / td
@@ -307,7 +310,40 @@ def discoverProductionOracleGraph (rootDir : System.FilePath) (pkgPrefix : Strin
           existing := src :: existing
     if !existing.isEmpty then
       pairs := (tf, existing.reverse) :: pairs
-  pure (buildProductionOracleGraph pairs)
+  let allBindings := buildProductionOracleGraph pairs
+  match compiledLibDir? with
+  | none => pure (allBindings, allBindings)
+  | some libDir =>
+      let libBase := if libDir.startsWith "/" then libDir else (rootDir / libDir).toString
+      let mut compiledMap : Array (String × Bool) := #[]
+      let mut compiledSrcs : List String := []
+      for b in allBindings do
+        let ok ← (System.FilePath.mk (compiledArtifactPath libBase pkgPrefix b.sourcePath)).pathExists
+        compiledMap := compiledMap.push (b.sourcePath, ok)
+        if ok then compiledSrcs := b.sourcePath :: compiledSrcs
+      let isCompiled (src : String) : Bool :=
+        match compiledMap.find? (fun p => p.1 == src) with
+        | some (_, ok) => ok
+        | none => false
+      let readyTests := pairs.filterMap fun (tf, imps) =>
+        if imps.all isCompiled then some tf else none
+      let isReadyTest (tf : String) : Bool := readyTests.contains tf
+      let mut compiledBindings : List ProductionOracleBinding := []
+      for b in allBindings do
+        if compiledSrcs.contains b.sourcePath then
+          let ready := b.testFiles.filter isReadyTest
+          let rest := b.testFiles.filter (fun tf => !isReadyTest tf)
+          compiledBindings := { sourcePath := b.sourcePath, testFiles := ready ++ rest } :: compiledBindings
+      pure (allBindings, compiledBindings.reverse)
+
+/-- Discover all `(production .ss -> existing test .ss[])` bindings across `testDirs`
+where the test filename ends with `testSuffix` (default `"-test.ss"` for `gxtest`)
+and the imported production `.ss` file exists on disk under `rootDir`. -/
+def discoverProductionOracleGraph (rootDir : System.FilePath) (pkgPrefix : String)
+    (testDirs : List String) (testSuffix : String := "-test.ss") :
+    IO (List ProductionOracleBinding) := do
+  let (allBindings, _) ← discoverProductionOracleGraphWithCompiled rootDir pkgPrefix testDirs none testSuffix
+  pure allBindings
 
 private structure DiscoveredMutationResult where
   sourcePath : String
@@ -334,7 +370,7 @@ private def runOneDiscoveredMutationTarget (policy : GuardPolicy) (rootDir : Sys
   let srcBody ← IO.FS.readFile (rootDir / b.sourcePath)
   let srcHash := hashString128 srcBody
   let mutants := discoverUniqueSourceMutants b.sourcePath srcBody mutantsPerFile
-  let candidates := b.testFiles.take 4
+  let candidates := b.testFiles.take 12
   let primaryTest := candidates.headD ""
   if mutants.isEmpty then
     let elapsed := (← IO.monoMsNow) - t0
@@ -488,15 +524,8 @@ def runVerifyMutationsCli (args : List String) : IO UInt32 := do
     return 2
   let t0 ← IO.monoMsNow
   let rootDir := System.FilePath.mk rootStr
-  let allBindings ← discoverProductionOracleGraph rootDir pkgPrefix testDirs.toList
-  let mut compiledBindings : List ProductionOracleBinding := allBindings
-  if let some libDir := compiledLibDir? then
-    let libBase := if libDir.startsWith "/" then libDir else (rootDir / libDir).toString
-    let mut kept : List ProductionOracleBinding := []
-    for b in allBindings do
-      if ← (System.FilePath.mk (compiledArtifactPath libBase pkgPrefix b.sourcePath)).pathExists then
-        kept := b :: kept
-    compiledBindings := kept.reverse
+  let (allBindings, compiledBindings) ←
+    discoverProductionOracleGraphWithCompiled rootDir pkgPrefix testDirs.toList compiledLibDir?
   let filtered := compiledBindings.filter fun b => matchesOnlyFilters onlyFilters.toList b.sourcePath
   let selected := if maxFiles > 0 then filtered.take maxFiles else filtered
   if listOnly then
