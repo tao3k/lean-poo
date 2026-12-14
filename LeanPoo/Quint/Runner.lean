@@ -367,35 +367,49 @@ private def runSingleQuintJob (cfg : RunnerConfig) (endpoint? : Option String)
     match job.maxSteps? with
     | some steps => #[s!"--max-steps={steps}"]
     | none => #[]
+  let (effectiveSpecPath, workDir, scratchDir?) ←
+    if job.backend.needsApalacheServer then
+      let rootAbs ← IO.FS.realPath (System.FilePath.mk cfg.rootDir)
+      let sp := System.FilePath.mk job.specPath
+      let specAbs := if sp.isAbsolute then sp else rootAbs / sp
+      let pid ← IO.Process.getPID
+      let sDir := cacheDir / "scratch" / s!"{cacheKey}-{pid}"
+      IO.FS.createDirAll sDir
+      pure (specAbs.toString, some sDir, some sDir)
+    else
+      pure (job.specPath, some (System.FilePath.mk cfg.rootDir), none)
   let mkArgs (useTsBackend : Bool) : Array String :=
     let optTs : Array String := if useTsBackend then #["--backend=typescript"] else #[]
     match job.backend with
     | .typecheck =>
-        #["typecheck", job.specPath]
+        #["typecheck", effectiveSpecPath]
     | .test =>
-        #["test"] ++ optTs ++ optMain ++ #[job.specPath]
+        #["test"] ++ optTs ++ optMain ++ #[effectiveSpecPath]
     | .sim maxSamples =>
         #["run"] ++ optTs ++ optMain ++ #[s!"--invariant={job.invariant}"] ++ optSteps ++
-          #[s!"--max-samples={maxSamples}", job.specPath]
+          #[s!"--max-samples={maxSamples}", effectiveSpecPath]
     | .tlc =>
         #["verify", "--backend=tlc"] ++ optEp ++ optMain ++
-          #[s!"--invariant={job.invariant}", job.specPath]
+          #[s!"--invariant={job.invariant}", effectiveSpecPath]
     | .apalache =>
         #["verify"] ++ optEp ++ optMain ++ #[s!"--invariant={job.invariant}"] ++
-          optSteps ++ #[job.specPath]
-  let workDir := some (System.FilePath.mk cfg.rootDir)
-  let out0 ← runGuardedProcess cfg.guardPolicy cfg.quintBin (mkArgs false) workDir
+          optSteps ++ #[effectiveSpecPath]
   let out ←
-    if needsBigIntBackendFallback job.backend out0.timedOut out0.oomKilled
-        out0.exitCode out0.stdout out0.stderr then
-      let out1 ← runGuardedProcess cfg.guardPolicy cfg.quintBin (mkArgs true) workDir
-      pure {
-        out1 with
-        peakRssMb := max out0.peakRssMb out1.peakRssMb
-        elapsedMs := out0.elapsedMs + out1.elapsedMs
-      }
-    else
-      pure out0
+    try
+      let out0 ← runGuardedProcess cfg.guardPolicy cfg.quintBin (mkArgs false) workDir
+      if needsBigIntBackendFallback job.backend out0.timedOut out0.oomKilled
+          out0.exitCode out0.stdout out0.stderr then
+        let out1 ← runGuardedProcess cfg.guardPolicy cfg.quintBin (mkArgs true) workDir
+        pure {
+          out1 with
+          peakRssMb := max out0.peakRssMb out1.peakRssMb
+          elapsedMs := out0.elapsedMs + out1.elapsedMs
+        }
+      else
+        pure out0
+    finally
+      if let some sDir := scratchDir? then
+        try IO.FS.removeDirAll sDir catch _ => pure ()
   if out.timedOut then
     pure {
       label := job.label
