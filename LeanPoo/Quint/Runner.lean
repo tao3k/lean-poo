@@ -329,6 +329,22 @@ def isGenuineQuintViolation (exitCode : UInt32) (stdout stderr : String) : Bool 
       hasSub "violated"
     !hasBuildErr && hasViolation
 
+/-- Detect when a Quint Rust-evaluator job (`.test` or `.sim`) needs a single
+guarded retry on `--backend=typescript` (arbitrary-precision `BigInt`):
+- `Error [QNT601]`: Rust fixed-`i64` integer overflow on a valid mathematical `int` spec, or
+- wall-clock timeout (`timedOut && !oomKilled`): Rust evaluator hang on specs that
+  complete cleanly under the TypeScript BigInt backend.
+Never retries on OOM kills, parse/type errors, or genuine invariant violations. -/
+def needsBigIntBackendFallback (backend : QuintBackend) (timedOut oomKilled : Bool)
+    (exitCode : UInt32) (stdout stderr : String) : Bool :=
+  let supportsTs := match backend with | .test | .sim _ => true | _ => false
+  if !supportsTs || oomKilled then false
+  else if timedOut then true
+  else if exitCode == 0 then false
+  else
+    let combined := stdout ++ "\n" ++ stderr
+    (combined.splitOn "Error [QNT601]").length > 1
+
 private def RunnerConfig.guardPolicy (cfg : RunnerConfig) : GuardPolicy where
   timeoutMs := cfg.jobTimeoutMs
   maxRssMb := cfg.maxJobRssMb
@@ -351,14 +367,15 @@ private def runSingleQuintJob (cfg : RunnerConfig) (endpoint? : Option String)
     match job.maxSteps? with
     | some steps => #[s!"--max-steps={steps}"]
     | none => #[]
-  let args : Array String :=
+  let mkArgs (useTsBackend : Bool) : Array String :=
+    let optTs : Array String := if useTsBackend then #["--backend=typescript"] else #[]
     match job.backend with
     | .typecheck =>
         #["typecheck", job.specPath]
     | .test =>
-        #["test"] ++ optMain ++ #[job.specPath]
+        #["test"] ++ optTs ++ optMain ++ #[job.specPath]
     | .sim maxSamples =>
-        #["run"] ++ optMain ++ #[s!"--invariant={job.invariant}"] ++ optSteps ++
+        #["run"] ++ optTs ++ optMain ++ #[s!"--invariant={job.invariant}"] ++ optSteps ++
           #[s!"--max-samples={maxSamples}", job.specPath]
     | .tlc =>
         #["verify", "--backend=tlc"] ++ optEp ++ optMain ++
@@ -366,7 +383,19 @@ private def runSingleQuintJob (cfg : RunnerConfig) (endpoint? : Option String)
     | .apalache =>
         #["verify"] ++ optEp ++ optMain ++ #[s!"--invariant={job.invariant}"] ++
           optSteps ++ #[job.specPath]
-  let out ← runGuardedProcess cfg.guardPolicy cfg.quintBin args (some (System.FilePath.mk cfg.rootDir))
+  let workDir := some (System.FilePath.mk cfg.rootDir)
+  let out0 ← runGuardedProcess cfg.guardPolicy cfg.quintBin (mkArgs false) workDir
+  let out ←
+    if needsBigIntBackendFallback job.backend out0.timedOut out0.oomKilled
+        out0.exitCode out0.stdout out0.stderr then
+      let out1 ← runGuardedProcess cfg.guardPolicy cfg.quintBin (mkArgs true) workDir
+      pure {
+        out1 with
+        peakRssMb := max out0.peakRssMb out1.peakRssMb
+        elapsedMs := out0.elapsedMs + out1.elapsedMs
+      }
+    else
+      pure out0
   if out.timedOut then
     pure {
       label := job.label
@@ -447,6 +476,7 @@ private def runWorkStealing (cfg : RunnerConfig) (workerCount : Nat)
               (doneNow % cfg.progressEvery == 0 || doneNow == work.size) then
             let elapsedS := ((← IO.monoMsNow) - t0) / 1000
             IO.eprintln s!"[PROGRESS] executed={doneNow}/{work.size} cached={cachedCount} total={totalJobs} failed={failsNow} peak_rss={peakNow}MiB elapsed={elapsedS}s"
+            (← IO.getStderr).flush
         else
           running := false
       pure res.toList

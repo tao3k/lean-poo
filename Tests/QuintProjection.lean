@@ -323,6 +323,16 @@ private def defaultRunnerCfg : LeanPoo.Quint.RunnerConfig := {}
 #guard defaultRunnerCfg.nodeHeapMb == 768
 #guard defaultRunnerCfg.rayonThreads == 1
 
+-- Regression: Rust fixed-i64 overflow (`QNT601`) and non-OOM timeouts trigger guarded
+-- TypeScript BigInt fallback on `.test`/`.sim`, while parse/type/violation/OOM do not.
+#guard LeanPoo.Quint.needsBigIntBackendFallback .test false false 1 "" "Error [QNT601]: Integer overflow in arithmetic operations: 2 ^ 64"
+#guard LeanPoo.Quint.needsBigIntBackendFallback (.sim 500) false false 1 "Error [QNT601]: overflow" ""
+#guard LeanPoo.Quint.needsBigIntBackendFallback .test true false 124 "" ""
+#guard !(LeanPoo.Quint.needsBigIntBackendFallback .test false true 137 "" "")
+#guard !(LeanPoo.Quint.needsBigIntBackendFallback .test false false 1 "" "Error [QNT404]: Name 'X' not found")
+#guard !(LeanPoo.Quint.needsBigIntBackendFallback (.sim 500) false false 1 "[violation] Found an issue" "")
+#guard !(LeanPoo.Quint.needsBigIntBackendFallback .apalache true false 124 "" "")
+
 #print axioms beginAcquire_frame_disjoint
 #print axioms mutantForgetOddSeq_preserves_oracle
 #print axioms product_ledger_actions_frame_audit_vars
