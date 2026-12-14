@@ -375,20 +375,76 @@ private def renderedWithLiveProbes : String :=
 #guard (renderedWithLiveProbes.splitOn "concurrencyKillProbe \"fabric-session:atomic-close-fence-barrier\"").length >= 3
 #guard (renderedWithLiveProbes.splitOn "boundaryKillProbe \"tier-dram-bank:unallocated-slab-fail-closed\"").length >= 3
 
--- Domain proof-binding coverage parser & audit
+-- Domain proof-binding coverage parser & bidirectional audit
 private def sampleDomainProofSrc : String :=
   "-- comment: bind_code_contract fake entry: ignoredEntry\n" ++
-  "bind_code_contract myContract\n  entry: Kontinuum.LiveRefutationReceipts.emmuKvTierDramBankEntry\n"
+  "bind_code_contract myContract\n" ++
+  "  entry: Kontinuum.LiveRefutationReceipts.emmuKvTierDramBankEntry\n" ++
+  "  proves: [sampleDomainTheoremA, sampleDomainTheoremB]\n"
+
+private def sampleUnwitnessedSrc : String :=
+  "bind_code_contract bareContract\n" ++
+  "  entry: Kontinuum.LiveRefutationReceipts.emmuKvTierDramBankEntry\n"
+
+private def sampleDanglingSrc : String :=
+  "bind_code_contract staleContract\n" ++
+  "  entry: Kontinuum.LiveRefutationReceipts.removedTargetEntry\n" ++
+  "  proves: [sampleDomainTheoremA]\n"
 
 #guard (parseDomainProofBindings sampleDomainProofSrc).map DomainProofBinding.entryBaseIdent ==
   ["emmuKvTierDramBankEntry"]
 
+#guard (parseDomainProofBindings sampleDomainProofSrc).map DomainProofBinding.hasTheoremWitness ==
+  [true]
+
+#guard (parseDomainProofBindings sampleUnwitnessedSrc).map DomainProofBinding.hasTheoremWitness ==
+  [false]
+
 #guard (auditDomainProofBindings ["emmu-kv-tier-dram-bank"]
-  ((parseDomainProofBindings sampleDomainProofSrc).map fun b => ("DramSafety.lean", b))).isEmpty
+  ((parseDomainProofBindings sampleDomainProofSrc).map fun b => ("DramSafety.lean", b)) true).isEmpty
 
 #guard (auditDomainProofBindings ["emmu-kv-tier-dram-bank", "unbound-target"]
   ((parseDomainProofBindings sampleDomainProofSrc).map fun b => ("DramSafety.lean", b))) ==
   [.unboundSuiteTarget "unbound-target" "unboundTargetEntry"]
+
+-- RED TEAM: dangling binding referencing a removed/renamed suite target MUST be caught!
+#guard (auditDomainProofBindings ["emmu-kv-tier-dram-bank"]
+  (((parseDomainProofBindings sampleDomainProofSrc).map fun b => ("DramSafety.lean", b)) ++
+   ((parseDomainProofBindings sampleDanglingSrc).map fun b => ("Stale.lean", b)))) ==
+  [.danglingDomainBinding "Stale.lean" "staleContract"
+    "Kontinuum.LiveRefutationReceipts.removedTargetEntry"]
+
+-- RED TEAM: missing `proves:` witness MUST be caught when `requireWitness = true`!
+#guard (auditDomainProofBindings ["emmu-kv-tier-dram-bank"]
+  ((parseDomainProofBindings sampleUnwitnessedSrc).map fun b => ("Bare.lean", b)) true) ==
+  [.missingTheoremWitness "Bare.lean" "bareContract"
+    "Kontinuum.LiveRefutationReceipts.emmuKvTierDramBankEntry"]
+
+-- First-class theorem-backed real-code contract (`CertifiedDomainContract` via `proves: [...]`)
+private theorem sampleDomainTheoremA (n : Nat) : n + 0 = n := Nat.add_zero n
+private theorem sampleDomainTheoremB (n : Nat) : 0 + n = n := Nat.zero_add n
+
+bind_code_contract witnessedContract
+  entry:          sampleEntryWithLiveBoundary
+  require_probes: [pBoundary]
+  proves:         [sampleDomainTheoremA, sampleDomainTheoremB]
+
+bind_code_contract singleWitnessContract
+  entry:  sampleEntry
+  proves: [sampleDomainTheoremA]
+
+example : (∀ n : Nat, n + 0 = n) ∧ (∀ n : Nat, 0 + n = n) :=
+  witnessedContractCertified.theoremProof
+
+example : witnessedContractCertified.entry.receipt.targetDigest =
+    witnessedContractCertified.entry.digest :=
+  witnessedContractCertified.no_digest_drift
+
+example : witnessedContractCertified.entry.subject.sourceFiles ≠ [] :=
+  witnessedContractCertified.nonempty_sources
+
+example : ∀ n : Nat, n + 0 = n :=
+  singleWitnessContractCertified.theoremProof
 
 -- Lexical hygiene regression: `as` remains a normal local binder even with
 -- `LeanPoo.Object.CodeContractSyntax` and `LeanPoo.Deriving.DictionaryCompiler` imported.
@@ -407,6 +463,17 @@ private def lexicalHygieneAsBinder : List Nat → Nat
 #print axioms LeanPoo.Object.CodeBoundEntry.digest_patch_invalidates_slot
 #print axioms LeanPoo.Object.CodeBoundEntry.unrelated_layerTag_patch_preserves_slot
 #print axioms LeanPoo.Object.CodeBoundEntry.requireProbes_rejects_unattested
+#print axioms LeanPoo.Object.CertifiedDomainContract.discharged
+#print axioms LeanPoo.Object.CertifiedDomainContract.slotHolds
+#print axioms LeanPoo.Object.CertifiedDomainContract.no_digest_drift
+#print axioms LeanPoo.Object.CertifiedDomainContract.nonempty_sources
+#print axioms LeanPoo.Object.CertifiedDomainContract.all_probes_attested
+#print axioms LeanPoo.Object.CertifiedDomainContract.has_live_conformance_pass
+#print axioms LeanPoo.Object.CertifiedDomainContract.has_active_refutation_kill
+#print axioms witnessedContract_admitted
+#print axioms witnessedContract_slot_holds
+#print axioms witnessedContractCertified
+#print axioms singleWitnessContractCertified
 #print axioms requiredProbeEntry_admitted
 #print axioms requiredProbeEntry_slot_holds
 #print axioms requiredProbeProtocol_admitted
@@ -417,6 +484,8 @@ private def lexicalHygieneAsBinder : List Nat → Nat
 #print axioms LeanPoo.Quint.decodeProbeFields_rejects_unknown_kind
 #print axioms LeanPoo.Quint.decodeProbeFields_kind_roundtrip
 #print axioms LeanPoo.Quint.auditDomainProofBindings_rejects_unbound
+#print axioms LeanPoo.Quint.auditDomainProofBindings_rejects_dangling
+#print axioms LeanPoo.Quint.auditDomainProofBindings_rejects_missing_witness
 #print axioms LeanPoo.Quint.auditDomainProofBindings_accepts_when_all_bound
 #print axioms directBoundEntry_admitted
 #print axioms directBoundEntry_slot_holds

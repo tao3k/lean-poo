@@ -278,4 +278,118 @@ theorem requireProbes_rejects_unattested (entry : CodeBoundEntry)
 
 end CodeBoundEntry
 
+/-! ## 5. First-Class Theorem-Backed Real-Code Contract Witness (`CertifiedDomainContract`) -/
+
+/-- A first-class POO contract witness coupling an unbounded Lean domain theorem
+`P : Prop` (`theoremProof : P`) directly with a live, kernel-admitted real-code
+`CodeBoundEntry` (`admitted : entry.admitted = true`).
+
+Unlike standalone domain theorems co-located in the same file, a
+`CertifiedDomainContract P` makes the bond between unbounded mathematical proofs
+and empirical real-code refutation receipts first-class in the Lean kernel:
+any source/spec/oracle digest drift, empty `sourceFiles`, or unattested required
+probe makes constructing `CertifiedDomainContract P` impossible. -/
+structure CertifiedDomainContract (P : Prop) where
+  entry : CodeBoundEntry
+  admitted : entry.admitted = true
+  theoremProof : P
+
+namespace CertifiedDomainContract
+
+/-- Construct a `CertifiedDomainContract` inferring `P` directly from `proof`. -/
+def ofProof (entry : CodeBoundEntry) (hAdm : entry.admitted = true)
+    {P : Prop} (proof : P) : CertifiedDomainContract P where
+  entry := entry
+  admitted := hAdm
+  theoremProof := proof
+
+/-- Extract the kernel-verified `RefutationObligation.dischargedBy` witness. -/
+theorem discharged {P : Prop} (c : CertifiedDomainContract P) :
+    (CodeBoundEntry.codeBinding.obligation c.entry).dischargedBy
+      c.entry.receipt c.entry.digest = true :=
+  CodeBoundEntry.admitted_implies_discharged c.entry c.admitted
+
+/-- Extract the canonical `CertifiedObject` slot obligation witness. -/
+theorem slotHolds {P : Prop} (c : CertifiedDomainContract P) :
+    c.entry.slotObligationHolds :=
+  CodeBoundEntry.admitted_implies_slot_holds c.entry c.admitted
+
+/-- Functorial transport of the domain theorem while preserving the live
+real-code contract witness intact. -/
+def map {P Q : Prop} (c : CertifiedDomainContract P) (f : P → Q) :
+    CertifiedDomainContract Q where
+  entry := c.entry
+  admitted := c.admitted
+  theoremProof := f c.theoremProof
+
+/-- Monoidal conjunction of two `CertifiedDomainContract`s bound to the same
+real-code `CodeBoundEntry`. -/
+def and {P Q : Prop} (c1 : CertifiedDomainContract P) (c2 : CertifiedDomainContract Q)
+    (_hSame : c1.entry = c2.entry) : CertifiedDomainContract (P ∧ Q) where
+  entry := c1.entry
+  admitted := c1.admitted
+  theoremProof := And.intro c1.theoremProof c2.theoremProof
+
+/-- Strengthen the empirical probe obligations of a `CertifiedDomainContract`
+while preserving its unbounded domain theorem proof. -/
+def strengthenProbes {P : Prop} (c : CertifiedDomainContract P)
+    (req : List AdversarialProbe)
+    (hAdm : (c.entry.requireProbes req).admitted = true) :
+    CertifiedDomainContract P where
+  entry := c.entry.requireProbes req
+  admitted := hAdm
+  theoremProof := c.theoremProof
+
+/-- Every `CertifiedDomainContract` guarantees zero digest drift between the
+live receipt and the current real-code subject digest. -/
+theorem no_digest_drift {P : Prop} (c : CertifiedDomainContract P) :
+    c.entry.receipt.targetDigest = c.entry.digest := by
+  have hDis := c.discharged
+  unfold RefutationObligation.dischargedBy CodeBoundEntry.codeBinding RefutationReceipt.admitted at hDis
+  simp only [Bool.and_eq_true, beq_iff_eq] at hDis
+  exact hDis.1.1.1.1.2
+
+/-- Every `CertifiedDomainContract` guarantees non-empty production source files
+(excluding mental-model-only proofs). -/
+theorem nonempty_sources {P : Prop} (c : CertifiedDomainContract P) :
+    c.entry.subject.sourceFiles ≠ [] := by
+  have hDis := c.discharged
+  unfold RefutationObligation.dischargedBy CodeBoundEntry.codeBinding
+    RefutationReceipt.admitted CodeSubject.boundToRealCode at hDis
+  intro hEmpty
+  simp [hEmpty] at hDis
+
+/-- Every probe listed in `c.entry.probes` (including `require_probes:`) is
+attested as satisfied in `c.entry.receipt` at `c.entry.digest`. -/
+theorem all_probes_attested {P : Prop} (c : CertifiedDomainContract P) :
+    ∀ p ∈ c.entry.probes,
+      c.entry.receipt.observations.any
+        (fun o => o.probe == p && o.satisfied c.entry.digest) = true := by
+  have hDis := c.discharged
+  unfold RefutationObligation.dischargedBy CodeBoundEntry.codeBinding at hDis
+  simp only [Bool.and_eq_true, List.all_eq_true] at hDis
+  exact hDis.2
+
+/-- Every `CertifiedDomainContract` carries at least one passing live
+differential conformance observation against real code. -/
+theorem has_live_conformance_pass {P : Prop} (c : CertifiedDomainContract P) :
+    c.entry.receipt.observations.any
+      (ProbeObservation.isLiveConformancePass c.entry.digest) = true := by
+  have hDis := c.discharged
+  unfold RefutationObligation.dischargedBy CodeBoundEntry.codeBinding RefutationReceipt.admitted at hDis
+  simp only [Bool.and_eq_true] at hDis
+  exact hDis.1.1.1.2
+
+/-- Every `CertifiedDomainContract` carries at least one active refutation kill
+proving non-vacuity of the conformance oracle. -/
+theorem has_active_refutation_kill {P : Prop} (c : CertifiedDomainContract P) :
+    c.entry.receipt.observations.any
+      (ProbeObservation.isActiveRefutationKill c.entry.digest) = true := by
+  have hDis := c.discharged
+  unfold RefutationObligation.dischargedBy CodeBoundEntry.codeBinding RefutationReceipt.admitted at hDis
+  simp only [Bool.and_eq_true] at hDis
+  exact hDis.1.1.2
+
+end CertifiedDomainContract
+
 end LeanPoo.Object

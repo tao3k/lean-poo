@@ -248,18 +248,33 @@ macro_rules
 
 /-! ## 3. Zero-Boilerplate Direct Real-Code Binding Macros -/
 
+/-- Right-nested conjunction fold over one or more theorem terms for `proves: [...]`. -/
+scoped syntax "proof_conj% " "[" term,* "]" : term
+
+macro_rules
+  | `(proof_conj% [$t:term]) => `($t)
+  | `(proof_conj% [$t:term, $ts:term,*]) =>
+      `(And.intro $t (proof_conj% [$ts,*]))
+
 /-- Attach a live real-code `CodeBoundEntry` directly inside any domain Lean
-proof file (`dev/proofs/lean/*.lean`) in 2–3 lines:
+proof file (`dev/proofs/lean/*.lean`) in 2–4 lines:
 ```lean
 bind_code_contract tierDiskStoreContract
-  entry: Kontinuum.LiveRefutationReceipts.emmuKvTierDiskStoreEntry
+  entry:          Kontinuum.LiveRefutationReceipts.emmuKvTierDiskStoreEntry
+  require_probes: [faultKillProbe "tier-disk-store:inplace-corrupt-self-heal"]
+  proves:         [diskReadWriteRoundtrip, diskCorruptSelfHealSafe]
 ```
 Automatically defines `<name> : CodeBoundEntry`, kernel-proves
-`<name>_admitted : <name>.admitted = true` via `by decide`, and derives
-`<name>_slot_holds : <name>.slotObligationHolds` via
-`CodeBoundEntry.admitted_implies_slot_holds`. -/
+`<name>_admitted : <name>.admitted = true` via `by decide`, derives
+`<name>_slot_holds : <name>.slotObligationHolds`, and when `proves: [...]` is
+given, constructs `<name>Certified : CertifiedDomainContract _` coupling the
+unbounded domain theorem(s) directly to the live real-code receipt. -/
 scoped syntax "bind_code_contract " ident
   " entry: " term : command
+
+scoped syntax "bind_code_contract " ident
+  " entry: " term
+  " proves: " "[" term,+ "]" : command
 
 scoped syntax "bind_code_contract " ident
   " entry: " term
@@ -267,7 +282,17 @@ scoped syntax "bind_code_contract " ident
 
 scoped syntax "bind_code_contract " ident
   " entry: " term
+  " require_probes: " term
+  " proves: " "[" term,+ "]" : command
+
+scoped syntax "bind_code_contract " ident
+  " entry: " term
   " extra_probes: " term : command
+
+scoped syntax "bind_code_contract " ident
+  " entry: " term
+  " extra_probes: " term
+  " proves: " "[" term,+ "]" : command
 
 macro_rules
   | `(bind_code_contract $name entry: $entry) => do
@@ -277,6 +302,16 @@ macro_rules
       theorem $admId : ($name).admitted = true := by decide
       theorem $slotId : ($name).slotObligationHolds :=
         LeanPoo.Object.CodeBoundEntry.admitted_implies_slot_holds $name $admId)
+  | `(bind_code_contract $name entry: $entry proves: [$ts:term,*]) => do
+    let admId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "_admitted")
+    let slotId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "_slot_holds")
+    let certId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "Certified")
+    `(def $name : LeanPoo.Object.CodeBoundEntry := $entry
+      theorem $admId : ($name).admitted = true := by decide
+      theorem $slotId : ($name).slotObligationHolds :=
+        LeanPoo.Object.CodeBoundEntry.admitted_implies_slot_holds $name $admId
+      def $certId :=
+        LeanPoo.Object.CertifiedDomainContract.ofProof $name $admId (proof_conj% [$ts,*]))
   | `(bind_code_contract $name entry: $entry require_probes: $req) => do
     let admId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "_admitted")
     let slotId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "_slot_holds")
@@ -285,6 +320,17 @@ macro_rules
       theorem $admId : ($name).admitted = true := by decide
       theorem $slotId : ($name).slotObligationHolds :=
         LeanPoo.Object.CodeBoundEntry.admitted_implies_slot_holds $name $admId)
+  | `(bind_code_contract $name entry: $entry require_probes: $req proves: [$ts:term,*]) => do
+    let admId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "_admitted")
+    let slotId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "_slot_holds")
+    let certId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "Certified")
+    `(def $name : LeanPoo.Object.CodeBoundEntry :=
+        LeanPoo.Object.CodeBoundEntry.requireProbes $entry $req
+      theorem $admId : ($name).admitted = true := by decide
+      theorem $slotId : ($name).slotObligationHolds :=
+        LeanPoo.Object.CodeBoundEntry.admitted_implies_slot_holds $name $admId
+      def $certId :=
+        LeanPoo.Object.CertifiedDomainContract.ofProof $name $admId (proof_conj% [$ts,*]))
   | `(bind_code_contract $name entry: $entry extra_probes: $extra) => do
     let admId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "_admitted")
     let slotId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "_slot_holds")
@@ -293,6 +339,17 @@ macro_rules
       theorem $admId : ($name).admitted = true := by decide
       theorem $slotId : ($name).slotObligationHolds :=
         LeanPoo.Object.CodeBoundEntry.admitted_implies_slot_holds $name $admId)
+  | `(bind_code_contract $name entry: $entry extra_probes: $extra proves: [$ts:term,*]) => do
+    let admId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "_admitted")
+    let slotId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "_slot_holds")
+    let certId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "Certified")
+    `(def $name : LeanPoo.Object.CodeBoundEntry :=
+        LeanPoo.Object.CodeBoundEntry.withExtraProbes $entry $extra
+      theorem $admId : ($name).admitted = true := by decide
+      theorem $slotId : ($name).slotObligationHolds :=
+        LeanPoo.Object.CodeBoundEntry.admitted_implies_slot_holds $name $admId
+      def $certId :=
+        LeanPoo.Object.CertifiedDomainContract.ofProof $name $admId (proof_conj% [$ts,*]))
 
 /-- Bind a formal `Protocol` directly to a live `CodeBoundEntry` in 3 lines:
 ```lean

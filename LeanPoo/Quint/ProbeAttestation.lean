@@ -172,6 +172,7 @@ structure DomainProofBinding where
   declName : String
   entryRef : String
   entryBaseIdent : String
+  hasTheoremWitness : Bool := false
   deriving DecidableEq, Repr
 
 private inductive BindTok where
@@ -235,6 +236,26 @@ private def findEntryRefAfter (limit : Nat) : List BindTok → Option (String ×
       | 0 => none
       | n + 1 => findEntryRefAfter n rest
 
+private def isDeclBoundaryWord (w : String) : Bool :=
+  w == "bind_code_contract" || w == "bind_code_protocol" ||
+  w == "def_code_contract_suite" || w == "theorem" || w == "lemma" ||
+  w == "def" || w == "structure" || w == "inductive" ||
+  w == "namespace" || w == "end" || w == "section"
+
+private def hasProvesClauseAhead (limit : Nat) : List BindTok → Bool
+  | [] => false
+  | .word "proves:" :: _ => true
+  | .word w :: rest =>
+      if isDeclBoundaryWord w then false
+      else
+        match limit with
+        | 0 => false
+        | n + 1 => hasProvesClauseAhead n rest
+  | _ :: rest =>
+      match limit with
+      | 0 => false
+      | n + 1 => hasProvesClauseAhead n rest
+
 private partial def scanDomainBindings (acc : List DomainProofBinding) :
     List BindTok → List DomainProofBinding
   | [] => acc.reverse
@@ -245,7 +266,8 @@ private partial def scanDomainBindings (acc : List DomainProofBinding) :
             { kind := .codeContract
               declName := declName
               entryRef := ref
-              entryBaseIdent := trailingIdent ref }
+              entryBaseIdent := trailingIdent ref
+              hasTheoremWitness := hasProvesClauseAhead 48 rest' }
           scanDomainBindings (b :: acc) rest'
       | none => scanDomainBindings acc rest
   | .word "bind_code_protocol" :: .word declName :: rest =>
@@ -255,7 +277,8 @@ private partial def scanDomainBindings (acc : List DomainProofBinding) :
             { kind := .codeProtocol
               declName := declName
               entryRef := ref
-              entryBaseIdent := trailingIdent ref }
+              entryBaseIdent := trailingIdent ref
+              hasTheoremWitness := hasProvesClauseAhead 48 rest' }
           scanDomainBindings (b :: acc) rest'
       | none => scanDomainBindings acc rest
   | _ :: rest => scanDomainBindings acc rest
@@ -265,10 +288,17 @@ domain Lean 4 proof source file (skipping comments and string literals). -/
 def parseDomainProofBindings (source : String) : List DomainProofBinding :=
   scanDomainBindings [] (lexBindSource [] source.toList)
 
-/-- Diagnostic reported when a suite target is not bound inside any domain Lean
-proof file under `--audit-proof-dir`. -/
+/-- Diagnostic reported by the bidirectional domain proof-binding audit:
+- `unboundSuiteTarget`: a suite target in `refutation-suite.tsv` is not bound in
+  any domain Lean proof file.
+- `danglingDomainBinding`: a domain Lean proof file binds an `<ident>Entry` that
+  does not match any live target in `refutation-suite.tsv`.
+- `missingTheoremWitness`: when `requireWitness = true`, a domain binding omits
+  `proves: [...]` coupling to unbounded Lean domain theorems. -/
 inductive ProofBindingAuditIssue where
   | unboundSuiteTarget (targetName expectedEntryIdent : String)
+  | danglingDomainBinding (filePath declName entryRef : String)
+  | missingTheoremWitness (filePath declName entryRef : String)
   deriving DecidableEq, Repr
 
 /-- Expected `<ident>Entry` symbol emitted by `ReceiptBridge` for `targetName`. -/
@@ -282,39 +312,115 @@ def targetHasDomainBinding (targetName : String)
   let expected := expectedEntryIdentForTarget targetName
   bindings.any fun pb => pb.2.entryBaseIdent == expected
 
-/-- Audit that EVERY suite target name in `targetNames` is actively bound via
-`bind_code_contract` or `bind_code_protocol` in at least one domain Lean proof file. -/
+/-- Check whether a domain binding `b` references a live target in `targetNames`. -/
+def bindingMatchesSuiteTarget (targetNames : List String)
+    (b : DomainProofBinding) : Bool :=
+  targetNames.any fun t => expectedEntryIdentForTarget t == b.entryBaseIdent
+
+/-- Bidirectionally audit `targetNames` (from `refutation-suite.tsv`) against
+domain proof `bindings` (from `--audit-proof-dir`):
+1. Every suite target must be bound in at least one domain Lean file.
+2. Every domain binding must reference a live suite target (zero dangling refs).
+3. When `requireWitness = true`, every domain binding must attach `proves: [...]`. -/
 def auditDomainProofBindings (targetNames : List String)
-    (bindings : List (String × DomainProofBinding)) : List ProofBindingAuditIssue :=
-  targetNames.filterMap fun t =>
-    if targetHasDomainBinding t bindings then
-      none
-    else
-      some (.unboundSuiteTarget t (expectedEntryIdentForTarget t))
+    (bindings : List (String × DomainProofBinding))
+    (requireWitness : Bool := false) : List ProofBindingAuditIssue :=
+  let unbound := targetNames.filterMap fun t =>
+    if targetHasDomainBinding t bindings then none
+    else some (.unboundSuiteTarget t (expectedEntryIdentForTarget t))
+  let dangling := bindings.filterMap fun pb =>
+    if bindingMatchesSuiteTarget targetNames pb.2 then none
+    else some (.danglingDomainBinding pb.1 pb.2.declName pb.2.entryRef)
+  let missingWitness :=
+    if !requireWitness then []
+    else bindings.filterMap fun pb =>
+      if pb.2.hasTheoremWitness then none
+      else some (.missingTheoremWitness pb.1 pb.2.declName pb.2.entryRef)
+  unbound ++ dangling ++ missingWitness
 
 /-! ### Kernel-Proved Domain Proof-Binding Audit Theorems -/
 
-/-- Soundness: any suite target lacking a matching `bind_code_contract` /
+/-- Forward soundness: any suite target lacking a matching `bind_code_contract` /
 `bind_code_protocol` in scanned domain proof files is deterministically caught. -/
 theorem auditDomainProofBindings_rejects_unbound (target : String)
     (targetNames : List String) (bindings : List (String × DomainProofBinding))
+    (requireWitness : Bool)
     (hMem : target ∈ targetNames)
     (hUnbound : targetHasDomainBinding target bindings = false) :
     ProofBindingAuditIssue.unboundSuiteTarget target (expectedEntryIdentForTarget target) ∈
-      auditDomainProofBindings targetNames bindings := by
+      auditDomainProofBindings targetNames bindings requireWitness := by
   unfold auditDomainProofBindings
+  apply List.mem_append_left
+  apply List.mem_append_left
   rw [List.mem_filterMap]
   exact ⟨target, hMem, by simp [hUnbound]⟩
 
-/-- Completeness: when every target has a matching domain proof binding, the
-domain proof-binding coverage audit succeeds with zero issues. -/
+/-- Reverse soundness: any stale/dangling domain binding whose `entry:` does not
+correspond to a live target in `refutation-suite.tsv` is deterministically caught. -/
+theorem auditDomainProofBindings_rejects_dangling (filePath : String)
+    (b : DomainProofBinding) (targetNames : List String)
+    (bindings : List (String × DomainProofBinding)) (requireWitness : Bool)
+    (hMem : (filePath, b) ∈ bindings)
+    (hDangling : bindingMatchesSuiteTarget targetNames b = false) :
+    ProofBindingAuditIssue.danglingDomainBinding filePath b.declName b.entryRef ∈
+      auditDomainProofBindings targetNames bindings requireWitness := by
+  unfold auditDomainProofBindings
+  apply List.mem_append_left
+  apply List.mem_append_right
+  rw [List.mem_filterMap]
+  exact ⟨(filePath, b), hMem, by simp [hDangling]⟩
+
+/-- Witness soundness: when `requireWitness = true`, any domain binding without
+`proves: [...]` theorem coupling is deterministically caught. -/
+theorem auditDomainProofBindings_rejects_missing_witness (filePath : String)
+    (b : DomainProofBinding) (targetNames : List String)
+    (bindings : List (String × DomainProofBinding))
+    (hMem : (filePath, b) ∈ bindings)
+    (hNoWit : b.hasTheoremWitness = false) :
+    ProofBindingAuditIssue.missingTheoremWitness filePath b.declName b.entryRef ∈
+      auditDomainProofBindings targetNames bindings true := by
+  unfold auditDomainProofBindings
+  apply List.mem_append_right
+  simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  rw [List.mem_filterMap]
+  exact ⟨(filePath, b), hMem, by simp [hNoWit]⟩
+
+/-- Completeness: when every suite target is bound, every domain binding matches
+a live suite target, and (if required) every binding carries a theorem witness,
+the bidirectional audit returns zero issues. -/
 theorem auditDomainProofBindings_accepts_when_all_bound
     (targetNames : List String) (bindings : List (String × DomainProofBinding))
-    (hAll : ∀ t ∈ targetNames, targetHasDomainBinding t bindings = true) :
-    auditDomainProofBindings targetNames bindings = [] := by
+    (requireWitness : Bool)
+    (hAll : ∀ t ∈ targetNames, targetHasDomainBinding t bindings = true)
+    (hNoDangling : ∀ pb ∈ bindings, bindingMatchesSuiteTarget targetNames pb.2 = true)
+    (hWitness : requireWitness = true → ∀ pb ∈ bindings, pb.2.hasTheoremWitness = true) :
+    auditDomainProofBindings targetNames bindings requireWitness = [] := by
   unfold auditDomainProofBindings
-  rw [List.filterMap_eq_nil_iff]
-  intro t hMem
-  simp [hAll t hMem]
+  have h1 : (targetNames.filterMap fun t =>
+      if targetHasDomainBinding t bindings then none
+      else some (ProofBindingAuditIssue.unboundSuiteTarget t (expectedEntryIdentForTarget t))) = [] := by
+    rw [List.filterMap_eq_nil_iff]
+    intro t hMem
+    simp [hAll t hMem]
+  have h2 : (bindings.filterMap fun pb =>
+      if bindingMatchesSuiteTarget targetNames pb.2 then none
+      else some (ProofBindingAuditIssue.danglingDomainBinding pb.1 pb.2.declName pb.2.entryRef)) = [] := by
+    rw [List.filterMap_eq_nil_iff]
+    intro pb hMem
+    simp [hNoDangling pb hMem]
+  have h3 : (if !requireWitness then ([] : List ProofBindingAuditIssue)
+      else bindings.filterMap fun pb =>
+        if pb.2.hasTheoremWitness then none
+        else some (ProofBindingAuditIssue.missingTheoremWitness pb.1 pb.2.declName pb.2.entryRef)) = [] := by
+    cases requireWitness with
+    | false => rfl
+    | true =>
+        simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+        rw [List.filterMap_eq_nil_iff]
+        intro pb hMem
+        simp [hWitness rfl pb hMem]
+  dsimp only
+  rw [h1, h2, h3]
+  rfl
 
 end LeanPoo.Quint

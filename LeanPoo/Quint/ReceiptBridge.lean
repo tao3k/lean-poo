@@ -575,11 +575,11 @@ private partial def collectLeanFilesRec (dir : System.FilePath) : IO (List Syste
   pure out
 
 /-- Recursively audit a domain Lean proof directory (`--audit-proof-dir`),
-requiring EVERY suite target in `manifestPath` to be actively bound via
-`bind_code_contract` or `bind_code_protocol` inside at least one non-excluded
-domain proof file. -/
+enforcing bidirectional coupling between `manifestPath` and non-excluded domain
+proof files (zero unbound suite targets, zero dangling domain bindings, and
+optional `--require-theorem-witness` enforcement for `proves: [...]`). -/
 def runDomainProofBindingAudit (root : System.FilePath) (proofDir manifestPath : String)
-    (excludePaths : List String := []) : IO UInt32 := do
+    (excludePaths : List String := []) (requireWitness : Bool := false) : IO UInt32 := do
   let t0 ← IO.monoMsNow
   let manifestTxt ← IO.FS.readFile (resolveUnderRoot root manifestPath)
   let entries := parseRefuteSuiteManifest manifestTxt
@@ -599,78 +599,86 @@ def runDomainProofBindingAudit (root : System.FilePath) (proofDir manifestPath :
       boundFileCount := boundFileCount + 1
       for b in found do
         bindings := bindings ++ [(s, b)]
-  let issues := auditDomainProofBindings targetNames bindings
+  let issues := auditDomainProofBindings targetNames bindings requireWitness
+  let witnessedCount := (bindings.filter fun pb => pb.2.hasTheoremWitness).length
   for iss in issues do
     match iss with
     | .unboundSuiteTarget t expected =>
         IO.eprintln s!"[PROOF-BINDING-AUDIT] unbound_suite_target target={t} expected_entry={expected}"
+    | .danglingDomainBinding fp decl ref =>
+        IO.eprintln s!"[PROOF-BINDING-AUDIT] dangling_domain_binding file={fp} decl={decl} entry={ref}"
+    | .missingTheoremWitness fp decl ref =>
+        IO.eprintln s!"[PROOF-BINDING-AUDIT] missing_theorem_witness file={fp} decl={decl} entry={ref}"
   let elapsed := (← IO.monoMsNow) - t0
-  IO.println s!"LEANPOO_PROOF_BINDING_AUDIT_SUMMARY dir={proofDir} files_scanned={allFiles.length} bound_files={boundFileCount} bindings={bindings.length} targets={targetNames.length} unbound={issues.length} elapsed_ms={elapsed}"
+  IO.println s!"LEANPOO_PROOF_BINDING_AUDIT_SUMMARY dir={proofDir} files_scanned={allFiles.length} bound_files={boundFileCount} bindings={bindings.length} theorem_backed={witnessedCount} targets={targetNames.length} issues={issues.length} elapsed_ms={elapsed}"
   pure (if issues.isEmpty then 0 else 1)
 
 /-- Standalone `--audit-code-contracts` CLI entrypoint. -/
 def runAuditCodeContractsCli (args : List String) : IO UInt32 := do
-  let rec parse (leanFile manifestPath rootDir : String) (strictDigests : Bool)
+  let rec parse (leanFile manifestPath rootDir : String) (strictDigests requireWitness : Bool)
       (proofDir? : Option String) (excludeProofs : List String) :
-      List String → IO (String × String × String × Bool × Option String × List String)
-    | [] => pure (leanFile, manifestPath, rootDir, strictDigests, proofDir?, excludeProofs.reverse)
-    | "--audit-code-contracts" :: v :: rest => parse v manifestPath rootDir strictDigests proofDir? excludeProofs rest
-    | "--refute-suite" :: v :: rest => parse leanFile v rootDir strictDigests proofDir? excludeProofs rest
-    | "--root" :: v :: rest => parse leanFile manifestPath v strictDigests proofDir? excludeProofs rest
-    | "--audit-proof-dir" :: v :: rest => parse leanFile manifestPath rootDir strictDigests (some v) excludeProofs rest
-    | "--exclude-proof" :: v :: rest => parse leanFile manifestPath rootDir strictDigests proofDir? (v :: excludeProofs) rest
-    | "--allow-placeholder-digests" :: rest => parse leanFile manifestPath rootDir false proofDir? excludeProofs rest
+      List String → IO (String × String × String × Bool × Bool × Option String × List String)
+    | [] => pure (leanFile, manifestPath, rootDir, strictDigests, requireWitness, proofDir?, excludeProofs.reverse)
+    | "--audit-code-contracts" :: v :: rest => parse v manifestPath rootDir strictDigests requireWitness proofDir? excludeProofs rest
+    | "--refute-suite" :: v :: rest => parse leanFile v rootDir strictDigests requireWitness proofDir? excludeProofs rest
+    | "--root" :: v :: rest => parse leanFile manifestPath v strictDigests requireWitness proofDir? excludeProofs rest
+    | "--audit-proof-dir" :: v :: rest => parse leanFile manifestPath rootDir strictDigests requireWitness (some v) excludeProofs rest
+    | "--exclude-proof" :: v :: rest => parse leanFile manifestPath rootDir strictDigests requireWitness proofDir? (v :: excludeProofs) rest
+    | "--require-theorem-witness" :: rest => parse leanFile manifestPath rootDir strictDigests true proofDir? excludeProofs rest
+    | "--allow-placeholder-digests" :: rest => parse leanFile manifestPath rootDir false requireWitness proofDir? excludeProofs rest
     | other :: _ => throw (IO.userError s!"Unknown audit-code-contracts CLI flag: {other}")
-  let (leanFile, manifestPath, rootDir, strictDigests, proofDir?, excludeProofs) ←
-    parse "" "" "." true none [] args
+  let (leanFile, manifestPath, rootDir, strictDigests, requireWitness, proofDir?, excludeProofs) ←
+    parse "" "" "." true false none [] args
   if leanFile.isEmpty || manifestPath.isEmpty then
-    IO.eprintln "Usage: leanpoo-quint --audit-code-contracts <file.lean> --refute-suite <manifest.tsv> [--root <dir>] [--audit-proof-dir <dir>] [--exclude-proof <file.lean>] [--allow-placeholder-digests]"
+    IO.eprintln "Usage: leanpoo-quint --audit-code-contracts <file.lean> --refute-suite <manifest.tsv> [--root <dir>] [--audit-proof-dir <dir>] [--exclude-proof <file.lean>] [--require-theorem-witness] [--allow-placeholder-digests]"
     return 2
   let root := System.FilePath.mk rootDir
   let rc1 ← runCodeContractCrossAudit root leanFile manifestPath strictDigests
   if rc1 != 0 then
     return rc1
   if let some pDir := proofDir? then
-    return (← runDomainProofBindingAudit root pDir manifestPath (leanFile :: excludeProofs))
+    return (← runDomainProofBindingAudit root pDir manifestPath (leanFile :: excludeProofs) requireWitness)
   pure 0
 
 /-- Wrapper around `--refute-suite` supporting `--emit-receipts <out.lean>`,
 `--receipt-namespace <Ns>`, `--spdx`, `--audit-lean <file.lean>`,
-`--audit-proof-dir <dir>`, `--exclude-proof <file.lean>`, and
-`--allow-placeholder-digests`. -/
+`--audit-proof-dir <dir>`, `--exclude-proof <file.lean>`,
+`--require-theorem-witness`, and `--allow-placeholder-digests`. -/
 def runRefuteSuiteBridgeCli (args : List String) : IO UInt32 := do
   let rec splitFlags (manifestPath rootDir receiptNs : String)
       (emitPath? auditLean? proofDir? : Option String) (excludeProofs : List String)
-      (spdx strictDigests : Bool) (coreArgs : List String) :
+      (spdx strictDigests requireWitness : Bool) (coreArgs : List String) :
       List String →
         IO (String × String × String × Option String × Option String × Option String ×
-            List String × Bool × Bool × List String)
+            List String × Bool × Bool × Bool × List String)
     | [] =>
         pure (manifestPath, rootDir, receiptNs, emitPath?, auditLean?, proofDir?,
-              excludeProofs.reverse, spdx, strictDigests, coreArgs.reverse)
+              excludeProofs.reverse, spdx, strictDigests, requireWitness, coreArgs.reverse)
     | "--emit-receipts" :: v :: rest =>
-        splitFlags manifestPath rootDir receiptNs (some v) auditLean? proofDir? excludeProofs spdx strictDigests coreArgs rest
+        splitFlags manifestPath rootDir receiptNs (some v) auditLean? proofDir? excludeProofs spdx strictDigests requireWitness coreArgs rest
     | "--receipt-namespace" :: v :: rest =>
-        splitFlags manifestPath rootDir v emitPath? auditLean? proofDir? excludeProofs spdx strictDigests coreArgs rest
+        splitFlags manifestPath rootDir v emitPath? auditLean? proofDir? excludeProofs spdx strictDigests requireWitness coreArgs rest
     | "--audit-lean" :: v :: rest =>
-        splitFlags manifestPath rootDir receiptNs emitPath? (some v) proofDir? excludeProofs spdx strictDigests coreArgs rest
+        splitFlags manifestPath rootDir receiptNs emitPath? (some v) proofDir? excludeProofs spdx strictDigests requireWitness coreArgs rest
     | "--audit-proof-dir" :: v :: rest =>
-        splitFlags manifestPath rootDir receiptNs emitPath? auditLean? (some v) excludeProofs spdx strictDigests coreArgs rest
+        splitFlags manifestPath rootDir receiptNs emitPath? auditLean? (some v) excludeProofs spdx strictDigests requireWitness coreArgs rest
     | "--exclude-proof" :: v :: rest =>
-        splitFlags manifestPath rootDir receiptNs emitPath? auditLean? proofDir? (v :: excludeProofs) spdx strictDigests coreArgs rest
+        splitFlags manifestPath rootDir receiptNs emitPath? auditLean? proofDir? (v :: excludeProofs) spdx strictDigests requireWitness coreArgs rest
+    | "--require-theorem-witness" :: rest =>
+        splitFlags manifestPath rootDir receiptNs emitPath? auditLean? proofDir? excludeProofs spdx strictDigests true coreArgs rest
     | "--spdx" :: rest =>
-        splitFlags manifestPath rootDir receiptNs emitPath? auditLean? proofDir? excludeProofs true strictDigests coreArgs rest
+        splitFlags manifestPath rootDir receiptNs emitPath? auditLean? proofDir? excludeProofs true strictDigests requireWitness coreArgs rest
     | "--allow-placeholder-digests" :: rest =>
-        splitFlags manifestPath rootDir receiptNs emitPath? auditLean? proofDir? excludeProofs spdx false coreArgs rest
+        splitFlags manifestPath rootDir receiptNs emitPath? auditLean? proofDir? excludeProofs spdx false requireWitness coreArgs rest
     | "--refute-suite" :: v :: rest =>
-        splitFlags v rootDir receiptNs emitPath? auditLean? proofDir? excludeProofs spdx strictDigests (v :: "--refute-suite" :: coreArgs) rest
+        splitFlags v rootDir receiptNs emitPath? auditLean? proofDir? excludeProofs spdx strictDigests requireWitness (v :: "--refute-suite" :: coreArgs) rest
     | "--root" :: v :: rest =>
-        splitFlags manifestPath v receiptNs emitPath? auditLean? proofDir? excludeProofs spdx strictDigests (v :: "--root" :: coreArgs) rest
+        splitFlags manifestPath v receiptNs emitPath? auditLean? proofDir? excludeProofs spdx strictDigests requireWitness (v :: "--root" :: coreArgs) rest
     | a :: rest =>
-        splitFlags manifestPath rootDir receiptNs emitPath? auditLean? proofDir? excludeProofs spdx strictDigests (a :: coreArgs) rest
+        splitFlags manifestPath rootDir receiptNs emitPath? auditLean? proofDir? excludeProofs spdx strictDigests requireWitness (a :: coreArgs) rest
   let (manifestPath, rootDir, receiptNs, emitPath?, auditLean?, proofDir?,
-       excludeProofs, spdx, strictDigests, coreArgs) ←
-    splitFlags "" "." "LiveRefutationReceipts" none none none [] false true [] args
+       excludeProofs, spdx, strictDigests, requireWitness, coreArgs) ←
+    splitFlags "" "." "LiveRefutationReceipts" none none none [] false true false [] args
   let (rc, outcomes) ← runRefuteSuiteCliWithOutcomes coreArgs
   if rc != 0 then
     return rc
@@ -697,7 +705,7 @@ def runRefuteSuiteBridgeCli (args : List String) : IO UInt32 := do
       (match emitPath? with | some p => [p] | none => []) ++
       (match auditLean? with | some p => [p] | none => []) ++
       excludeProofs
-    let bindRc ← runDomainProofBindingAudit root pDir manifestPath excl
+    let bindRc ← runDomainProofBindingAudit root pDir manifestPath excl requireWitness
     if bindRc != 0 then
       return bindRc
   pure 0
