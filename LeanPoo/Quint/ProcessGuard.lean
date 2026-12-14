@@ -64,11 +64,12 @@ def sampleGroupRssKb (pgid : UInt32) : IO Nat := do
 /-- Execute `cmd args` under strict POSIX process-group supervision, wall-clock
 timeout, aggregate RSS watchdog, and heap/thread caps. -/
 def runGuardedProcess (policy : GuardPolicy) (cmd : String) (args : Array String)
-    (cwd? : Option System.FilePath := none) : IO GuardedOutput := do
+    (cwd? : Option System.FilePath := none)
+    (extraEnv : Array (String × Option String) := #[]) : IO GuardedOutput := do
   let envVars : Array (String × Option String) :=
     #[ ("NODE_OPTIONS", some s!"--max-old-space-size={policy.nodeHeapMb}"),
        ("RAYON_NUM_THREADS", some (toString (max 1 policy.rayonThreads))),
-       ("JAVA_TOOL_OPTIONS", some s!"-Xmx{policy.jvmHeapMb}m") ]
+       ("JAVA_TOOL_OPTIONS", some s!"-Xmx{policy.jvmHeapMb}m") ] ++ extraEnv
   let t0 ← IO.monoMsNow
   let child ← IO.Process.spawn
     { cmd := cmd

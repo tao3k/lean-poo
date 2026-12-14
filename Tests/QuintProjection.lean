@@ -1,5 +1,7 @@
 import LeanPoo.Quint.Emit
 import LeanPoo.Quint.Loader
+import LeanPoo.Quint.LeanDag
+import LeanPoo.Quint.Conformance
 import Examples.QuintProjection
 
 /-!
@@ -386,6 +388,56 @@ private def multiModJobs : List LeanPoo.Quint.QuintCheckJob :=
 #guard multiModJobs.any (fun j => j.mainModule? == some "ext_over_existing" && j.backend == .test)
 #guard multiModJobs.any (fun j => j.mainModule? == some "comp_ext" && j.backend == .test)
 
+-- Regression: Lean 4 import scanner (`scanLeanImports`), topological wave planner
+-- (`planLeanWaves`), and transitive closure filtering (`filterWithTransitiveDeps`).
+private def sampleLeanSrc : String :=
+  "/- leading /- nested -/ comment\n" ++
+  "   import FakeInComment -/\n" ++
+  "-- import FakeInLineComment\n" ++
+  "import LeanPoo.Quint.Spec\n" ++
+  "public import Std.Data.HashMap\n" ++
+  "import LocalBase\n" ++
+  "def x : Nat := 1\n" ++
+  "import NotInHeader\n"
+
+#guard LeanPoo.Quint.scanLeanImports sampleLeanSrc ==
+  ["LeanPoo.Quint.Spec", "Std.Data.HashMap", "LocalBase"]
+
+private def sampleLeanNodes : List LeanPoo.Quint.LeanNode :=
+  [ { relPath := "Base.lean", moduleName := "Base", imports := ["LeanPoo.Quint.Spec"] },
+    { relPath := "Mid.lean", moduleName := "Mid", imports := ["Base", "Std"] },
+    { relPath := "Top.lean", moduleName := "Top", imports := ["Mid"] },
+    { relPath := "Ext.lean", moduleName := "Ext", imports := ["MissingExternalLib"] },
+    { relPath := "ExtDown.lean", moduleName := "ExtDown", imports := ["Ext"] } ]
+
+private def sampleLeanPlan : LeanPoo.Quint.LeanDagPlan :=
+  LeanPoo.Quint.planLeanWaves sampleLeanNodes
+    (fun m => m == "LeanPoo.Quint.Spec" || m == "Std")
+
+#guard sampleLeanPlan.waves.length == 3
+#guard (sampleLeanPlan.waves.map (fun w => w.map (·.moduleName))) == [["Base"], ["Mid"], ["Top"]]
+#guard sampleLeanPlan.externalMissing.length == 2
+#guard sampleLeanPlan.cyclic.isEmpty
+
+private def sampleClosure : List LeanPoo.Quint.LeanNode :=
+  LeanPoo.Quint.filterWithTransitiveDeps sampleLeanNodes (fun nd => nd.moduleName == "Mid")
+
+#guard (sampleClosure.map (·.moduleName)) == ["Base", "Mid"]
+
+-- Regression: anti-confirmation-bias conformance & unique fault-injection guards.
+#guard LeanPoo.Quint.conformanceCampaignPassed
+  [{ traceIndex := 0, quintGenerated := true, implExitZero := true }] == true
+#guard LeanPoo.Quint.conformanceCampaignPassed
+  [ { traceIndex := 0, quintGenerated := true, implExitZero := true },
+    { traceIndex := 1, quintGenerated := true, implExitZero := false } ] == false
+#guard LeanPoo.Quint.applyUniqueFault "a + b" "a" "c" == some "c + b"
+#guard LeanPoo.Quint.applyUniqueFault "a + a" "a" "c" == none
+#guard LeanPoo.Quint.applyUniqueFault "x + y" "z" "c" == none
+#guard LeanPoo.Quint.faultCampaignPassed true
+  [{ caseName := "t1", uniqueAnchor := true, oracleRejectedFault := true }] == true
+#guard LeanPoo.Quint.faultCampaignPassed true
+  [{ caseName := "t1", uniqueAnchor := true, oracleRejectedFault := false }] == false
+
 #print axioms beginAcquire_frame_disjoint
 #print axioms mutantForgetOddSeq_preserves_oracle
 #print axioms product_ledger_actions_frame_audit_vars
@@ -398,5 +450,13 @@ private def multiModJobs : List LeanPoo.Quint.QuintCheckJob :=
 #print axioms LeanPoo.Quint.quint_cache_invalidated_by_step_change
 #print axioms LeanPoo.Quint.jobGuard_trace_sound
 #print axioms LeanPoo.Quint.QntArtifact.toCheckJobs_extension_companions_len
+#print axioms LeanPoo.Quint.lean_cache_admitted_reuse
+#print axioms LeanPoo.Quint.lean_cache_invalidated_by_source_change
+#print axioms LeanPoo.Quint.lean_cache_invalidated_by_deps_change
+#print axioms LeanPoo.Quint.topoWavePartition_deps_resolved
+#print axioms LeanPoo.Quint.planLeanWaves_complete
+#print axioms LeanPoo.Quint.conformance_sound_rejects_divergence
+#print axioms LeanPoo.Quint.applyUniqueFault_rejects_ambiguous_or_missing
+#print axioms LeanPoo.Quint.fault_campaign_sound_rejects_surviving_mutant
 
 end LeanPoo.Tests.QuintProjection

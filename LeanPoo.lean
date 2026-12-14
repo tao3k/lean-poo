@@ -468,3 +468,5 @@ import LeanPoo.Quint.Cache
 import LeanPoo.Quint.Loader
 import LeanPoo.Quint.ProcessGuard
 import LeanPoo.Quint.Runner
+import LeanPoo.Quint.LeanDag
+import LeanPoo.Quint.Conformance
