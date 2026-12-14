@@ -237,6 +237,31 @@ private def extTestText : String := extTestSpec.emitModule
 -- Regression: delta positive module re-exports base and mutant propagates external imports.
 #guard (fixedArgDeltaText.splitOn "export fixed_arg_base.*").length == 2
 
+-- Regression: overriding an `includeInStep := false` action called via `stepCalls`
+-- rewrites those `stepCalls` arms to `<action>__mut(...)` inside delta mutants.
+private def stepCallSpec : QntSpec :=
+  QntSpec.stack
+    [ QntSpec.addVars [{ name := "score", ty := .int, init := .int 0 }],
+      QntSpec.addActions
+        [ { name := "probe",
+            params := [{ name := "v", ty := .int }],
+            guards := [QntExpr.gt (QntExpr.var "v") (.int 0)],
+            updates := [("score", QntExpr.var "v")],
+            includeInStep := false } ],
+      QntSpec.addStepCalls [.call "probe" [.int 1], .call "probe" [.int (-1)]],
+      QntSpec.addInvariants [{ name := "invPos", expr := QntExpr.ge (QntExpr.var "score") (.int 0) }] ]
+    (QntSpec.empty "step_call_pos")
+
+private def stepCallMutant : QntSpec :=
+  QntSpec.deriveMutant stepCallSpec "step_call_neg"
+    [QntSpec.dropActionGuard "probe" 0]
+
+private def stepCallDeltaText : String :=
+  LeanPoo.Quint.emitDeltaSuite "" "step_call_base" stepCallSpec [stepCallMutant]
+
+#guard (stepCallDeltaText.splitOn "probe__mut(1),").length == 2
+#guard (stepCallDeltaText.splitOn "probe__mut(-1),").length == 2
+
 -- Regression: red-team mutant soundness guard rejects parse/type errors and accepts genuine violations.
 #guard !(LeanPoo.Quint.isGenuineQuintViolation 1 "" "Error [QNT404]: Name 'X' not found\nerror: parsing failed")
 #guard !(LeanPoo.Quint.isGenuineQuintViolation 0 "[ok] No violation found" "")

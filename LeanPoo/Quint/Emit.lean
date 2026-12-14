@@ -361,7 +361,15 @@ private def emitDeltaMutantChild (baseName : String) (positive mutant : QntSpec)
     else
       let resolvedStepActs := mutant.stepActions.map (fun a =>
         if overriddenNames.contains a.name then { a with name := a.name ++ "__mut" } else a)
-      let callArms := mutant.stepCalls.map (fun e => s!"    {e.emit},")
+      let resolveStepCall : QntExpr → QntExpr
+        | .call fn args =>
+            if overriddenNames.contains fn then .call (fn ++ "__mut") args
+            else .call fn args
+        | .var nm =>
+            if overriddenNames.contains nm then .var (nm ++ "__mut")
+            else .var nm
+        | other => other
+      let callArms := mutant.stepCalls.map (fun e => s!"    {(resolveStepCall e).emit},")
       let allArms := resolvedStepActs.map emitStepArm ++ callArms
       if allArms.isEmpty then "  action step = false"
       else
