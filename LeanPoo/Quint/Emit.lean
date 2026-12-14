@@ -141,10 +141,17 @@ private def emitStepArm (act : QntAction) : String :=
   if act.params.isEmpty then
     s!"    {act.name},"
   else
-    let binds := act.params.map (fun p => s!"      nondet {p.name} = oneOf({p.domain.emit})")
-    let argList := joinWith ", " (act.params.map QntParam.name)
-    let inner := joinWith "\n" (binds ++ [s!"      {act.name}({argList})"])
-    s!"    \{\n{inner}\n    },"
+    let nondets := act.params.filter (fun p => p.fixedArg.isNone)
+    let argList := joinWith ", " (act.params.map (fun p =>
+      match p.fixedArg with
+      | some e => e.emit
+      | none => p.name))
+    if nondets.isEmpty then
+      s!"    {act.name}({argList}),"
+    else
+      let binds := nondets.map (fun p => s!"      nondet {p.name} = oneOf({p.domain.emit})")
+      let inner := joinWith "\n" (binds ++ [s!"      {act.name}({argList})"])
+      s!"    \{\n{inner}\n    },"
 
 partial def QntRunStep.emit : QntRunStep → String
   | .call nm args =>
@@ -214,13 +221,107 @@ def QntSpec.emitModule (spec : QntSpec) : String :=
   s!"module {spec.moduleName} \{\n{joinWith "\n\n" sections}\n}"
 
 /-- Emit a complete Quint file containing the positive module and all derived
-red-team negative mutant modules. -/
+red-team negative mutant modules as standalone modules. -/
 def emitSuite (headerComment : String) (positive : QntSpec) (mutants : List QntSpec) : String :=
   let modules := (positive :: mutants).map QntSpec.emitModule
   if headerComment.isEmpty then
     joinWith "\n\n" modules ++ "\n"
   else
     headerComment ++ "\n\n" ++ joinWith "\n\n" modules ++ "\n"
+
+/-- Emit the shared base module for `emitDeltaSuite` (declares all types,
+constants, state variables, `pure def`s, `init`, positive actions, `baseStep`,
+invariants, and `invAll`, leaving `step` to child modules to avoid `QNT101`). -/
+def QntSpec.emitSharedBaseModule (baseName : String) (spec : QntSpec) : String :=
+  let importBlock := spec.imports.map (fun i => s!"  {i.spec}")
+  let typeBlock := spec.typeAliases.map (fun t => s!"  type {t.name} = {t.target.emit}")
+  let constBlock := spec.consts.map (fun c => s!"  pure val {c.name} = {c.value.emit}")
+  let varBlock := spec.vars.map (fun v => s!"  var {v.name}: {v.ty.emit}")
+  let pureDefBlock := spec.pureDefs.map QntPureDef.emit
+  let initLines := spec.vars.map (fun v => s!"    {v.name}' = {v.init.emit},")
+  let initBlock :=
+    if initLines.isEmpty then "  action init = true"
+    else s!"  action init = all \{\n{joinWith "\n" initLines}\n  }"
+  let helperBlock := spec.helpers.map (fun h => s!"  {h}")
+  let actionBlocks := spec.actions.map (QntAction.emit spec)
+  let activeStepActions := spec.stepActions
+  let baseStepBlock :=
+    if activeStepActions.isEmpty then "  action baseStep = false"
+    else
+      let arms := joinWith "\n" (activeStepActions.map emitStepArm)
+      s!"  action baseStep = any \{\n{arms}\n  }"
+  let invBlocks := spec.invariants.map (fun i => s!"  val {i.name} = {i.expr.emit}")
+  let invAllBlock :=
+    if spec.invariants.isEmpty then "  val invAll = true"
+    else
+      let names := joinWith "\n" (spec.invariants.map (fun i => s!"    {i.name},"))
+      s!"  val invAll = all \{\n{names}\n  }"
+  let sections : List String :=
+    (if importBlock.isEmpty then [] else [joinWith "\n" importBlock]) ++
+    (if typeBlock.isEmpty then [] else [joinWith "\n" typeBlock]) ++
+    (if constBlock.isEmpty then [] else [joinWith "\n" constBlock]) ++
+    (if varBlock.isEmpty then [] else [joinWith "\n" varBlock]) ++
+    pureDefBlock ++
+    [initBlock] ++
+    (if helperBlock.isEmpty then [] else [joinWith "\n" helperBlock]) ++
+    actionBlocks ++
+    [baseStepBlock] ++
+    (if invBlocks.isEmpty then [] else [joinWith "\n" invBlocks]) ++
+    [invAllBlock]
+  s!"module {baseName} \{\n{joinWith "\n\n" sections}\n}"
+
+private def emitDeltaPositiveChild (baseName : String) (positive : QntSpec) : String :=
+  let typedRunBlocks := positive.runs.map QntRun.emit
+  let rawRunBlocks := positive.smokeRuns.map (fun (nm, body) => s!"  run {nm} = \{\n{body}\n  }")
+  let sections : List String :=
+    [s!"  import {baseName}.*", "  action step = baseStep"] ++ typedRunBlocks ++ rawRunBlocks
+  s!"module {positive.moduleName} \{\n{joinWith "\n\n" sections}\n}"
+
+private def emitDeltaMutantChild (baseName : String) (positive mutant : QntSpec) : String :=
+  let posNames := positive.actions.map QntAction.name
+  let changedOrAdded := mutant.actions.filter (fun a =>
+    match positive.actions.find? (fun p => p.name == a.name) with
+    | none => true
+    | some p => QntAction.emit mutant a != QntAction.emit positive p)
+  let overriddenNames := changedOrAdded.filterMap (fun a =>
+    if posNames.contains a.name then some a.name else none)
+  let renamedDeltas := changedOrAdded.map (fun a =>
+    if overriddenNames.contains a.name then { a with name := a.name ++ "__mut" } else a)
+  let deltaActionBlocks := renamedDeltas.map (QntAction.emit mutant)
+  let allPosInStep := positive.stepActions.all (fun p =>
+    !overriddenNames.contains p.name &&
+      mutant.stepActions.any (fun a => a.name == p.name))
+  let stepBlock :=
+    if overriddenNames.isEmpty && allPosInStep then
+      let addedStep := renamedDeltas.filter QntAction.includeInStep
+      if addedStep.isEmpty then "  action step = baseStep"
+      else
+        let arms := "    baseStep," :: addedStep.map emitStepArm
+        s!"  action step = any \{\n{joinWith "\n" arms}\n  }"
+    else
+      let resolvedStepActs := mutant.stepActions.map (fun a =>
+        if overriddenNames.contains a.name then { a with name := a.name ++ "__mut" } else a)
+      if resolvedStepActs.isEmpty then "  action step = false"
+      else
+        let arms := resolvedStepActs.map emitStepArm
+        s!"  action step = any \{\n{joinWith "\n" arms}\n  }"
+  let typedRunBlocks := mutant.runs.map QntRun.emit
+  let rawRunBlocks := mutant.smokeRuns.map (fun (nm, body) => s!"  run {nm} = \{\n{body}\n  }")
+  let sections : List String :=
+    [s!"  import {baseName}.*"] ++ deltaActionBlocks ++ [stepBlock] ++ typedRunBlocks ++ rawRunBlocks
+  s!"module {mutant.moduleName} \{\n{joinWith "\n\n" sections}\n}"
+
+/-- Emit a compact, zero-duplication Quint file using native `import <baseName>.*`
+inheritance: emits the base state machine ONCE, then a thin positive module and
+delta-only red-team mutant modules (zero `QNT101` collisions, keeping large
+multi-mutant specs well below 800 LOC). -/
+def emitDeltaSuite (headerComment baseName : String) (positive : QntSpec)
+    (mutants : List QntSpec) : String :=
+  let baseMod := QntSpec.emitSharedBaseModule baseName positive
+  let posMod := emitDeltaPositiveChild baseName positive
+  let mutMods := mutants.map (emitDeltaMutantChild baseName positive)
+  let body := joinWith "\n\n" (baseMod :: posMod :: mutMods) ++ "\n"
+  if headerComment.isEmpty then body else headerComment ++ "\n\n" ++ body
 
 /-! ## 2. C4-MOP Spec Composer Bridge (`C4Dispatch`) -/
 
@@ -288,25 +389,32 @@ end BoundedQuintProjection
 /-! ## 4. Drift-Zero Batch Artifact Emitter & Verifier (`QntArtifact` / `runCli`) -/
 
 /-- One repository-relative Quint file generated deterministically from a
-`LeanPoo.Quint` POO single-source-of-truth specification. -/
+`LeanPoo.Quint` POO single-source-of-truth specification. When `deltaBase` is
+`some baseName`, renders via `emitDeltaSuite` using native `import <baseName>.*`
+to avoid duplicating unchanged actions across derived mutant modules. -/
 structure QntArtifact where
   relPath : String
   header : String := ""
   positive : QntSpec
   mutants : List QntSpec := []
+  deltaBase : Option String := none
   deriving Repr
 
 /-- Render the exact byte-deterministic `.qnt` source for `a`. -/
 def QntArtifact.render (a : QntArtifact) : String :=
-  emitSuite a.header a.positive a.mutants
+  match a.deltaBase with
+  | some baseName => emitDeltaSuite a.header baseName a.positive a.mutants
+  | none => emitSuite a.header a.positive a.mutants
 
 /-- Construct a `QntArtifact` directly from any `BoundedQuintProjection`. -/
 def BoundedQuintProjection.toArtifact {State Effect : Type}
-    (B : BoundedQuintProjection State Effect) (relPath : String) : QntArtifact where
+    (B : BoundedQuintProjection State Effect) (relPath : String)
+    (deltaBase : Option String := none) : QntArtifact where
   relPath := relPath
   header := B.header
   positive := B.positiveSpec
   mutants := B.mutants
+  deltaBase := deltaBase
 
 private def joinPath (root rel : String) : System.FilePath :=
   if root.isEmpty || root == "." then System.FilePath.mk rel

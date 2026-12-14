@@ -176,11 +176,14 @@ structure QntVar where
   init : QntExpr
   deriving Repr
 
-/-- Nondeterministic parameter binding (`nondet name = oneOf(domain)`). -/
+/-- Action parameter declaration. When `fixedArg` is `none`, `action step` binds
+`nondet name = oneOf(domain)`; when `fixedArg` is `some expr`, `action step`
+passes `expr` directly (e.g. current state slot `snapDigest` / `snapEpoch`). -/
 structure QntParam where
   name : String
   ty : QntType
   domain : QntExpr := .emptySet
+  fixedArg : Option QntExpr := none
   deriving Repr
 
 /-- State-transition action specifying optional local `val` bindings (`lets`),

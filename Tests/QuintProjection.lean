@@ -111,6 +111,9 @@ theorem dualProjection_unbounded_trace_sound
 /-! ## 5. Executable Emission Sanity Guards -/
 
 private def emittedText : String := dualProjection.emitQuintFile
+private def deltaText : String :=
+  emitDeltaSuite dualProjection.header "conserved_ledger_base"
+    dualProjection.positiveSpec dualProjection.mutants
 private def composedText : String := composedLedgerAuditSpec.emitModule
 
 #guard (emittedText.splitOn "module conserved_ledger_positive").length == 2
@@ -120,6 +123,12 @@ private def composedText : String := composedLedgerAuditSpec.emitModule
 #guard (emittedText.splitOn "val invAll = all").length == 5
 #guard (emittedText.splitOn "leased' = leased,").length >= 2
 #guard (emittedText.splitOn "run positiveAcquireReleaseTrace").length == 2
+#guard (deltaText.splitOn "module conserved_ledger_base").length == 2
+#guard (deltaText.splitOn "import conserved_ledger_base.*").length == 5
+#guard (deltaText.splitOn "action beginAcquire__mut").length == 2
+#guard (deltaText.splitOn "action readerFinishCheck__mut").length == 2
+#guard (deltaText.splitOn "action releaseAll__mut").length == 2
+#guard deltaText.length < emittedText.length
 #guard (composedText.splitOn "type AuditTag = int").length == 2
 #guard (composedText.splitOn "var auditLog: AuditTag -> int").length == 2
 #guard (composedText.splitOn "pure def validAuditTag(t: AuditTag): bool").length == 2

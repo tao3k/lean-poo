@@ -1210,7 +1210,9 @@ checker or adding custom syntax macros:
   child prototypes while proving identical state-schema and invariant-oracle
   preservation (~deriveMutant_preserves_oracle~).
 - ~BoundedQuintProjection~ binds one unbounded ~LeanPoo.Proof.Protocol~ (carrying
-  ~trace_sound~) to its bounded ~QntSpec~ positive and mutant modules, and
-  ~QntArtifact~ / ~LeanPoo.Quint.runCli~ (~--list~, ~--emit~, ~--check~,
-  ~--print~) provide drift-zero deterministic ~.qnt~ emission and CI verification
-  (demonstrated by ~lake exe quintProjection~).
+  ~trace_sound~) to its bounded ~QntSpec~ positive and mutant modules, while
+  ~emitDeltaSuite~ emits large multi-mutant suites compactly via native Quint
+  ~import <base>.*~ module inheritance (zero ~QNT101~ collisions and zero
+  unchanged-action duplication). ~QntArtifact~ / ~LeanPoo.Quint.runCli~
+  (~--list~, ~--emit~, ~--check~, ~--print~) provide drift-zero deterministic
+  ~.qnt~ emission and CI verification (demonstrated by ~lake exe quintProjection~).
