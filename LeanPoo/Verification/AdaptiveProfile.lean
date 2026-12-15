@@ -398,6 +398,28 @@ structure TargetTiming where
   peakRssMb : Nat
   deriving DecidableEq, Repr
 
+/-- Per-domain rollup statistics inside a `VerificationReport`. -/
+structure DomainRollupEntry where
+  domain : String
+  targets : Nat
+  exploratoryFindings : Nat
+  deriving DecidableEq, Repr
+
+/-- Aggregate target counts and exploratory findings per declarative domain. -/
+def computeDomainRollup (targetDomains : List (String × List String))
+    (findings : List ExploratoryFinding) : List DomainRollupEntry :=
+  let domains :=
+    (targetDomains.flatMap Prod.snd).foldl
+      (fun acc d => if acc.contains d then acc else acc ++ [d]) []
+  domains.map fun d =>
+    let matching := targetDomains.filter fun td => td.2.contains d
+    let targetNames := matching.map Prod.fst
+    let fCount := (findings.filter fun f => targetNames.contains f.target).length
+    { domain := d, targets := matching.length, exploratoryFindings := fCount }
+
+theorem computeDomainRollup_nil (findings : List ExploratoryFinding) :
+    computeDomainRollup [] findings = [] := rfl
+
 /-- Full machine-readable verification report emitted by `--report-json`. -/
 structure VerificationReport where
   profile : RefutationProfile
@@ -412,6 +434,7 @@ structure VerificationReport where
   mutantsExploratoryTotal : Nat
   exploratoryFindings : List ExploratoryFinding
   targetTimings : List TargetTiming
+  domainRollup : List DomainRollupEntry := []
   peakRssMb : Nat
   elapsedMs : Nat
   deriving Repr
@@ -430,6 +453,11 @@ def VerificationReport.toJson (r : VerificationReport) : Lean.Json :=
         ("cached", Lean.Json.bool t.cached),
         ("elapsedMs", Lean.Json.num t.elapsedMs),
         ("peakRssMb", Lean.Json.num t.peakRssMb) ]).toArray
+  let rollupJson := Lean.Json.arr <| (r.domainRollup.map fun d =>
+    Lean.Json.mkObj
+      [ ("domain", Lean.Json.str d.domain),
+        ("targets", Lean.Json.num d.targets),
+        ("exploratoryFindings", Lean.Json.num d.exploratoryFindings) ]).toArray
   Lean.Json.mkObj
     [ ("schema", Lean.Json.str "leanpoo.verification-report.v1"),
       ("profile", Lean.Json.str r.profile.name),
@@ -446,6 +474,7 @@ def VerificationReport.toJson (r : VerificationReport) : Lean.Json :=
       ("mutantsExploratoryTotal", Lean.Json.num r.mutantsExploratoryTotal),
       ("exploratoryFindingsCount", Lean.Json.num r.exploratoryFindings.length),
       ("exploratoryFindings", findingsJson),
+      ("domainRollup", rollupJson),
       ("targetTimings", timingsJson),
       ("peakRssMb", Lean.Json.num r.peakRssMb),
       ("elapsedMs", Lean.Json.num r.elapsedMs) ]

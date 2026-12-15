@@ -655,7 +655,7 @@ def runRefuteSuiteCliFull (args : List String) : IO RefuteSuiteRunResult := do
     IO.eprintln "Usage: leanpoo-verify --refute-suite <manifest.json> [--root <dir>] [--cache-dir <dir>] [--profile <name>] [--target <name>...] [--domain <name>...] [--workers N]"
     return emptyFail 2
   let t0 ← IO.monoMsNow
-  let root := System.FilePath.mk rootDir
+  let root ← try IO.FS.realPath (System.FilePath.mk rootDir) catch _ => pure (System.FilePath.mk rootDir)
   let manifest ←
     match ← loadRefuteSuiteManifestProtoIO root manifestPath with
     | .ok m => pure m

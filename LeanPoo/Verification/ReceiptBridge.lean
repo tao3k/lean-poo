@@ -702,7 +702,7 @@ def runRefuteSuiteBridgeCli (args : List String) : IO UInt32 := do
        reportJson?, excludeProofs, mutateSources, workers, spdx, strictDigests, requireWitness, strictSrcMut, coreArgs) ←
     splitFlags "" "." "LiveRefutationReceipts" none none none none none [] 0 4 false true false false [] args
   let suiteRes ← runRefuteSuiteCliFull coreArgs
-  let root := System.FilePath.mk rootDir
+  let root ← try IO.FS.realPath (System.FilePath.mk rootDir) catch _ => pure (System.FilePath.mk rootDir)
   let emitReport := fun (blockingOk : Bool) (mutStats? : Option SourceMutationSweepStats) => do
     if let some rp := reportJson? then
       let mBk := (mutStats?.map SourceMutationSweepStats.blockingKilled).getD 0
@@ -725,6 +725,7 @@ def runRefuteSuiteBridgeCli (args : List String) : IO UInt32 := do
           mutantsExploratoryTotal := mEt
           exploratoryFindings := suiteRes.exploratoryFindings ++ mFindings
           targetTimings := suiteRes.timings
+          domainRollup := computeDomainRollup (suiteRes.outcomes.map fun o => (o.entry.name, o.entry.domains)) (suiteRes.exploratoryFindings ++ mFindings)
           peakRssMb := max suiteRes.peakRssMb mRss
           elapsedMs := elapsed }
       let dst := resolveUnderRoot root rp

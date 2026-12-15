@@ -542,5 +542,12 @@ private def sampleUnknownTplJson : String :=
 #print axioms LeanPoo.Verification.backwardSearch_refutes_invariant
 #print axioms LeanPoo.Verification.backwardSearch_depth_zero_finds_init_bad
 #print axioms LeanPoo.Verification.backwardSearch_budgetExceeded_fails_closed
+#print axioms LeanPoo.Verification.computeDomainRollup_nil
+
+#guard LeanPoo.Verification.computeDomainRollup
+  [("t1", ["safety", "algebraic-law"]), ("t2", ["safety"])]
+  [{ target := "t1", kind := "source-mutant", probeId := "p1", detail := "d1" }] ==
+  [ { domain := "safety", targets := 2, exploratoryFindings := 1 },
+    { domain := "algebraic-law", targets := 1, exploratoryFindings := 1 } ]
 
 end Tests.Verification
