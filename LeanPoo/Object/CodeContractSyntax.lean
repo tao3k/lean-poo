@@ -336,7 +336,10 @@ macro_rules
     let admId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "_admitted")
     let slotId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "_slot_holds")
     `(def $name : LeanPoo.Object.CodeBoundEntry := $entry
-      theorem $admId : ($name).admitted = true := by decide
+      theorem $admId : ($name).admitted = true := by
+        first
+        | exact LeanPoo.Object.CodeBoundEntry.admitted_of_inst $entry
+        | decide
       theorem $slotId : ($name).slotObligationHolds :=
         LeanPoo.Object.CodeBoundEntry.admitted_implies_slot_holds $name $admId)
   | `(bind_code_contract $name entry: $entry proves: [$ts:term,*]) => do
@@ -344,7 +347,10 @@ macro_rules
     let slotId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "_slot_holds")
     let certId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "Certified")
     `(def $name : LeanPoo.Object.CodeBoundEntry := $entry
-      theorem $admId : ($name).admitted = true := by decide
+      theorem $admId : ($name).admitted = true := by
+        first
+        | exact LeanPoo.Object.CodeBoundEntry.admitted_of_inst $entry
+        | decide
       theorem $slotId : ($name).slotObligationHolds :=
         LeanPoo.Object.CodeBoundEntry.admitted_implies_slot_holds $name $admId
       def $certId :=
@@ -354,7 +360,10 @@ macro_rules
     let slotId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "_slot_holds")
     `(def $name : LeanPoo.Object.CodeBoundEntry :=
         LeanPoo.Object.CodeBoundEntry.requireProbes $entry $req
-      theorem $admId : ($name).admitted = true := by decide
+      theorem $admId : ($name).admitted = true := by
+        first
+        | exact LeanPoo.Object.CodeBoundEntry.requireProbes_admitted_of_inst $entry $req (by decide)
+        | decide
       theorem $slotId : ($name).slotObligationHolds :=
         LeanPoo.Object.CodeBoundEntry.admitted_implies_slot_holds $name $admId)
   | `(bind_code_contract $name entry: $entry require_probes: $req proves: [$ts:term,*]) => do
@@ -363,7 +372,10 @@ macro_rules
     let certId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "Certified")
     `(def $name : LeanPoo.Object.CodeBoundEntry :=
         LeanPoo.Object.CodeBoundEntry.requireProbes $entry $req
-      theorem $admId : ($name).admitted = true := by decide
+      theorem $admId : ($name).admitted = true := by
+        first
+        | exact LeanPoo.Object.CodeBoundEntry.requireProbes_admitted_of_inst $entry $req (by decide)
+        | decide
       theorem $slotId : ($name).slotObligationHolds :=
         LeanPoo.Object.CodeBoundEntry.admitted_implies_slot_holds $name $admId
       def $certId :=
@@ -373,7 +385,10 @@ macro_rules
     let slotId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "_slot_holds")
     `(def $name : LeanPoo.Object.CodeBoundEntry :=
         LeanPoo.Object.CodeBoundEntry.withExtraProbes $entry $extra
-      theorem $admId : ($name).admitted = true := by decide
+      theorem $admId : ($name).admitted = true := by
+        first
+        | exact LeanPoo.Object.CodeBoundEntry.withExtraProbes_admitted_of_inst $entry $extra
+        | decide
       theorem $slotId : ($name).slotObligationHolds :=
         LeanPoo.Object.CodeBoundEntry.admitted_implies_slot_holds $name $admId)
   | `(bind_code_contract $name entry: $entry extra_probes: $extra proves: [$ts:term,*]) => do
@@ -382,7 +397,10 @@ macro_rules
     let certId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "Certified")
     `(def $name : LeanPoo.Object.CodeBoundEntry :=
         LeanPoo.Object.CodeBoundEntry.withExtraProbes $entry $extra
-      theorem $admId : ($name).admitted = true := by decide
+      theorem $admId : ($name).admitted = true := by
+        first
+        | exact LeanPoo.Object.CodeBoundEntry.withExtraProbes_admitted_of_inst $entry $extra
+        | decide
       theorem $slotId : ($name).slotObligationHolds :=
         LeanPoo.Object.CodeBoundEntry.admitted_implies_slot_holds $name $admId
       def $certId :=
@@ -418,10 +436,17 @@ macro_rules
         toProtocol := $proto
         codeSubject := ($entry : LeanPoo.Object.CodeBoundEntry).subject
         adversarialProbes := ($entry : LeanPoo.Object.CodeBoundEntry).allProbes
-        boundToCode := by decide
+        boundToCode := by
+          first
+          | exact LeanPoo.Object.CodeBoundEntry.admitted_implies_subject_bound $entry
+              (LeanPoo.Object.CodeBoundEntry.admitted_of_inst $entry)
+          | decide
         hasConformanceProbe := by decide
         hasRefutationProbe := by decide
-      theorem $admId : ($entry : LeanPoo.Object.CodeBoundEntry).admitted = true := by decide)
+      theorem $admId : ($entry : LeanPoo.Object.CodeBoundEntry).admitted = true := by
+        first
+        | exact LeanPoo.Object.CodeBoundEntry.admitted_of_inst $entry
+        | decide)
   | `(bind_code_protocol $name ($st, $eff) protocol: $proto entry: $entry require_probes: $req) => do
     let baseId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "Base")
     let admId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "_admitted")
@@ -430,7 +455,11 @@ macro_rules
         toProtocol := $proto
         codeSubject := ($entry : LeanPoo.Object.CodeBoundEntry).subject
         adversarialProbes := ($entry : LeanPoo.Object.CodeBoundEntry).allProbes
-        boundToCode := by decide
+        boundToCode := by
+          first
+          | exact LeanPoo.Object.CodeBoundEntry.admitted_implies_subject_bound $entry
+              (LeanPoo.Object.CodeBoundEntry.admitted_of_inst $entry)
+          | decide
         hasConformanceProbe := by decide
         hasRefutationProbe := by decide
       @[instance_reducible] def $name : LeanPoo.Proof.CodeBoundProtocol $st $eff :=
@@ -438,7 +467,10 @@ macro_rules
           (LeanPoo.Proof.CodeBoundProtocol.addAdversarialMixin $req)
           $baseId
       theorem $admId :
-          (LeanPoo.Object.CodeBoundEntry.requireProbes $entry $req).admitted = true := by decide
+          (LeanPoo.Object.CodeBoundEntry.requireProbes $entry $req).admitted = true := by
+        first
+        | exact LeanPoo.Object.CodeBoundEntry.requireProbes_admitted_of_inst $entry $req (by decide)
+        | decide
       theorem $disId (r : LeanPoo.Functional.EmpiricalRefutation.RefutationReceipt) (digest : String)
           (hDis : ($name).obligation.dischargedBy r digest = true) :
           ($baseId).obligation.dischargedBy r digest = true :=
@@ -451,14 +483,21 @@ macro_rules
         toProtocol := $proto
         codeSubject := ($entry : LeanPoo.Object.CodeBoundEntry).subject
         adversarialProbes := ($entry : LeanPoo.Object.CodeBoundEntry).allProbes
-        boundToCode := by decide
+        boundToCode := by
+          first
+          | exact LeanPoo.Object.CodeBoundEntry.admitted_implies_subject_bound $entry
+              (LeanPoo.Object.CodeBoundEntry.admitted_of_inst $entry)
+          | decide
         hasConformanceProbe := by decide
         hasRefutationProbe := by decide
       @[instance_reducible] def $name : LeanPoo.Proof.CodeBoundProtocol $st $eff :=
         LeanPoo.Proof.CodeBoundProtocol.applyMixin
           (LeanPoo.Proof.CodeBoundProtocol.addAdversarialMixin $extra)
           $baseId
-      theorem $admId : ($entry : LeanPoo.Object.CodeBoundEntry).admitted = true := by decide
+      theorem $admId : ($entry : LeanPoo.Object.CodeBoundEntry).admitted = true := by
+        first
+        | exact LeanPoo.Object.CodeBoundEntry.admitted_of_inst $entry
+        | decide
       theorem $disId (r : LeanPoo.Functional.EmpiricalRefutation.RefutationReceipt) (digest : String)
           (hDis : ($name).obligation.dischargedBy r digest = true) :
           ($baseId).obligation.dischargedBy r digest = true :=
@@ -571,6 +610,7 @@ macro_rules
         LeanPoo.Object.CodeBoundEntry.admitted_of_observedPass_map
           $modTerm ["CodeBoundRoot"] $subjId $probesId $digId []
           (by decide) (by decide) (by decide) (by decide)
+      instance : LeanPoo.Object.AdmittedCodeBoundEntry $entryId := ⟨$entryAdmId⟩
       theorem $recAdmId : ($recId).admitted $subjId $digId = true :=
         LeanPoo.Object.CodeBoundEntry.admitted_implies_receipt_admitted $entryId $entryAdmId
       theorem $subjBndId : ($subjId).boundToRealCode = true :=

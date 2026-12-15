@@ -581,5 +581,10 @@ private def sampleOracleWithIncludes : String :=
 #print axioms LeanPoo.Verification.extractOracleIncludeTarget_skips_comments
 #print axioms LeanPoo.Verification.conformance_cache_invalidated_by_oracle_include_change
 #print axioms LeanPoo.Verification.audit_rejects_missing_source_in_lean
+#print axioms LeanPoo.Object.CodeBoundEntry.admitted_of_inst
+#print axioms LeanPoo.Object.CodeBoundEntry.requireProbes_admitted_of_subset
+#print axioms LeanPoo.Object.CodeBoundEntry.requireProbes_admitted_of_inst
+#print axioms LeanPoo.Object.CodeBoundEntry.withExtraProbes_admitted_of_admitted
+#print axioms LeanPoo.Object.CodeBoundEntry.withExtraProbes_admitted_of_inst
 
 end Tests.CodeBoundObjectContract

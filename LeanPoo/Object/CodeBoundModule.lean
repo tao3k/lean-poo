@@ -393,6 +393,96 @@ theorem requireProbes_rejects_unattested (entry : CodeBoundEntry)
 
 end CodeBoundEntry
 
+/-- Typeclass witness certifying that a `CodeBoundEntry` has already been
+kernel-admitted (automatically emitted by `def_live_receipt`). Enables
+O(1)-digest compositional proofs for `bind_code_contract` and
+`bind_code_protocol` without quadratic byte-by-byte kernel `decide`. -/
+class AdmittedCodeBoundEntry (entry : CodeBoundEntry) : Prop where
+  admitted_eq_true : entry.admitted = true
+
+namespace CodeBoundEntry
+
+/-- Retrieve `entry.admitted = true` in O(1) from a registered
+`AdmittedCodeBoundEntry` witness. -/
+theorem admitted_of_inst (entry : CodeBoundEntry) [h : AdmittedCodeBoundEntry entry] :
+    entry.admitted = true :=
+  h.admitted_eq_true
+
+/-- Compositional O(1)-digest proof of `(entry.requireProbes req).admitted = true`:
+given `entry.admitted = true`, it suffices that every required probe in `req` is
+already present in `entry.probes`, avoiding re-checking digests and receipt
+observations inside kernel `decide`. -/
+theorem requireProbes_admitted_of_subset (entry : CodeBoundEntry)
+    (req : List AdversarialProbe)
+    (hAdm : entry.admitted = true)
+    (hSub : req.all (fun p => entry.probes.contains p) = true) :
+    (entry.requireProbes req).admitted = true := by
+  have hNil : diagnose standardContract entry [] = [] := List.isEmpty_iff.mp hAdm
+  have hAcc := (refineWithCodeRefutation_accepts_iff structuralContract codeBinding id entry []).mp hNil
+  have hStruct : diagnose structuralContract (entry.requireProbes req) [] = [] := by
+    simpa [structuralContract, Contract.strictRecord, diagnose, extras, required,
+      LeanPoo.Functional.ObjectDiagnostics.andThen,
+      LeanPoo.Functional.ObjectDiagnostics.all,
+      view, precedenceChain, requireProbes] using hAcc.1
+  have hDis0 := hAcc.2
+  unfold RefutationObligation.dischargedBy codeBinding at hDis0
+  have hPair := Bool.and_eq_true _ _ |>.mp hDis0
+  have hRec := hPair.1
+  have hAllProbes := hPair.2
+  have hDis :
+      (codeBinding.obligation (entry.requireProbes req)).dischargedBy
+        (entry.requireProbes req).receipt (entry.requireProbes req).digest = true := by
+    unfold RefutationObligation.dischargedBy codeBinding requireProbes
+    rw [Bool.and_eq_true]
+    refine ⟨hRec, ?_⟩
+    rw [List.all_append, Bool.and_eq_true]
+    refine ⟨hAllProbes, ?_⟩
+    rw [List.all_eq_true]
+    intro p hp
+    have hIn : entry.probes.contains p = true := (List.all_eq_true.mp hSub) p hp
+    have hMem : p ∈ entry.probes := by simpa [List.contains_iff_mem] using hIn
+    exact (List.all_eq_true.mp hAllProbes) p hMem
+  exact List.isEmpty_iff.mpr
+    ((refineWithCodeRefutation_accepts_iff structuralContract codeBinding id
+      (entry.requireProbes req) []).mpr ⟨hStruct, hDis⟩)
+
+/-- Typeclass-dispatched variant of `requireProbes_admitted_of_subset`. -/
+theorem requireProbes_admitted_of_inst (entry : CodeBoundEntry)
+    [h : AdmittedCodeBoundEntry entry]
+    (req : List AdversarialProbe)
+    (hSub : req.all (fun p => entry.probes.contains p) = true) :
+    (entry.requireProbes req).admitted = true :=
+  requireProbes_admitted_of_subset entry req h.admitted_eq_true hSub
+
+/-- Adding `extraProbes` leaves `standardContract` admissibility unchanged. -/
+theorem withExtraProbes_admitted_of_admitted (entry : CodeBoundEntry)
+    (extra : List AdversarialProbe)
+    (hAdm : entry.admitted = true) :
+    (entry.withExtraProbes extra).admitted = true := by
+  have hNil : diagnose standardContract entry [] = [] := List.isEmpty_iff.mp hAdm
+  have hAcc := (refineWithCodeRefutation_accepts_iff structuralContract codeBinding id entry []).mp hNil
+  have hStruct : diagnose structuralContract (entry.withExtraProbes extra) [] = [] := by
+    simpa [structuralContract, Contract.strictRecord, diagnose, extras, required,
+      LeanPoo.Functional.ObjectDiagnostics.andThen,
+      LeanPoo.Functional.ObjectDiagnostics.all,
+      view, precedenceChain, withExtraProbes] using hAcc.1
+  have hDis :
+      (codeBinding.obligation (entry.withExtraProbes extra)).dischargedBy
+        (entry.withExtraProbes extra).receipt (entry.withExtraProbes extra).digest = true := by
+    simpa [RefutationObligation.dischargedBy, codeBinding, withExtraProbes] using hAcc.2
+  exact List.isEmpty_iff.mpr
+    ((refineWithCodeRefutation_accepts_iff structuralContract codeBinding id
+      (entry.withExtraProbes extra) []).mpr ⟨hStruct, hDis⟩)
+
+/-- Typeclass-dispatched variant of `withExtraProbes_admitted_of_admitted`. -/
+theorem withExtraProbes_admitted_of_inst (entry : CodeBoundEntry)
+    [h : AdmittedCodeBoundEntry entry]
+    (extra : List AdversarialProbe) :
+    (entry.withExtraProbes extra).admitted = true :=
+  withExtraProbes_admitted_of_admitted entry extra h.admitted_eq_true
+
+end CodeBoundEntry
+
 /-! ## 5. First-Class Theorem-Backed Real-Code Contract Witness (`CertifiedDomainContract`) -/
 
 /-- A first-class POO contract witness coupling an unbounded Lean domain theorem
