@@ -366,18 +366,42 @@ def OverlayAdapter.merge (base override : OverlayAdapter) : OverlayAdapter :=
 def expandOverlayTemplate (vars : List (String × String)) (s : String) : String :=
   vars.foldl (fun acc (k, v) => acc.replace k v) s
 
+/-- Extract the trailing path component of an executable command
+(e.g., `"/usr/bin/pytest"` -> `"pytest"`). -/
+def commandBasename (cmd : String) : String :=
+  match (cmd.splitOn "/").reverse with
+  | last :: _ => last
+  | [] => cmd
+
+/-- Merge an optional base adapter with an optional override adapter. -/
+private def mergeOptAdapter (base? override? : Option OverlayAdapter) : Option OverlayAdapter :=
+  match base?, override? with
+  | none, none => none
+  | some b, none => some b
+  | none, some ov => some ov
+  | some b, some ov => some (OverlayAdapter.merge b ov)
+
+/-- Resolve the effective `OverlayAdapter` for `(sourcePath, implCmd)` by merging:
+1. Extension adapter (`byExt`, matched via `sourcePath.endsWith ext`),
+2. Command adapter (`byCmd`, matched via `implCmd` or `commandBasename implCmd`),
+3. Per-target override (`perTarget?`).
+Falls back to `OverlayAdapter.defaultInOverlay` when none match. -/
+def resolveOverlayAdapterForCommand (perTarget? : Option OverlayAdapter)
+    (byExt byCmd : List (String × OverlayAdapter))
+    (sourcePath implCmd : String) : OverlayAdapter :=
+  let ext? := (byExt.find? fun (ext, _) => !ext.isEmpty && sourcePath.endsWith ext).map (·.2)
+  let baseCmd := commandBasename implCmd
+  let cmd? := (byCmd.find? fun (k, _) => !k.isEmpty && (k == implCmd || k == baseCmd)).map (·.2)
+  let merged? := mergeOptAdapter (mergeOptAdapter ext? cmd?) perTarget?
+  merged?.getD OverlayAdapter.defaultInOverlay
+
 /-- Resolve the effective `OverlayAdapter` for `sourcePath` from registered
 extension adapters (`byExt`, matched via `sourcePath.endsWith ext`) and an
 optional per-target override (`perTarget?`). Falls back to `defaultInOverlay`
 when no language adapter is declared. -/
 def resolveOverlayAdapter (perTarget? : Option OverlayAdapter)
     (byExt : List (String × OverlayAdapter)) (sourcePath : String) : OverlayAdapter :=
-  let base? := (byExt.find? fun (ext, _) => !ext.isEmpty && sourcePath.endsWith ext).map (·.2)
-  match base?, perTarget? with
-  | none, none => OverlayAdapter.defaultInOverlay
-  | some b, none => b
-  | none, some ov => ov
-  | some b, some ov => OverlayAdapter.merge b ov
+  resolveOverlayAdapterForCommand perTarget? byExt [] sourcePath ""
 
 /-- Canonical cache-key serialization of an `OverlayAdapter`. -/
 def OverlayAdapter.canonicalString (a : OverlayAdapter) : String :=
@@ -389,10 +413,30 @@ def OverlayAdapter.canonicalString (a : OverlayAdapter) : String :=
       ep, es, String.intercalate "," a.oraclePrefixArgs ]
 
 /-- Soundness of language-agnostic fallback: when no language-specific adapter
-is configured, `resolveOverlayAdapter` defaults to executing directly inside the
-isolated shadow overlay directory (`runInOverlay = true`). -/
+is configured, `resolveOverlayAdapterForCommand` defaults to executing directly
+inside the isolated shadow overlay directory (`runInOverlay = true`). -/
+theorem resolveOverlayAdapterForCommand_default_runs_in_overlay
+    (sourcePath implCmd : String) :
+    (resolveOverlayAdapterForCommand none [] [] sourcePath implCmd).runInOverlay = true :=
+  rfl
+
+/-- Backwards-compatible specialization of `resolveOverlayAdapterForCommand_default_runs_in_overlay`. -/
 theorem resolveOverlayAdapter_default_runs_in_overlay (sourcePath : String) :
     (resolveOverlayAdapter none [] sourcePath).runInOverlay = true :=
   rfl
+
+/-- Merging an override onto a `runInOverlay = true` base adapter never disables
+isolated overlay execution. -/
+theorem OverlayAdapter.merge_preserves_runInOverlay_left (base ov : OverlayAdapter)
+    (h : base.runInOverlay = true) :
+    (OverlayAdapter.merge base ov).runInOverlay = true := by
+  simp [OverlayAdapter.merge, h]
+
+/-- Command-scoped declarative adapter lookup selects `ad` directly when no
+extension adapter or per-target override is present. -/
+theorem resolveOverlayAdapterForCommand_uses_command_override
+    (src cmd : String) (ad : OverlayAdapter) (hNonEmpty : cmd.isEmpty = false) :
+    resolveOverlayAdapterForCommand none [] [(cmd, ad)] src cmd = ad := by
+  simp [resolveOverlayAdapterForCommand, mergeOptAdapter, hNonEmpty]
 
 end LeanPoo.Verification

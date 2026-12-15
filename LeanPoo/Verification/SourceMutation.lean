@@ -474,11 +474,14 @@ private def runOneSuiteTargetMutations (policy : GuardPolicy) (root : System.Fil
     let srcBody ← IO.FS.readFile srcFp
     let muts := discoverUniqueSourceMutants src srcBody mutantsPerFile
     if muts.isEmpty then continue
+    let baseCmd := commandBasename e.implCmd
     let hasDeclaredAdapter :=
-      e.overlay.isSome || e.overlayAdapters.any (fun (ext, _) => !ext.isEmpty && src.endsWith ext)
+      e.overlay.isSome ||
+      e.overlayAdapters.any (fun (ext, _) => !ext.isEmpty && src.endsWith ext) ||
+      e.commandAdapters.any (fun (k, _) => !k.isEmpty && (k == e.implCmd || k == baseCmd))
     let adapter : OverlayAdapter :=
       if hasDeclaredAdapter then
-        resolveOverlayAdapter e.overlay e.overlayAdapters src
+        resolveOverlayAdapterForCommand e.overlay e.overlayAdapters e.commandAdapters src e.implCmd
       else if src.endsWith ".ss" then
         gerbilOverlayAdapter e.implCmd
       else

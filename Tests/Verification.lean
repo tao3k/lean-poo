@@ -222,12 +222,13 @@ private def sampleAttackJson : String :=
 #guard (Lean.Json.parse sampleAttackJson).isOk == true
 #guard (sampleAttackJson.splitOn "open-breaker-bug").length > 1
 
--- Language-agnostic declarative overlay adapters & `native-test` manifest (Python + Rust, zero Quint/Scheme)
+-- Language-agnostic declarative overlay + command adapters & `native-test` manifest (Python + Rust, zero Quint/Scheme)
 private def sampleMultiLangNativeManifestJson : String :=
   "{\"overlayAdapters\":{\".py\":{\"envPrepend\":{\"PYTHONPATH\":\"{overlay}\"}}}," ++
+  "\"commandAdapters\":{\"pytest\":{\"oraclePrefixArgs\":[\"--basetemp={overlay}/.pytest\"]}}," ++
   "\"targets\":[" ++
   "{\"name\":\"py-limiter\",\"kind\":\"native-test\",\"spec\":\"proofs/Limiter.lean\"," ++
-   "\"sources\":[\"src/limiter.py\"],\"implCmd\":\"pytest\",\"implArgs\":[\"-q\",\"tests/test_limiter.py\"]}," ++
+   "\"sources\":[\"src/limiter.py\"],\"implCmd\":\"/usr/bin/pytest\",\"implArgs\":[\"-q\",\"tests/test_limiter.py\"]}," ++
   "{\"name\":\"rs-ring\",\"kind\":\"native-test\",\"spec\":\"proofs/Ring.lean\"," ++
    "\"sources\":[\"src/ring.rs\"],\"implCmd\":\"cargo\",\"implArgs\":[\"test\",\"ring\"],\"oracleFile\":\"tests/ring.rs\"}]}"
 
@@ -236,13 +237,16 @@ private def sampleMultiLangNativeManifestJson : String :=
   [.nativeTest, .nativeTest]
 #guard ((parseRefuteSuiteManifest sampleMultiLangNativeManifestJson).map RefuteSuiteEntry.oracleRelPath) ==
   ["tests/test_limiter.py", "tests/ring.rs"]
+#guard commandBasename "/usr/bin/pytest" == "pytest"
 #guard
   let entries := parseRefuteSuiteManifest sampleMultiLangNativeManifestJson
   match entries with
   | [pyE, rsE] =>
-      let pyAd := resolveOverlayAdapter pyE.overlay pyE.overlayAdapters "src/limiter.py"
-      let rsAd := resolveOverlayAdapter rsE.overlay rsE.overlayAdapters "src/ring.rs"
-      pyAd.envPrepend == [("PYTHONPATH", "{overlay}")] && rsAd.runInOverlay == true
+      let pyAd := resolveOverlayAdapterForCommand pyE.overlay pyE.overlayAdapters pyE.commandAdapters "src/limiter.py" pyE.implCmd
+      let rsAd := resolveOverlayAdapterForCommand rsE.overlay rsE.overlayAdapters rsE.commandAdapters "src/ring.rs" rsE.implCmd
+      pyAd.envPrepend == [("PYTHONPATH", "{overlay}")] &&
+      pyAd.oraclePrefixArgs == ["--basetemp={overlay}/.pytest"] &&
+      rsAd.runInOverlay == true
   | _ => false
 #guard expandOverlayTemplate [("{overlay}", "/tmp/ov"), ("{source}", "a.py")] "{overlay}/{source}" == "/tmp/ov/a.py"
 
@@ -264,7 +268,10 @@ private def sampleMultiLangNativeManifestJson : String :=
 #print axioms LeanPoo.Verification.validateRefuteSuiteEntry_rejects_empty_sources
 #print axioms LeanPoo.Verification.validateRefuteSuiteEntry_rejects_invalid_goal
 #print axioms LeanPoo.Verification.validateRefuteSuiteEntry_nativeTest_admits_without_quint
+#print axioms LeanPoo.Verification.resolveOverlayAdapterForCommand_default_runs_in_overlay
 #print axioms LeanPoo.Verification.resolveOverlayAdapter_default_runs_in_overlay
+#print axioms LeanPoo.Verification.OverlayAdapter.merge_preserves_runInOverlay_left
+#print axioms LeanPoo.Verification.resolveOverlayAdapterForCommand_uses_command_override
 #print axioms LeanPoo.Verification.adversarialGoal_reach_rejects_unreachable
 #print axioms LeanPoo.Verification.adversarialGoal_reach_rejects_impl_divergence
 #print axioms LeanPoo.Verification.adversarialGoal_refute_rejects_counterexample

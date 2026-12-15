@@ -55,6 +55,7 @@ structure RefuteSuiteEntry where
   adversarialGoals : List AdversarialGoalSpec := []
   overlay : Option OverlayAdapter := none
   overlayAdapters : List (String × OverlayAdapter) := []
+  commandAdapters : List (String × OverlayAdapter) := []
   deriving DecidableEq, Repr
 
 /-- Canonical relative path of the oracle/test file hashed into `CodeSubject`:
@@ -217,21 +218,21 @@ private def parseOverlayAdapterObjE (obj : Lean.Json) (ctx : String) :
     | .ok _ => jsonReqStrList obj "oraclePrefixArgs" ctx true
   pure { buildCmd, buildArgs, runInOverlay, envPrepend, envSet, oraclePrefixArgs }
 
-private def parseTopOverlayAdaptersE (root : Lean.Json) :
+private def parseTopAdapterMapE (root : Lean.Json) (fieldName : String) :
     Except String (List (String × OverlayAdapter)) := do
   match root with
   | .obj _ =>
-      match root.getObjVal? "overlayAdapters" with
+      match root.getObjVal? fieldName with
       | .error _ => pure []
       | .ok (.obj kvs) =>
           let mut out : List (String × OverlayAdapter) := []
-          for (ext, v) in kvs.toList do
-            if ext.trimAscii.toString.isEmpty then
-              throw "refute-suite.overlayAdapters: extension key must be non-empty"
-            let ad ← parseOverlayAdapterObjE v s!"refute-suite.overlayAdapters.{ext}"
-            out := out ++ [(ext, ad)]
+          for (key, v) in kvs.toList do
+            if key.trimAscii.toString.isEmpty then
+              throw s!"refute-suite.{fieldName}: adapter key must be non-empty"
+            let ad ← parseOverlayAdapterObjE v s!"refute-suite.{fieldName}.{key}"
+            out := out ++ [(key, ad)]
           pure out
-      | .ok _ => throw "refute-suite: field 'overlayAdapters' must be a JSON object"
+      | .ok _ => throw s!"refute-suite: field '{fieldName}' must be a JSON object"
   | _ => pure []
 
 private def parseAdversarialGoalsE (item : Lean.Json) (defaultMaxSteps : Nat) (ctx : String) :
@@ -277,7 +278,8 @@ def parseRefuteSuiteManifestE (content : String) : Except String (List RefuteSui
   let items ← extractJsonArrayField root "targets" "refute-suite"
   if items.isEmpty then
     throw "refute-suite: 'targets' array must be non-empty"
-  let topOverlayAdapters ← parseTopOverlayAdaptersE root
+  let topOverlayAdapters ← parseTopAdapterMapE root "overlayAdapters"
+  let topCommandAdapters ← parseTopAdapterMapE root "commandAdapters"
   let mut out : List RefuteSuiteEntry := []
   let mut seenNames : List String := []
   let mut idx : Nat := 0
@@ -333,7 +335,8 @@ def parseRefuteSuiteManifestE (content : String) : Except String (List RefuteSui
         batchTraces := batchTraces,
         adversarialGoals := adversarialGoals,
         overlay := overlay,
-        overlayAdapters := topOverlayAdapters }
+        overlayAdapters := topOverlayAdapters,
+        commandAdapters := topCommandAdapters }
     seenNames := name :: seenNames
     out := out ++ [entry]
     idx := idx + 1

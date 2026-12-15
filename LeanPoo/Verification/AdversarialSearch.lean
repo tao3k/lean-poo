@@ -1,4 +1,5 @@
 import LeanPoo.Verification.ConformanceModel
+import LeanPoo.Verification.BackwardSearch
 import LeanPoo.Verification.ProcessGuard
 import LeanPoo.Functional.EmpiricalRefutation
 
@@ -115,5 +116,76 @@ def runAdversarialGoals (policy : GuardPolicy) (targetName specFull : String)
   finally
     try IO.FS.removeDirAll tmpDir catch _ => pure ()
   pure (obs, attested, peak, logs)
+
+/-! ## Language-Agnostic BackwardSearch Live Attack-Trace Replay Bridge -/
+
+/-- Replay a Lean-synthesized `AttackTrace` against ANY external language
+implementation (`replayCmd ++ replayArgs ++ #[attackJsonPath]`) under
+`ProcessGuard`. Serializes the trace to universal JSON (`AttackTrace.toJsonString`)
+in an ephemeral directory and checks whether the real code rejects the attack
+(non-zero exit without OOM/timeout). Returns a kernel-checked `ProbeObservation`
+of kind `.backwardRefutation`. -/
+def runBackwardAttackReplay {S A : Type} (policy : GuardPolicy)
+    (targetName probeId : String) (trace : AttackTrace S A)
+    (encodeState : S → Lean.Json) (encodeAction : A → Lean.Json)
+    (replayCmd : String) (replayArgs : Array String) (targetDigest : String) :
+    IO (ProbeObservation × Nat × Array String) := do
+  let tmpDir ← goalTempDirPath s!"leanpoo-attack-{targetName}"
+  try
+    let attackFile := tmpDir / "attack-trace.json"
+    IO.FS.writeFile attackFile (trace.toJsonString encodeState encodeAction)
+    let rOut ← runGuardedProcess policy replayCmd (replayArgs.push attackFile.toString)
+    let rejected := rOut.exitCode != 0 && !rOut.timedOut && !rOut.oomKilled
+    let mut logs : Array String := #[]
+    if !rejected then
+      logs := logs.push s!"[BACKWARD-ATTACK-UNREJECTED] target={targetName} probe={probeId} rc={rOut.exitCode} timedOut={rOut.timedOut} oom={rOut.oomKilled}"
+      if !rOut.stdout.isEmpty then logs := logs.push rOut.stdout
+      if !rOut.stderr.isEmpty then logs := logs.push rOut.stderr
+    let probe : AdversarialProbe :=
+      { probeId := probeId, kind := .backwardRefutation, expectedRejection := true }
+    let obs : ProbeObservation :=
+      { probe := probe
+        executed := true
+        targetDigestObserved := targetDigest
+        observedRejected := rejected
+        timedOut := rOut.timedOut
+        oomKilled := rOut.oomKilled }
+    pure (obs, rOut.peakRssMb, logs)
+  finally
+    try IO.FS.removeDirAll tmpDir catch _ => pure ()
+
+/-- End-to-end backward refutation runner: executes kernel-verified
+`backwardSearch` in Lean and, whenever a counterexample `AttackTrace` is
+synthesized, immediately exports it as language-agnostic JSON and replays it
+live against the user's real implementation command under `ProcessGuard`.
+Exhausted searches record a clean verified observation; budget exhaustion fails
+closed. -/
+def runBackwardRefutationCheck {S A : Type} [DecidableEq S]
+    (policy : GuardPolicy) (targetName probeId : String)
+    (sys : BackwardSystem S A) (badStates : List S) (maxDepth maxVisited : Nat)
+    (encodeState : S → Lean.Json) (encodeAction : A → Lean.Json)
+    (replayCmd : String) (replayArgs : Array String) (targetDigest : String) :
+    IO (BackwardRefuteResult S A × ProbeObservation × Nat × Array String) := do
+  let res := backwardSearch sys badStates maxDepth maxVisited
+  match res with
+  | .refuted trace =>
+      let (obs, rss, logs) ←
+        runBackwardAttackReplay policy targetName probeId trace
+          encodeState encodeAction replayCmd replayArgs targetDigest
+      pure (res, obs, rss, logs)
+  | .exhausted _ =>
+      let probe : AdversarialProbe :=
+        { probeId := probeId, kind := .backwardRefutation, expectedRejection := true }
+      pure (res,
+        { probe := probe, executed := true,
+          targetDigestObserved := targetDigest, observedRejected := true },
+        0, #[])
+  | .budgetExceeded visited =>
+      let probe : AdversarialProbe :=
+        { probeId := probeId, kind := .backwardRefutation, expectedRejection := true }
+      pure (res,
+        { probe := probe, executed := true,
+          targetDigestObserved := targetDigest, observedRejected := false },
+        0, #[s!"[BACKWARD-SEARCH-BUDGET-EXCEEDED] target={targetName} probe={probeId} visited={visited}"])
 
 end LeanPoo.Verification
