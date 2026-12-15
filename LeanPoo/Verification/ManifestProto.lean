@@ -320,7 +320,9 @@ def expandSuiteProtoJsonE (root : Lean.Json) (stripMeta : Bool) : Except String 
   let templates ←
     match root.getObjVal? "targetTemplates" with
     | .error _ => pure []
-    | .ok (.obj kvs) => resolveLinearizedProtoMapE [] kvs.toList "refute-suite.targetTemplates"
+    | .ok (.obj kvs) => do
+        let _ ← resolveLinearizedProtoMapE [] kvs.toList "refute-suite.targetTemplates"
+        pure kvs.toList
     | .ok _ => throw "refute-suite: field 'targetTemplates' must be a JSON object"
   let rawTargets ←
     match root.getObjVal? "targets" with
@@ -342,7 +344,9 @@ def expandSuiteProtoJsonE (root : Lean.Json) (stripMeta : Bool) : Except String 
   let ruleTemplates ←
     match root.getObjVal? "ruleTemplates" with
     | .error _ => pure []
-    | .ok (.obj kvs) => resolveLinearizedProtoMapE [] kvs.toList "refute-suite.ruleTemplates"
+    | .ok (.obj kvs) => do
+        let _ ← resolveLinearizedProtoMapE [] kvs.toList "refute-suite.ruleTemplates"
+        pure kvs.toList
     | .ok _ => throw "refute-suite: field 'ruleTemplates' must be a JSON object"
   let rawPremises ←
     match root.getObjVal? "premiseRules" with

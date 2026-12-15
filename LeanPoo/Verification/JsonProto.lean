@@ -324,7 +324,7 @@ def applyEachProtosE (obj : Lean.Json) (ctx : String) : Except String Lean.Json 
                 let mut eIdx : Nat := 0
                 for el in elems.toList do
                   let merged ← jsonCheckedMergeE elemProto el s!"{ctx}.{arrKey}[{eIdx}]"
-                  let interp := interpolateProtoPaths "self" merged merged
+                  let interp := interpolateProtoPaths "parent" obj (interpolateProtoPaths "self" merged merged)
                   validateRequiredSlotsE interp s!"{ctx}.{arrKey}[{eIdx}]"
                   outElems := outElems ++ [stripProtoMeta interp]
                   eIdx := eIdx + 1
@@ -417,9 +417,12 @@ def finalizeProtoInstanceE (j : Lean.Json) (ctx : String) (stripMeta : Bool) :
 def expandProtoWithVariantsE (templates : List (String × Lean.Json)) (rawObj : Lean.Json)
     (ctx : String) (stripMeta : Bool := true) : Except String (List Lean.Json) := do
   let parents ← parseProtoExtendsE rawObj ctx
-  let parentObjs ← parents.mapM fun p =>
+  let parentOrders ← parents.mapM fun p =>
+    linearizeProtoOrderE templates ctx (templates.length + 2) [] p
+  let order := dedupStr parentOrders.flatten
+  let parentObjs ← order.mapM fun p =>
     match jLookup? templates p with
-    | some tpl => pure tpl
+    | some tpl => pure (jDropKeys tpl ["extends"])
     | none => throw s!"{ctx}: unknown prototype template '{p}'"
   let ownNoExt := jDropKeys rawObj ["extends", "$variants"]
   let baseComposed ← composeCheckedJsonLayersE (parentObjs ++ [ownNoExt]) ctx

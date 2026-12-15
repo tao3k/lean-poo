@@ -197,7 +197,37 @@ private def sampleUnifiedSuiteJson : String :=
   let rrBlk := evalPremiseRuleOnFiles rule [("lib/blk.c", blkSrc)]
   rrOk.passed && !rrInv.passed && !rrBlk.passed
 
--- 9. Axiom hygiene audit for all JsonProto, RefinementPremises, & LockOrderModel kernel theorems (0 sorryAx, 0 native_decide)
+-- 9. C3 diamond multi-mixin `extends` + additive `<slot>+` composition + `${parent.*}` & `${self.*}` inside `$each`
+#guard
+  let suiteJson :=
+    "{" ++
+    "\"targetTemplates\":{" ++
+      "\"base\":{\"kind\":\"native-test\",\"implCmd\":\"/bin/sh\",\"implArgs\":[\"-c\",\"true\"]," ++
+        "\"domains\":[\"safety\"],\"$sealed\":[\"kind\"],\"$appendOnly\":[\"domains\"]," ++
+        "\"$each\":{\"attackReplays\":{\"expectRejected\":true,\"traceFile\":\"attacks/${parent.name}/${self.name}.json\"}}}," ++
+      "\"m-opt\":{\"extends\":\"base\",\"domains+\":[\"optimization-refinement\"]}," ++
+      "\"m-alg\":{\"extends\":\"base\",\"domains+\":[\"algebraic-law\"]}" ++
+    "}," ++
+    "\"targets\":[{" ++
+      "\"name\":\"diamond-target\"," ++
+      "\"extends\":[\"m-opt\",\"m-alg\"]," ++
+      "\"spec\":\"s.qnt\"," ++
+      "\"sources\":[\"a.c\"]," ++
+      "\"attackReplays\":[{\"name\":\"witness-1\"}]" ++
+    "}]" ++
+    "}"
+  match parseRefuteSuiteManifestProtoE suiteJson with
+  | .ok m =>
+      match m.entries with
+      | [e] =>
+          (e.domains == ["safety", "optimization-refinement", "algebraic-law"]) &&
+          match e.attackReplays with
+          | [a] => (a.traceFile == "attacks/diamond-target/witness-1.json") && a.expectRejected
+          | _ => false
+      | _ => false
+  | .error _ => false
+
+-- 10. Axiom hygiene audit for all JsonProto, RefinementPremises, & LockOrderModel kernel theorems (0 sorryAx, 0 native_decide)
 #print axioms LeanPoo.Verification.jsonCheckedMergeE_rejects_sealed_override
 #print axioms LeanPoo.Verification.jsonCheckedMergeE_rejects_appendOnly_replace
 #print axioms LeanPoo.Verification.jsonCheckedMergeE_rejects_below_min
