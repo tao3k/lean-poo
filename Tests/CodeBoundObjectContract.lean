@@ -316,10 +316,11 @@ bind_code_protocol directBoundProtocol (Nat, Bool)
 def_code_contract_suite directBoundSuite
   entries: [directBoundEntry]
 
--- Verify drift rejection and rendered compact `def_live_receipt` presence
+-- Verify drift rejection and compact 1-line-per-receipt `def_live_receipt` emission
 #guard (CodeBoundEntry.admitted { sampleEntry with digest := "sha256:drifted" }) == false
 #guard (renderedLiveReceipts.splitOn "def_live_receipt ").length == 2
 #guard (renderedLiveReceipts.splitOn "all_live_entries_admitted").length == 2
+#guard (renderedLiveReceipts.splitOn "\n").length <= 36
 #guard (parseLeanCodeSubjects renderedLiveReceipts).length == 1
 #guard ((parseLeanCodeSubjects renderedLiveReceipts).head?.map (·.moduleId)) ==
   some "emmu-kv-tier-dram-bank"

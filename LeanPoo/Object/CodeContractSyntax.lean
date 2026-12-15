@@ -281,7 +281,7 @@ macro_rules
         adversarialProbes := $ps
         boundToCode := by
           first
-          | simp [LeanPoo.Functional.EmpiricalRefutation.CodeSubject.boundToRealCode]
+          | (simp [LeanPoo.Functional.EmpiricalRefutation.CodeSubject.boundToRealCode]; done)
           | decide
         hasConformanceProbe := by decide
         hasRefutationProbe := by decide)

@@ -415,13 +415,7 @@ private def renderOneReceiptBlock (r : LiveReceiptRecord) : String :=
     !baseProbes.any (fun bp => bp.probeId == p.probeId)
   let allProbeExprs := (baseProbes ++ extraLive).map renderProbeExpr
   let probesLine := "[" ++ String.intercalate ", " allProbeExprs ++ "]"
-  String.intercalate "\n"
-    [ s!"def_live_receipt {ident} \"{escapeLeanStr r.subject.moduleId}\""
-    , s!"  sources: {srcList}"
-    , s!"  spec:    {sp}"
-    , s!"  oracle:  {orac}"
-    , s!"  digest:  \"{escapeLeanStr r.targetDigest}\""
-    , s!"  probes:  {probesLine}" ]
+  s!"def_live_receipt {ident} \"{escapeLeanStr r.subject.moduleId}\" sources: {srcList} spec: {sp} oracle: {orac} digest: \"{escapeLeanStr r.targetDigest}\" probes: {probesLine}"
 
 /-- Render a self-contained, warning-free Lean 4 live receipt module with real
 content digests and compositional O(1)-memory kernel admission theorems. -/
@@ -479,7 +473,7 @@ def renderLiveReceiptsModule (ns : String) (spdxHeader : Bool)
     , s!"end {ns}"
     , "" ]
   String.intercalate "\n" preamble ++
-    String.intercalate "\n\n" blocks ++ "\n\n" ++
+    String.intercalate "\n" blocks ++ "\n" ++
     String.intercalate "\n" summary
 
 /-! ## 4. IO Cross-Audit & Bridge CLI Entrypoints -/
