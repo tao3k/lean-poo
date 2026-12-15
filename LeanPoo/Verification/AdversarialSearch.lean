@@ -58,64 +58,112 @@ def synthesizeAdversarialGoalTrace (policy : GuardPolicy) (tmpDir : System.FileP
     if !qOut.stdout.isEmpty then logs := logs.push qOut.stdout
   pure (violated, itfExists, itfFile, qOut.timedOut, qOut.oomKilled, qOut.peakRssMb, logs)
 
-/-- Execute all declared `adversarialGoals` for a target against `specFull` and
-the real implementation oracle `implCmd ++ resolvedImplArgs`. -/
+/-- Scale an `AdversarialGoalSpec` according to `profile` budgets. -/
+def scaleAdversarialGoal (profile : RefutationProfile) (g : AdversarialGoalSpec) :
+    AdversarialGoalSpec :=
+  { g with
+    maxSamples := scaleBudget g.maxSamples profile.goalSampleScalePct
+    maxSteps := scaleBudget g.maxSteps profile.goalStepScalePct }
+
+private def runOneAdversarialGoal (policy : GuardPolicy) (tmpDir : System.FilePath)
+    (targetName specFull : String) (mainMod? : Option String)
+    (implCmd : String) (resolvedImplArgs : Array String)
+    (profile : RefutationProfile) (gRaw : AdversarialGoalSpec) (gIdx : Nat)
+    (targetDigest : String) :
+    IO (Option ProbeObservation × Option AdversarialProbe × Option ExploratoryFinding × Nat × Array String) := do
+  let g := scaleAdversarialGoal profile gRaw
+  let (violated, itfExists, itfFile, qTo, qOom, qRss, gLogs) ←
+    synthesizeAdversarialGoalTrace policy tmpDir specFull mainMod? g gIdx
+  let mut peak := qRss
+  let mut logs := gLogs
+  let mut implOk := true
+  let mut implTo := false
+  let mut implOom := false
+  if g.mode == .reach && violated && itfExists then
+    let iOut ← runGuardedProcess policy implCmd (resolvedImplArgs.push itfFile.toString)
+    if iOut.peakRssMb > peak then peak := iOut.peakRssMb
+    implTo := iOut.timedOut
+    implOom := iOut.oomKilled
+    implOk := iOut.exitCode == 0 && !iOut.timedOut && !iOut.oomKilled
+    if !implOk then
+      logs := logs.push s!"[ADVERSARIAL-GOAL-DIVERGENCE] target={targetName} goal={g.name} tier={g.tier.tag} rc={iOut.exitCode}"
+      if !iOut.stdout.isEmpty then logs := logs.push iOut.stdout
+      if !iOut.stderr.isEmpty then logs := logs.push iOut.stderr
+  else if g.mode == .reach && !violated && !qTo && !qOom then
+    logs := logs.push s!"[ADVERSARIAL-GOAL-UNREACHABLE] target={targetName} goal={g.name} tier={g.tier.tag} samples={g.maxSamples} pred={g.predicate}"
+  else if g.mode == .refute && violated && itfExists then
+    let iOut ← runGuardedProcess policy implCmd (resolvedImplArgs.push itfFile.toString)
+    if iOut.peakRssMb > peak then peak := iOut.peakRssMb
+    logs := logs.push s!"[ADVERSARIAL-REFUTATION-FOUND] target={targetName} goal={g.name} tier={g.tier.tag} impl_rc={iOut.exitCode} pred={g.predicate}"
+  let verdict : AdversarialGoalVerdict :=
+    { goalName := g.name, mode := g.mode, quintViolated := violated,
+      itfProduced := itfExists, implExitZero := implOk,
+      timedOut := qTo || implTo, oomKilled := qOom || implOom }
+  let ok := verdict.passed
+  let probeId := s!"{targetName}:goal:{g.name}"
+  let probe : AdversarialProbe :=
+    { probeId := probeId, kind := .goalDirectedAttack, expectedRejection := false }
+  let triage : FindingTriage := { tier := g.tier, passed := ok }
+  if ok then
+    pure (some { probe := probe, executed := true, targetDigestObserved := targetDigest,
+                 observedRejected := false, timedOut := false, oomKilled := false },
+          some probe, none, peak, logs)
+  else if triage.blocksGate profile.noisePolicy then
+    pure (some { probe := probe, executed := true, targetDigestObserved := targetDigest,
+                 observedRejected := true, timedOut := verdict.timedOut,
+                 oomKilled := verdict.oomKilled },
+          none, none, peak, logs)
+  else
+    let detail := s!"mode={g.mode.tag} samples={g.maxSamples} steps={g.maxSteps} pred={g.predicate}"
+    logs := logs.push s!"[EXPLORATORY-FINDING] target={targetName} kind=adversarial-goal probe={probeId} {detail}"
+    pure (none, none,
+          some { target := targetName, kind := "adversarial-goal", probeId := probeId, detail := detail },
+          peak, logs)
+
+/-- Execute all active `adversarialGoals` for a target in parallel against
+`specFull` and the real implementation oracle `implCmd ++ resolvedImplArgs`,
+honoring `profile` scaling and `NoisePolicy` triage. -/
+def runAdversarialGoalsWithProfile (policy : GuardPolicy) (targetName specFull : String)
+    (mainMod? : Option String) (implCmd : String) (resolvedImplArgs : Array String)
+    (goals : List AdversarialGoalSpec) (targetDigest : String)
+    (profile : RefutationProfile := RefutationProfile.balanced) (workers : Nat := 2) :
+    IO (List ProbeObservation × List AdversarialProbe × List ExploratoryFinding × Nat × Array String) := do
+  let active := goals.filter fun g => g.tier == .blocking || profile.includeExploratory
+  if active.isEmpty then
+    return ([], [], [], 0, #[])
+  let tmpDir ← goalTempDirPath s!"leanpoo-goals-{targetName}"
+  let mut obs : List ProbeObservation := []
+  let mut attested : List AdversarialProbe := []
+  let mut findings : List ExploratoryFinding := []
+  let mut peak : Nat := 0
+  let mut logs : Array String := #[]
+  try
+    let results ← runParallelQueue workers active.toArray fun gIdx g =>
+      runOneAdversarialGoal policy tmpDir targetName specFull mainMod?
+        implCmd resolvedImplArgs profile g gIdx targetDigest
+    for r in results do
+      match r with
+      | .ok (o?, p?, f?, rss, gLogs) =>
+          if rss > peak then peak := rss
+          logs := logs ++ gLogs
+          if let some o := o? then obs := obs ++ [o]
+          if let some p := p? then attested := attested ++ [p]
+          if let some f := f? then findings := findings ++ [f]
+      | .error err =>
+          logs := logs.push s!"[ADVERSARIAL-GOAL-TASK-ERROR] target={targetName} err={err}"
+          obs := obs ++ [{ probe := { probeId := s!"{targetName}:goal-task-error", kind := .goalDirectedAttack, expectedRejection := false },
+                           executed := false, targetDigestObserved := targetDigest, observedRejected := true }]
+  finally
+    try IO.FS.removeDirAll tmpDir catch _ => pure ()
+  pure (obs, attested, findings, peak, logs)
+
+/-- Backwards-compatible balanced wrapper over `runAdversarialGoalsWithProfile`. -/
 def runAdversarialGoals (policy : GuardPolicy) (targetName specFull : String)
     (mainMod? : Option String) (implCmd : String) (resolvedImplArgs : Array String)
     (goals : List AdversarialGoalSpec) (targetDigest : String) :
     IO (List ProbeObservation × List AdversarialProbe × Nat × Array String) := do
-  if goals.isEmpty then
-    return ([], [], 0, #[])
-  let tmpDir ← goalTempDirPath s!"leanpoo-goals-{targetName}"
-  let mut obs : List ProbeObservation := []
-  let mut attested : List AdversarialProbe := []
-  let mut peak : Nat := 0
-  let mut logs : Array String := #[]
-  try
-    let mut gIdx : Nat := 0
-    for g in goals do
-      let (violated, itfExists, itfFile, qTo, qOom, qRss, gLogs) ←
-        synthesizeAdversarialGoalTrace policy tmpDir specFull mainMod? g gIdx
-      if qRss > peak then peak := qRss
-      logs := logs ++ gLogs
-      let mut implOk := true
-      let mut implTo := false
-      let mut implOom := false
-      if g.mode == .reach && violated && itfExists then
-        let iOut ← runGuardedProcess policy implCmd (resolvedImplArgs.push itfFile.toString)
-        if iOut.peakRssMb > peak then peak := iOut.peakRssMb
-        implTo := iOut.timedOut
-        implOom := iOut.oomKilled
-        implOk := iOut.exitCode == 0 && !iOut.timedOut && !iOut.oomKilled
-        if !implOk then
-          logs := logs.push s!"[ADVERSARIAL-GOAL-DIVERGENCE] target={targetName} goal={g.name} rc={iOut.exitCode}"
-          if !iOut.stdout.isEmpty then logs := logs.push iOut.stdout
-          if !iOut.stderr.isEmpty then logs := logs.push iOut.stderr
-      else if g.mode == .reach && !violated && !qTo && !qOom then
-        logs := logs.push s!"[ADVERSARIAL-GOAL-UNREACHABLE] target={targetName} goal={g.name} samples={g.maxSamples} pred={g.predicate}"
-      else if g.mode == .refute && violated && itfExists then
-        let iOut ← runGuardedProcess policy implCmd (resolvedImplArgs.push itfFile.toString)
-        if iOut.peakRssMb > peak then peak := iOut.peakRssMb
-        logs := logs.push s!"[ADVERSARIAL-REFUTATION-FOUND] target={targetName} goal={g.name} impl_rc={iOut.exitCode} pred={g.predicate}"
-      let verdict : AdversarialGoalVerdict :=
-        { goalName := g.name, mode := g.mode, quintViolated := violated,
-          itfProduced := itfExists, implExitZero := implOk,
-          timedOut := qTo || implTo, oomKilled := qOom || implOom }
-      let ok := verdict.passed
-      let probe : AdversarialProbe :=
-        { probeId := s!"{targetName}:goal:{g.name}"
-          kind := .goalDirectedAttack
-          expectedRejection := false }
-      if ok then
-        attested := attested ++ [probe]
-      obs := obs ++ [{ probe := probe, executed := true,
-                       targetDigestObserved := targetDigest,
-                       observedRejected := !ok,
-                       timedOut := verdict.timedOut,
-                       oomKilled := verdict.oomKilled }]
-      gIdx := gIdx + 1
-  finally
-    try IO.FS.removeDirAll tmpDir catch _ => pure ()
+  let (obs, attested, _, peak, logs) ←
+    runAdversarialGoalsWithProfile policy targetName specFull mainMod? implCmd resolvedImplArgs goals targetDigest
   pure (obs, attested, peak, logs)
 
 /-! ## Language-Agnostic BackwardSearch Live Attack-Trace Replay Bridge -/
@@ -278,26 +326,54 @@ def runOneAttackReplay (policy : GuardPolicy) (root : System.FilePath)
           observedRejected := rejected, timedOut := rOut.timedOut, oomKilled := rOut.oomKilled }
       pure (v, obs, (if ok then some probe else none), rOut.peakRssMb, logs)
 
-/-- Execute all declared `attackReplays` for a suite target (`native-test` or
-`quint-itf`) against real production code under `ProcessGuard`. -/
+/-- Execute all active `attackReplays` for a suite target (`native-test` or
+`quint-itf`) against real production code under `ProcessGuard`, honoring
+`profile` exploratory inclusion and `NoisePolicy` triage. -/
+def runAttackReplaysWithProfile (policy : GuardPolicy) (root : System.FilePath)
+    (targetName defaultCmd : String) (defaultArgs : Array String)
+    (attacks : List AttackReplaySpec) (targetDigest : String)
+    (profile : RefutationProfile := RefutationProfile.balanced) (workers : Nat := 2) :
+    IO (List ProbeObservation × List AdversarialProbe × List ExploratoryFinding × Nat × Array String) := do
+  let active := attacks.filter fun a => a.tier == .blocking || profile.includeExploratory
+  if active.isEmpty then
+    return ([], [], [], 0, #[])
+  let results ← runParallelQueue workers active.toArray fun _ a =>
+    runOneAttackReplay policy root targetName defaultCmd defaultArgs a targetDigest
+  let mut obs : List ProbeObservation := []
+  let mut attested : List AdversarialProbe := []
+  let mut findings : List ExploratoryFinding := []
+  let mut peak : Nat := 0
+  let mut logs : Array String := #[]
+  for (a, res) in active.zip results.toList do
+    match res with
+    | .ok (v, o, p?, rss, aLogs) =>
+        if rss > peak then peak := rss
+        logs := logs ++ aLogs
+        let triage : FindingTriage := { tier := a.tier, passed := v.passed }
+        if v.passed then
+          obs := obs ++ [o]
+          if let some p := p? then attested := attested ++ [p]
+        else if triage.blocksGate profile.noisePolicy then
+          obs := obs ++ [o]
+        else
+          let probeId := s!"{targetName}:attack:{a.name}"
+          let detail := s!"trace={a.traceFile} expectRejected={a.expectRejected} observedRejected={v.observedRejected}"
+          logs := logs.push s!"[EXPLORATORY-FINDING] target={targetName} kind=attack-replay probe={probeId} {detail}"
+          findings := findings ++
+            [{ target := targetName, kind := "attack-replay", probeId := probeId, detail := detail }]
+    | .error err =>
+        logs := logs.push s!"[ATTACK-REPLAY-TASK-ERROR] target={targetName} attack={a.name} err={err}"
+        obs := obs ++ [{ probe := { probeId := s!"{targetName}:attack:{a.name}", kind := .backwardRefutation, expectedRejection := a.expectRejected },
+                         executed := false, targetDigestObserved := targetDigest, observedRejected := !a.expectRejected }]
+  pure (obs, attested, findings, peak, logs)
+
+/-- Backwards-compatible balanced wrapper over `runAttackReplaysWithProfile`. -/
 def runAttackReplays (policy : GuardPolicy) (root : System.FilePath)
     (targetName defaultCmd : String) (defaultArgs : Array String)
     (attacks : List AttackReplaySpec) (targetDigest : String) :
     IO (List ProbeObservation × List AdversarialProbe × Nat × Array String) := do
-  if attacks.isEmpty then
-    return ([], [], 0, #[])
-  let mut obs : List ProbeObservation := []
-  let mut attested : List AdversarialProbe := []
-  let mut peak : Nat := 0
-  let mut logs : Array String := #[]
-  for a in attacks do
-    let (_, o, p?, rss, aLogs) ←
-      runOneAttackReplay policy root targetName defaultCmd defaultArgs a targetDigest
-    if rss > peak then peak := rss
-    logs := logs ++ aLogs
-    obs := obs ++ [o]
-    if let some p := p? then
-      attested := attested ++ [p]
+  let (obs, attested, _, peak, logs) ←
+    runAttackReplaysWithProfile policy root targetName defaultCmd defaultArgs attacks targetDigest
   pure (obs, attested, peak, logs)
 
 /-- Standalone CLI mode `--replay-attack`: replays a universal JSON attack
@@ -342,15 +418,17 @@ def runReplayAttackCli (args : List String) : IO UInt32 := do
 `LeanPoo.Quint.loadQuintFile` (zero rewriting of Quint inside Lean), run all
 auto-derived positive tests, invariant simulations, and negative mutant checks
 through `LeanPoo.Quint.runQuintJobs` under `ProcessGuard`, and execute any
-declared `adversarialGoals` (`reach` / `refute`) against that `.qnt` file. -/
-def runDirectQuintSpecCheck (policy : GuardPolicy) (root : System.FilePath)
+active `adversarialGoals` (`reach` / `refute`) in parallel honoring `profile`. -/
+def runDirectQuintSpecCheckWithProfile (policy : GuardPolicy) (root : System.FilePath)
     (targetName specRelPath mainMod : String) (goals : List AdversarialGoalSpec)
-    (targetDigest : String) :
-    IO (List ProbeObservation × List AdversarialProbe × Nat × Array String) := do
+    (targetDigest : String) (profile : RefutationProfile := RefutationProfile.balanced)
+    (workers : Nat := 2) :
+    IO (List ProbeObservation × List AdversarialProbe × List ExploratoryFinding × Nat × Array String) := do
   if !specRelPath.endsWith ".qnt" then
-    return ([], [], 0, #[])
+    return ([], [], [], 0, #[])
   let mut obs : List ProbeObservation := []
   let mut attested : List AdversarialProbe := []
+  let mut findings : List ExploratoryFinding := []
   let mut peak : Nat := 0
   let mut logs : Array String := #[]
   let specFp := resolveAttackPath root specRelPath
@@ -362,14 +440,18 @@ def runDirectQuintSpecCheck (policy : GuardPolicy) (root : System.FilePath)
     logs := logs.push s!"[QUINT-LOADER-MISSING] target={targetName} spec={specFp}"
     obs := obs ++ [{ probe := loaderProbe, executed := false,
                      targetDigestObserved := targetDigest, observedRejected := true }]
-    return (obs, attested, peak, logs)
+    return (obs, attested, findings, peak, logs)
   let analysis ← LeanPoo.Quint.loadQuintFile root.toString specRelPath
-  let jobs := analysis.toCheckJobs {}
+  let discProf : LeanPoo.Quint.DiscoveryProfile :=
+    { simSamples := profile.quintSimSamples
+      mutantSimSamples := profile.quintMutantSamples
+      mutantBackend := .sim profile.quintMutantSamples }
+  let jobs := analysis.toCheckJobs discProf
   let cfg : LeanPoo.Quint.RunnerConfig :=
     { rootDir := root.toString
       cacheDir := (root / ".cache/quint-verify").toString
       useCache := true
-      workers := 4
+      workers := max 1 workers
       jobTimeoutMs := policy.timeoutMs
       maxJobRssMb := policy.maxRssMb
       rayonThreads := 1 }
@@ -387,39 +469,136 @@ def runDirectQuintSpecCheck (policy : GuardPolicy) (root : System.FilePath)
   obs := obs ++ [{ probe := loaderProbe, executed := true,
                    targetDigestObserved := targetDigest, observedRejected := !loaderOk,
                    timedOut := summary.timedOut > 0, oomKilled := summary.oomKilled > 0 }]
-  if loaderOk && !goals.isEmpty then
+  let activeGoals := goals.filter fun g => g.tier == .blocking || profile.includeExploratory
+  if loaderOk && !activeGoals.isEmpty then
     let mainMod? := if mainMod.isEmpty then none else some mainMod
     let tmpDir ← goalTempDirPath s!"leanpoo-qnt-goals-{targetName}"
     try
-      let mut gIdx : Nat := 0
-      for g in goals do
+      let results ← runParallelQueue workers activeGoals.toArray fun gIdx gRaw => do
+        let g := scaleAdversarialGoal profile gRaw
         let (violated, itfExists, _, qTo, qOom, qRss, gLogs) ←
           synthesizeAdversarialGoalTrace policy tmpDir specFp.toString mainMod? g gIdx
-        if qRss > peak then peak := qRss
-        logs := logs ++ gLogs
-        if g.mode == .reach && !violated && !qTo && !qOom then
-          logs := logs.push s!"[ADVERSARIAL-GOAL-UNREACHABLE] target={targetName} goal={g.name} samples={g.maxSamples} pred={g.predicate}"
-        else if g.mode == .refute && violated then
-          logs := logs.push s!"[ADVERSARIAL-REFUTATION-FOUND] target={targetName} goal={g.name} pred={g.predicate}"
-        let verdict : AdversarialGoalVerdict :=
-          { goalName := g.name, mode := g.mode, quintViolated := violated,
-            itfProduced := itfExists, implExitZero := true,
-            timedOut := qTo, oomKilled := qOom }
-        let ok := verdict.passed
-        let probe : AdversarialProbe :=
-          { probeId := s!"{targetName}:goal:{g.name}"
-            kind := .goalDirectedAttack
-            expectedRejection := false }
-        if ok then
-          attested := attested ++ [probe]
-        obs := obs ++ [{ probe := probe, executed := true,
-                         targetDigestObserved := targetDigest,
-                         observedRejected := !ok,
-                         timedOut := verdict.timedOut,
-                         oomKilled := verdict.oomKilled }]
-        gIdx := gIdx + 1
+        pure (g, violated, itfExists, qTo, qOom, qRss, gLogs)
+      for res in results do
+        match res with
+        | .ok (g, violated, itfExists, qTo, qOom, qRss, gLogs) =>
+            if qRss > peak then peak := qRss
+            logs := logs ++ gLogs
+            if g.mode == .reach && !violated && !qTo && !qOom then
+              logs := logs.push s!"[ADVERSARIAL-GOAL-UNREACHABLE] target={targetName} goal={g.name} tier={g.tier.tag} samples={g.maxSamples} pred={g.predicate}"
+            else if g.mode == .refute && violated then
+              logs := logs.push s!"[ADVERSARIAL-REFUTATION-FOUND] target={targetName} goal={g.name} tier={g.tier.tag} pred={g.predicate}"
+            let verdict : AdversarialGoalVerdict :=
+              { goalName := g.name, mode := g.mode, quintViolated := violated,
+                itfProduced := itfExists, implExitZero := true,
+                timedOut := qTo, oomKilled := qOom }
+            let ok := verdict.passed
+            let probeId := s!"{targetName}:goal:{g.name}"
+            let probe : AdversarialProbe :=
+              { probeId := probeId, kind := .goalDirectedAttack, expectedRejection := false }
+            let triage : FindingTriage := { tier := g.tier, passed := ok }
+            if ok then
+              attested := attested ++ [probe]
+              obs := obs ++ [{ probe := probe, executed := true,
+                               targetDigestObserved := targetDigest, observedRejected := false }]
+            else if triage.blocksGate profile.noisePolicy then
+              obs := obs ++ [{ probe := probe, executed := true,
+                               targetDigestObserved := targetDigest, observedRejected := true,
+                               timedOut := verdict.timedOut, oomKilled := verdict.oomKilled }]
+            else
+              let detail := s!"mode={g.mode.tag} samples={g.maxSamples} steps={g.maxSteps} pred={g.predicate}"
+              logs := logs.push s!"[EXPLORATORY-FINDING] target={targetName} kind=adversarial-goal probe={probeId} {detail}"
+              findings := findings ++
+                [{ target := targetName, kind := "adversarial-goal", probeId := probeId, detail := detail }]
+        | .error err =>
+            logs := logs.push s!"[QUINT-GOAL-TASK-ERROR] target={targetName} err={err}"
+            obs := obs ++ [{ probe := { probeId := s!"{targetName}:goal-task-error", kind := .goalDirectedAttack, expectedRejection := false },
+                             executed := false, targetDigestObserved := targetDigest, observedRejected := true }]
     finally
       try IO.FS.removeDirAll tmpDir catch _ => pure ()
+  pure (obs, attested, findings, peak, logs)
+
+/-- Backwards-compatible balanced wrapper over `runDirectQuintSpecCheckWithProfile`. -/
+def runDirectQuintSpecCheck (policy : GuardPolicy) (root : System.FilePath)
+    (targetName specRelPath mainMod : String) (goals : List AdversarialGoalSpec)
+    (targetDigest : String) :
+    IO (List ProbeObservation × List AdversarialProbe × Nat × Array String) := do
+  let (obs, attested, _, peak, logs) ←
+    runDirectQuintSpecCheckWithProfile policy root targetName specRelPath mainMod goals targetDigest
   pure (obs, attested, peak, logs)
+
+/-- Execute one active non-vacuity fault-injection refutation against the REAL
+implementation oracle: mutates `specRelPath` via unique `faultAnchor -> faultMutant`,
+generates up to 6 ITF traces from the mutated spec, and verifies that the REAL
+implementation oracle actively catches & rejects at least one mutated trace
+(exiting non-zero). If every mutated trace silently passes the oracle, returns
+`observedRejected = false` (exposing a vacuous oracle!). -/
+def runActiveOracleRefutation (policy : GuardPolicy) (root : System.FilePath)
+    (targetName specRelPath mainMod faultAnchor faultMutant implCmd : String)
+    (maxSteps : Nat) (resolvedImplArgs : Array String) (targetDigest : String) :
+    IO (ProbeObservation × Nat × Array String) := do
+  let probe : AdversarialProbe :=
+    { probeId := s!"{targetName}:non-vacuity-fault-kill"
+      kind := .faultInjection
+      expectedRejection := true }
+  let specFp := resolveAttackPath root specRelPath
+  let specDir := specFp.parent.getD (System.FilePath.mk ".")
+  let specName := specFp.fileName.getD "spec.qnt"
+  let source ← IO.FS.readFile specFp
+  match applyUniqueFault source faultAnchor faultMutant with
+  | none =>
+      let msg := s!"[REFUTATION-ANCHOR-ERROR] target={targetName} occurrences={countOccurrences source faultAnchor}"
+      return ({ probe := probe, executed := false, targetDigestObserved := targetDigest,
+                observedRejected := false }, 0, #[msg])
+  | some mutated =>
+      let tmpDir ← goalTempDirPath s!"leanpoo-refute-kill-{targetName}"
+      let mut peak : Nat := 0
+      let mut killed : Bool := false
+      let mut sawTimeout : Bool := false
+      let mut sawOom : Bool := false
+      let mut logs : Array String := #[]
+      try
+        let entries ← specDir.readDir
+        for de in entries do
+          if de.fileName.endsWith ".qnt" then
+            let txt ← IO.FS.readFile de.path
+            IO.FS.writeFile (tmpDir / de.fileName) txt
+        let mutSpec := tmpDir / specName
+        IO.FS.writeFile mutSpec mutated
+        for kSeed in [1:7] do
+          if !killed then
+            let itfFile := tmpDir / s!"mut-trace-{kSeed}.itf.json"
+            let mut qArgs : Array String :=
+              #["run", s!"--max-steps={maxSteps}", "--max-samples=1",
+                s!"--seed={100 + kSeed}", s!"--out-itf={itfFile}"]
+            if !mainMod.isEmpty then
+              qArgs := qArgs.push s!"--main={mainMod}"
+            qArgs := qArgs.push mutSpec.toString
+            let qOut ← runGuardedProcess policy "quint" qArgs
+            if qOut.peakRssMb > peak then peak := qOut.peakRssMb
+            if qOut.timedOut then sawTimeout := true
+            if qOut.oomKilled then sawOom := true
+            let itfExists ← itfFile.pathExists
+            if qOut.exitCode == 0 && !qOut.timedOut && !qOut.oomKilled && itfExists then
+              let iOut ← runGuardedProcess policy implCmd (resolvedImplArgs.push itfFile.toString)
+              if iOut.peakRssMb > peak then peak := iOut.peakRssMb
+              if iOut.timedOut then sawTimeout := true
+              if iOut.oomKilled then sawOom := true
+              if iOut.exitCode != 0 && !iOut.timedOut && !iOut.oomKilled then
+                killed := true
+            else if qOut.exitCode != 0 && !qOut.timedOut && !qOut.oomKilled then
+              if itfExists then
+                let iOut ← runGuardedProcess policy implCmd (resolvedImplArgs.push itfFile.toString)
+                if iOut.peakRssMb > peak then peak := iOut.peakRssMb
+                if iOut.exitCode != 0 && !iOut.timedOut && !iOut.oomKilled then
+                  killed := true
+              else
+                killed := true
+        if !killed then
+          logs := logs.push s!"[REFUTATION-VACUOUS-ORACLE] target={targetName} mutant_survived_all_seeds=true"
+      finally
+        try IO.FS.removeDirAll tmpDir catch _ => pure ()
+      pure ({ probe := probe, executed := true, targetDigestObserved := targetDigest,
+              observedRejected := killed, timedOut := sawTimeout, oomKilled := sawOom }, peak, logs)
 
 end LeanPoo.Verification

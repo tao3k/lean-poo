@@ -282,10 +282,11 @@ private def parseAdversarialGoalsE (item : Lean.Json) (defaultMaxSteps : Nat) (c
           match gObj.getObjVal? "maxSteps" with
           | .error _ => pure defaultMaxSteps
           | .ok _ => jsonReqPosNat gObj "maxSteps" gCtx
+        let tier ← parseVerificationTierE gObj gCtx
         seen := gName :: seen
         goals := goals ++
           [{ name := gName, predicate := pred, mode := mode,
-             maxSamples := maxSamples, maxSteps := maxSteps }]
+             maxSamples := maxSamples, maxSteps := maxSteps, tier := tier }]
         gIdx := gIdx + 1
       pure goals
   | .ok _ => throw s!"{ctx}: field 'adversarialGoals' must be a JSON array"
@@ -320,22 +321,38 @@ private def parseAttackReplaysE (item : Lean.Json) (ctx : String) :
           | .error _ => pure true
           | .ok (.bool b) => pure b
           | .ok _ => throw s!"{aCtx}: field 'expectRejected' must be a JSON boolean"
+        let tier ← parseVerificationTierE aObj aCtx
         seen := aName :: seen
         out := out ++ [{ name := aName, traceFile := traceFile, cmd := cmd,
-                         args := args, expectRejected := expectRejected }]
+                         args := args, expectRejected := expectRejected, tier := tier }]
         aIdx := aIdx + 1
       pure out
   | .ok _ => throw s!"{ctx}: field 'attackReplays' must be a JSON array"
 
-/-- Strictly parse a `--refute-suite` JSON manifest, failing closed on any
-syntax error, missing/invalid field, identity fault, or duplicate target name. -/
-def parseRefuteSuiteManifestE (content : String) : Except String (List RefuteSuiteEntry) := do
+/-- Parsed `--refute-suite` JSON manifest including optional declarative
+`profiles` and `defaultProfile`. -/
+structure RefuteSuiteManifest where
+  entries : List RefuteSuiteEntry
+  profiles : List RefutationProfile := []
+  defaultProfile : String := "balanced"
+  deriving DecidableEq, Repr
+
+/-- Strictly parse a `--refute-suite` JSON manifest with declarative profiles,
+failing closed on any syntax error, invalid profile, missing/invalid field,
+identity fault, or duplicate target name. -/
+def parseRefuteSuiteManifestFullE (content : String) : Except String RefuteSuiteManifest := do
   let root ← (Lean.Json.parse content).mapError fun e => s!"refute-suite JSON parse error: {e}"
   let items ← extractJsonArrayField root "targets" "refute-suite"
   if items.isEmpty then
     throw "refute-suite: 'targets' array must be non-empty"
   let topOverlayAdapters ← parseTopAdapterMapE root "overlayAdapters"
   let topCommandAdapters ← parseTopAdapterMapE root "commandAdapters"
+  let profiles ← parseProfilesMapE root
+  let defaultProfile ←
+    match root.getObjVal? "defaultProfile" with
+    | .error _ => pure "balanced"
+    | .ok _ => jsonReqTrimmedStr root "defaultProfile" "refute-suite"
+  let _ ← resolveRefutationProfile profiles defaultProfile
   let mut out : List RefuteSuiteEntry := []
   let mut seenNames : List String := []
   let mut idx : Nat := 0
@@ -407,7 +424,12 @@ def parseRefuteSuiteManifestE (content : String) : Except String (List RefuteSui
     seenNames := name :: seenNames
     out := out ++ [entry]
     idx := idx + 1
-  pure out
+  pure { entries := out, profiles := profiles, defaultProfile := defaultProfile }
+
+/-- Strictly parse a `--refute-suite` JSON manifest, returning its validated
+targets list (backwards-compatible projection of `parseRefuteSuiteManifestFullE`). -/
+def parseRefuteSuiteManifestE (content : String) : Except String (List RefuteSuiteEntry) :=
+  (parseRefuteSuiteManifestFullE content).map RefuteSuiteManifest.entries
 
 /-- Convenience projection of `parseRefuteSuiteManifestE` for pure callers. -/
 def parseRefuteSuiteManifest (content : String) : List RefuteSuiteEntry :=

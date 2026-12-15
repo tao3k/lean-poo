@@ -480,6 +480,7 @@ import LeanPoo.Quint.Loader
 import LeanPoo.Quint.Runner
 import LeanPoo.Verification.LeanDagModel
 import LeanPoo.Verification.LeanDag
+import LeanPoo.Verification.AdaptiveProfile
 import LeanPoo.Verification.Manifest
 import LeanPoo.Verification.ConformanceModel
 import LeanPoo.Verification.AdversarialSearch

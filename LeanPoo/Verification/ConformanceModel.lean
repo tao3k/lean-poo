@@ -1,4 +1,5 @@
 import LeanPoo.Quint.Cache
+import LeanPoo.Verification.AdaptiveProfile
 
 /-!
   Pure Conformance, Fault-Injection & Cache-Identity Models
@@ -250,6 +251,7 @@ structure AdversarialGoalSpec where
   mode : AdversarialGoalMode := .reach
   maxSamples : Nat := 500
   maxSteps : Nat := 30
+  tier : VerificationTier := .blocking
   deriving DecidableEq, Repr
 
 /-- True iff an `AdversarialGoalSpec` is structurally well-formed. -/
@@ -258,7 +260,8 @@ def AdversarialGoalSpec.valid (g : AdversarialGoalSpec) : Bool :=
 
 /-- Canonical cache key fragment for an `AdversarialGoalSpec`. -/
 def AdversarialGoalSpec.canonicalString (g : AdversarialGoalSpec) : String :=
-  s!"{g.name}:{g.mode.tag}:{g.maxSamples}:{g.maxSteps}:{g.predicate}"
+  let tTag := if g.tier == .blocking then "" else s!":{g.tier.tag}"
+  s!"{g.name}:{g.mode.tag}:{g.maxSamples}:{g.maxSteps}{tTag}:{g.predicate}"
 
 /-- Outcome of executing one goal-directed adversarial search against spec + real code. -/
 structure AdversarialGoalVerdict where
@@ -453,6 +456,7 @@ structure AttackReplaySpec where
   cmd : Option String := none
   args : List String := []
   expectRejected : Bool := true
+  tier : VerificationTier := .blocking
   deriving DecidableEq, Repr
 
 /-- Well-formedness of an `AttackReplaySpec`: non-empty name, non-empty trace
@@ -466,7 +470,8 @@ def AttackReplaySpec.valid (a : AttackReplaySpec) : Bool :=
 /-- Deterministic canonical serialization for content-addressed suite caching. -/
 def AttackReplaySpec.canonicalString (a : AttackReplaySpec) : String :=
   let c := a.cmd.getD ""
-  s!"{a.name}|{a.traceFile}|{c}|{String.intercalate "," a.args}|{a.expectRejected}"
+  let tTag := if a.tier == .blocking then "" else s!"|{a.tier.tag}"
+  s!"{a.name}|{a.traceFile}|{c}|{String.intercalate "," a.args}|{a.expectRejected}{tTag}"
 
 /-- Verdict of replaying one language-agnostic JSON attack trace live against
 real production code under `ProcessGuard`. -/

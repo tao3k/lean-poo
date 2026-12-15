@@ -431,206 +431,307 @@ private def makeSuiteMutTempDir (tag : String) : IO System.FilePath := do
   IO.FS.createDirAll p
   pure p
 
-private structure SuiteTargetMutationResult where
-  verdicts : List VerificationVerdict
-  totalKilled : Nat
-  totalMutants : Nat
+/-- Structured summary returned by `runSuiteSourceMutationSweepWithProfile`. -/
+structure SourceMutationSweepStats where
+  exitCode : UInt32
+  sourcesTotal : Nat
   cachedSources : Nat
-  failedSources : Nat
+  blockingKilled : Nat
+  blockingTotal : Nat
+  exploratoryKilled : Nat
+  exploratoryTotal : Nat
+  exploratoryFindings : List ExploratoryFinding
   peakRssMb : Nat
-  stdoutLines : Array String
-  stderrLines : Array String
+  deriving Repr
 
-private def runOneSuiteTargetMutations (policy : GuardPolicy) (root : System.FilePath)
-    (o : RefuteSuiteOutcome) (mutantsPerFile taskIdx : Nat)
-    (cacheDir? : Option System.FilePath) : IO SuiteTargetMutationResult := do
+private structure UncachedSourcePlan where
+  targetIdx : Nat
+  targetName : String
+  srcPath : String
+  adapter : OverlayAdapter
+  mutants : List SourceMutantSpec
+  cacheKey : String
+  cid : SourceMutationCacheIdentity
+  implCmd : String
+  baseOracleArgs : Array String
+
+private structure FlatMutantJob where
+  planIdx : Nat
+  mutantIdx : Nat
+  targetName : String
+  srcPath : String
+  mutant : SourceMutantSpec
+  adapter : OverlayAdapter
+  implCmd : String
+  oracleArgs : Array String
+
+private def prepareTargetBaselineTraces (policy : GuardPolicy) (root tmpRoot : System.FilePath)
+    (targetIdx : Nat) (o : RefuteSuiteOutcome) :
+    IO (Bool × Array String × Nat × Array String) := do
   let e := o.entry
-  let allSources := e.sourceFiles
-  if allSources.isEmpty then
-    return { verdicts := [], totalKilled := 0, totalMutants := 0, cachedSources := 0,
-             failedSources := 0, peakRssMb := 0, stdoutLines := #[], stderrLines := #[] }
+  if e.kind != .quintItf then
+    return (true, #[], 0, #[])
   let specFp := resolveUnderRoot root e.specPath
-  let specHash ←
-    if ← specFp.pathExists then
-      pure (hashString128 (← IO.FS.readFile specFp))
-    else
-      pure "missing"
-  let resolvedImplArgs ← resolveOracleArgs root e.implArgs
+  let tDir := tmpRoot / s!"traces-{targetIdx}-{e.name}"
+  IO.FS.createDirAll tDir
+  let mut traceFiles : Array String := #[]
+  let mut traceReady := true
+  let mut peakRssMb : Nat := 0
+  let mut stderrLines : Array String := #[]
+  let seeds : List Nat := if e.batchTraces then [1, 2] else [1]
+  for sd in seeds do
+    if traceReady then
+      let traceFile := tDir / s!"baseline-trace-{sd}.itf.json"
+      let mut qArgs : Array String :=
+        #["run", s!"--max-steps={e.maxSteps}", "--max-samples=1", s!"--seed={sd}",
+          s!"--out-itf={traceFile}"]
+      if !e.mainMod.isEmpty then
+        qArgs := qArgs.push s!"--main={e.mainMod}"
+      qArgs := qArgs.push specFp.toString
+      let qOut ← runGuardedProcess policy "quint" qArgs
+      if qOut.peakRssMb > peakRssMb then peakRssMb := qOut.peakRssMb
+      let ok := qOut.exitCode == 0 && !qOut.timedOut && !qOut.oomKilled && (← traceFile.pathExists)
+      if ok then
+        traceFiles := traceFiles.push traceFile.toString
+      else
+        traceReady := false
+        stderrLines := stderrLines.push s!"[SUITE-MUTATE-TRACE-FAIL] target={e.name} seed={sd} rc={qOut.exitCode}"
+  if traceReady && e.batchTraces then
+    let mainMod? := if e.mainMod.isEmpty then none else some e.mainMod
+    let reachGoals := (e.adversarialGoals.filter fun g => g.mode == .reach && g.tier == .blocking).take 2
+    let mut gIdx : Nat := 0
+    for g in reachGoals do
+      let (violated, itfExists, gFile, _, _, gRss, _) ←
+        synthesizeAdversarialGoalTrace policy tDir specFp.toString mainMod? g gIdx
+      if gRss > peakRssMb then peakRssMb := gRss
+      if violated && itfExists then
+        traceFiles := traceFiles.push gFile.toString
+      gIdx := gIdx + 1
+  pure (traceReady, traceFiles, peakRssMb, stderrLines)
+
+/-- Run real production-source mutation refutation across every `--refute-suite`
+target's bound source files using a flattened global dynamic work-stealing queue
+(`runParallelQueue`), honoring `profile` blocking/exploratory mutant tiers and
+`NoisePolicy` triage. Eliminates multi-file target straggler stalls! -/
+def runSuiteSourceMutationSweepWithProfile (policy : GuardPolicy) (root : System.FilePath)
+    (outcomes : List RefuteSuiteOutcome) (mutantsPerFile : Nat)
+    (cacheDir? : Option System.FilePath) (strict : Bool) (workers : Nat := 4)
+    (profile : RefutationProfile := RefutationProfile.balanced) :
+    IO SourceMutationSweepStats := do
+  let t0 ← IO.monoMsNow
+  let effBlocking := min profile.blockingMutantsPerFile mutantsPerFile
+  let arr := outcomes.toArray
   let mut verdicts : List VerificationVerdict := []
-  let mut totalKilled : Nat := 0
-  let mut totalMutants : Nat := 0
+  let mut blockingKilled : Nat := 0
+  let mut blockingTotal : Nat := 0
+  let mut exploratoryKilled : Nat := 0
+  let mut exploratoryTotal : Nat := 0
   let mut cachedSources : Nat := 0
   let mut failedSources : Nat := 0
   let mut peakRssMb : Nat := 0
-  let mut stdoutLines : Array String := #[]
-  let mut stderrLines : Array String := #[]
-  let mut uncached : List (String × OverlayAdapter × List SourceMutantSpec × String × SourceMutationCacheIdentity) := []
-  for src in allSources do
-    let srcFp := resolveUnderRoot root src
-    if !(← srcFp.pathExists) then
-      failedSources := failedSources + 1
-      stderrLines := stderrLines.push s!"[SUITE-MUTATE-MISSING] target={e.name} source={src}"
-      continue
-    let srcBody ← IO.FS.readFile srcFp
-    let muts := discoverUniqueSourceMutants src srcBody mutantsPerFile
-    if muts.isEmpty then continue
-    let baseCmd := commandBasename e.implCmd
-    let hasDeclaredAdapter :=
-      e.overlay.isSome ||
-      e.overlayAdapters.any (fun (ext, _) => !ext.isEmpty && src.endsWith ext) ||
-      e.commandAdapters.any (fun (k, _) => !k.isEmpty && (k == e.implCmd || k == baseCmd))
-    let adapter : OverlayAdapter :=
-      if hasDeclaredAdapter then
-        resolveOverlayAdapterForCommand e.overlay e.overlayAdapters e.commandAdapters src e.implCmd
-      else if src.endsWith ".ss" then
-        gerbilOverlayAdapter e.implCmd
-      else
-        OverlayAdapter.defaultInOverlay
-    let adapterTag :=
-      if hasDeclaredAdapter then s!"|ad:{adapter.canonicalString}" else ""
-    let cid : SourceMutationCacheIdentity :=
-      { sourcePath := src
-        sourceHash := hashString128 srcBody
-        oracleHash := hashString128 s!"{o.targetDigest}|{specHash}|{e.kind.tag}|{e.mainMod}|{e.maxSteps}{adapterTag}"
-        oracleCmd := e.implCmd
-        oracleArgs := e.implArgs
-        mutantsPerFile := mutantsPerFile }
-    let key := hashString128 cid.canonicalString
-    let mut hit := false
-    if let some cd := cacheDir? then
-      if ← (cd / System.FilePath.mk s!"{key}.ok").pathExists then
-        hit := true
-    if hit then
-      cachedSources := cachedSources + 1
-      totalKilled := totalKilled + muts.length
-      totalMutants := totalMutants + muts.length
-      let cachedVerdicts := muts.map fun m =>
-        { name := m.name, sourcePath := m.sourcePath, uniqueAnchor := true, killed := true }
-      verdicts := verdicts ++ [toSourceMutationVerdict s!"{e.name}:{src}" true cachedVerdicts]
-      stdoutLines := stdoutLines.push s!"  [SUITE-MUTATE-CACHED] target={e.name} src={src} mutants={muts.length}/{muts.length}"
-    else
-      uncached := uncached ++ [(src, adapter, muts, key, cid)]
-  if !uncached.isEmpty then
-    let tmpDir ← makeSuiteMutTempDir s!"leanpoo-suite-mut-{taskIdx}-{e.name}"
+  let mut findings : List ExploratoryFinding := []
+  let mut uncachedPlans : Array UncachedSourcePlan := #[]
+  let mut needTraceTargets : Array (Nat × RefuteSuiteOutcome) := #[]
+  -- Phase A: Instant cache scan & mutant discovery across all targets/sources.
+  for tIdx in [0:arr.size] do
+    if h : tIdx < arr.size then
+      let o := arr[tIdx]
+      let e := o.entry
+      if e.sourceFiles.isEmpty then continue
+      let specFp := resolveUnderRoot root e.specPath
+      let specHash ←
+        if ← specFp.pathExists then pure (hashString128 (← IO.FS.readFile specFp))
+        else pure "missing"
+      let resolvedImplArgs ← resolveOracleArgs root e.implArgs
+      let mut targetHasUncached := false
+      for src in e.sourceFiles do
+        let srcFp := resolveUnderRoot root src
+        if !(← srcFp.pathExists) then
+          failedSources := failedSources + 1
+          IO.eprintln s!"[SUITE-MUTATE-MISSING] target={e.name} source={src}"
+          continue
+        let srcBody ← IO.FS.readFile srcFp
+        let muts := discoverUniqueSourceMutants src srcBody mutantsPerFile
+        if muts.isEmpty then continue
+        let baseCmd := commandBasename e.implCmd
+        let hasDeclaredAdapter :=
+          e.overlay.isSome ||
+          e.overlayAdapters.any (fun (ext, _) => !ext.isEmpty && src.endsWith ext) ||
+          e.commandAdapters.any (fun (k, _) => !k.isEmpty && (k == e.implCmd || k == baseCmd))
+        let adapter : OverlayAdapter :=
+          if hasDeclaredAdapter then
+            resolveOverlayAdapterForCommand e.overlay e.overlayAdapters e.commandAdapters src e.implCmd
+          else if src.endsWith ".ss" then
+            gerbilOverlayAdapter e.implCmd
+          else
+            OverlayAdapter.defaultInOverlay
+        let adapterTag := if hasDeclaredAdapter then s!"|ad:{adapter.canonicalString}" else ""
+        let cid : SourceMutationCacheIdentity :=
+          { sourcePath := src
+            sourceHash := hashString128 srcBody
+            oracleHash := hashString128 s!"{o.targetDigest}|{specHash}|{e.kind.tag}|{e.mainMod}|{e.maxSteps}{adapterTag}"
+            oracleCmd := e.implCmd
+            oracleArgs := e.implArgs
+            mutantsPerFile := mutantsPerFile }
+        let key := hashString128 cid.canonicalString
+        let mut hit := false
+        if let some cd := cacheDir? then
+          if ← (cd / System.FilePath.mk s!"{key}.ok").pathExists then
+            hit := true
+        if hit then
+          cachedSources := cachedSources + 1
+          let bCount := min effBlocking muts.length
+          let eCount := muts.length - bCount
+          blockingKilled := blockingKilled + bCount
+          blockingTotal := blockingTotal + bCount
+          exploratoryKilled := exploratoryKilled + eCount
+          exploratoryTotal := exploratoryTotal + eCount
+          let cachedVerdicts := muts.map fun m =>
+            { name := m.name, sourcePath := m.sourcePath, uniqueAnchor := true, killed := true }
+          verdicts := verdicts ++ [toSourceMutationVerdict s!"{e.name}:{src}" true cachedVerdicts]
+          IO.println s!"  [SUITE-MUTATE-CACHED] target={e.name} src={src} mutants={muts.length}/{muts.length}"
+        else
+          targetHasUncached := true
+          let baseOracleArgs := if adapter.runInOverlay then e.implArgs.toArray else resolvedImplArgs
+          uncachedPlans := uncachedPlans.push
+            { targetIdx := tIdx, targetName := e.name, srcPath := src, adapter := adapter,
+              mutants := muts, cacheKey := key, cid := cid, implCmd := e.implCmd,
+              baseOracleArgs := baseOracleArgs }
+      if targetHasUncached then
+        needTraceTargets := needTraceTargets.push (tIdx, o)
+  -- Phase B & C: Parallel baseline trace prep + flattened global mutant queue!
+  if !uncachedPlans.isEmpty then
+    let tmpRoot ← makeSuiteMutTempDir "leanpoo-suite-mut-pool"
     try
-      let mut traceFiles : Array String := #[]
-      let mut traceReady := true
-      if e.kind == .quintItf then
-        let seeds : List Nat := if e.batchTraces then [1, 2] else [1]
-        for sd in seeds do
-          if traceReady then
-            let traceFile := tmpDir / s!"baseline-trace-{sd}.itf.json"
-            let mut qArgs : Array String :=
-              #["run", s!"--max-steps={e.maxSteps}", "--max-samples=1", s!"--seed={sd}",
-                s!"--out-itf={traceFile}"]
-            if !e.mainMod.isEmpty then
-              qArgs := qArgs.push s!"--main={e.mainMod}"
-            qArgs := qArgs.push specFp.toString
-            let qOut ← runGuardedProcess policy "quint" qArgs
-            if qOut.peakRssMb > peakRssMb then peakRssMb := qOut.peakRssMb
-            let ok := qOut.exitCode == 0 && !qOut.timedOut && !qOut.oomKilled && (← traceFile.pathExists)
-            if ok then
-              traceFiles := traceFiles.push traceFile.toString
+      let tracePrepResults ← runParallelQueue workers needTraceTargets fun _ (tIdx, o) =>
+        prepareTargetBaselineTraces policy root tmpRoot tIdx o
+      let mut traceMap : Array (Bool × Array String) := Array.replicate arr.size (true, #[])
+      for i in [0:needTraceTargets.size] do
+        if h : i < needTraceTargets.size then
+          let (tIdx, o) := needTraceTargets[i]
+          match tracePrepResults[i]? with
+          | some (.ok (ready, files, rss, logs)) =>
+              if rss > peakRssMb then peakRssMb := rss
+              for ln in logs do IO.eprintln ln
+              traceMap := traceMap.set! tIdx (ready, files)
+          | some (.error err) =>
+              IO.eprintln s!"[SUITE-MUTATE-TRACE-TASK-ERROR] target={o.entry.name} err={err}"
+              traceMap := traceMap.set! tIdx (false, #[])
+          | none => pure ()
+      let mut flatJobs : Array FlatMutantJob := #[]
+      for pIdx in [0:uncachedPlans.size] do
+        if h : pIdx < uncachedPlans.size then
+          let plan := uncachedPlans[pIdx]
+          let (ready, tFiles) := traceMap.getD plan.targetIdx (false, #[])
+          if ready then
+            let mut mIdx : Nat := 0
+            for m in plan.mutants do
+              flatJobs := flatJobs.push
+                { planIdx := pIdx, mutantIdx := mIdx, targetName := plan.targetName,
+                  srcPath := plan.srcPath, mutant := m, adapter := plan.adapter,
+                  implCmd := plan.implCmd, oracleArgs := plan.baseOracleArgs ++ tFiles }
+              mIdx := mIdx + 1
+      let jobResults ← runParallelQueue workers flatJobs fun jIdx job => do
+        let jobTmp := tmpRoot / s!"j-{jIdx}"
+        runOverlaySourceMutant policy root jobTmp job.mutantIdx job.mutant job.adapter job.implCmd job.oracleArgs
+      let mut perPlanVerdicts : Array (Array (Nat × SourceMutantVerdict)) :=
+        Array.replicate uncachedPlans.size #[]
+      for jIdx in [0:flatJobs.size] do
+        if h : jIdx < flatJobs.size then
+          let job := flatJobs[jIdx]
+          match jobResults[jIdx]? with
+          | some (.ok (mv, rss, mLogs)) =>
+              if rss > peakRssMb then peakRssMb := rss
+              for ln in mLogs do IO.eprintln ln
+              let cur := perPlanVerdicts.getD job.planIdx #[]
+              perPlanVerdicts := perPlanVerdicts.set! job.planIdx (cur.push (job.mutantIdx, mv))
+          | some (.error err) =>
+              IO.eprintln s!"[SUITE-MUTATE-TASK-ERROR] target={job.targetName} src={job.srcPath} err={err}"
+              let mv : SourceMutantVerdict :=
+                { name := job.mutant.name, sourcePath := job.srcPath, uniqueAnchor := false, killed := false }
+              let cur := perPlanVerdicts.getD job.planIdx #[]
+              perPlanVerdicts := perPlanVerdicts.set! job.planIdx (cur.push (job.mutantIdx, mv))
+          | none => pure ()
+      -- Phase D: Deterministic per-source aggregation & blocking/exploratory triage.
+      for pIdx in [0:uncachedPlans.size] do
+        if h : pIdx < uncachedPlans.size then
+          let plan := uncachedPlans[pIdx]
+          let (ready, _) := traceMap.getD plan.targetIdx (false, #[])
+          if !ready then
+            failedSources := failedSources + 1
+            continue
+          let pairs := (perPlanVerdicts.getD pIdx #[]).toList
+          let mut bKill : Nat := 0
+          let mut bTot : Nat := 0
+          let mut eKill : Nat := 0
+          let mut eTot : Nat := 0
+          let mut blockingFailed := false
+          let mut hadExploratorySurvivor := false
+          let mut blockingVerdicts : List SourceMutantVerdict := []
+          for (mIdx, mv) in pairs do
+            let tier := if mIdx < effBlocking then VerificationTier.blocking else VerificationTier.exploratory
+            let killed := mv.passed
+            let triage : FindingTriage := { tier := tier, passed := killed }
+            if tier == .blocking then
+              bTot := bTot + 1
+              if killed then bKill := bKill + 1
+              blockingVerdicts := blockingVerdicts ++ [mv]
             else
-              traceReady := false
-              stderrLines := stderrLines.push s!"[SUITE-MUTATE-TRACE-FAIL] target={e.name} seed={sd} rc={qOut.exitCode}"
-        if traceReady && e.batchTraces then
-          let mainMod? := if e.mainMod.isEmpty then none else some e.mainMod
-          let reachGoals := (e.adversarialGoals.filter fun g => g.mode == .reach).take 2
-          let mut gIdx : Nat := 0
-          for g in reachGoals do
-            let (violated, itfExists, gFile, _, _, gRss, _) ←
-              synthesizeAdversarialGoalTrace policy tmpDir specFp.toString mainMod? g gIdx
-            if gRss > peakRssMb then peakRssMb := gRss
-            if violated && itfExists then
-              traceFiles := traceFiles.push gFile.toString
-            gIdx := gIdx + 1
-      if !traceReady then
-        failedSources := failedSources + uncached.length
-      else
-        let mut srcIdx : Nat := 0
-        for (src, adapter, muts, key, cid) in uncached do
-          let srcTmp := tmpDir / s!"s-{srcIdx}"
-          let baseOracleArgs :=
-            if adapter.runInOverlay then e.implArgs.toArray else resolvedImplArgs
-          let oracleArgs := baseOracleArgs ++ traceFiles
-          let mut mVerdicts : Array SourceMutantVerdict := #[]
-          let mut mIdx : Nat := 0
-          for m in muts do
-            let (mv, rss, mLogs) ← runOverlaySourceMutant policy root srcTmp mIdx m adapter e.implCmd oracleArgs
-            if rss > peakRssMb then peakRssMb := rss
-            stderrLines := stderrLines ++ mLogs
-            mVerdicts := mVerdicts.push mv
-            mIdx := mIdx + 1
-          let vList := mVerdicts.toList
-          let killed := (vList.filter SourceMutantVerdict.passed).length
-          let passed := sourceMutationCampaignPassed true vList
-          totalKilled := totalKilled + killed
-          totalMutants := totalMutants + vList.length
-          verdicts := verdicts ++ [toSourceMutationVerdict s!"{e.name}:{src}" true vList]
-          if passed then
+              eTot := eTot + 1
+              if killed then eKill := eKill + 1
+            if triage.blocksGate profile.noisePolicy then
+              blockingFailed := true
+              if tier == .exploratory then
+                blockingVerdicts := blockingVerdicts ++ [mv]
+            else if !killed then
+              hadExploratorySurvivor := true
+              let probeId := s!"{plan.targetName}:{plan.srcPath}:{mv.name}"
+              let detail := s!"tier=exploratory mutant={mv.name} source={plan.srcPath}"
+              IO.eprintln s!"[EXPLORATORY-FINDING] target={plan.targetName} kind=source-mutant probe={probeId} {detail}"
+              findings := findings ++
+                [{ target := plan.targetName, kind := "source-mutant", probeId := probeId, detail := detail }]
+          blockingKilled := blockingKilled + bKill
+          blockingTotal := blockingTotal + bTot
+          exploratoryKilled := exploratoryKilled + eKill
+          exploratoryTotal := exploratoryTotal + eTot
+          let srcPassed := !blockingFailed && sourceMutationCampaignPassed true blockingVerdicts
+          verdicts := verdicts ++ [toSourceMutationVerdict s!"{plan.targetName}:{plan.srcPath}" true blockingVerdicts]
+          let totKill := bKill + eKill
+          let totAll := bTot + eTot
+          if srcPassed && !hadExploratorySurvivor then
             if let some cd := cacheDir? then
               IO.FS.createDirAll cd
               let pid ← IO.Process.getPID
-              let tmp := cd / System.FilePath.mk s!".tmp-{key}-{pid}-{taskIdx}"
-              let dst := cd / System.FilePath.mk s!"{key}.ok"
-              IO.FS.writeFile tmp s!"target={e.name}\nsource={src}\nkilled={killed}/{vList.length}\nidentity={cid.canonicalString}\n"
+              let tmp := cd / System.FilePath.mk s!".tmp-{plan.cacheKey}-{pid}-{pIdx}"
+              let dst := cd / System.FilePath.mk s!"{plan.cacheKey}.ok"
+              IO.FS.writeFile tmp s!"target={plan.targetName}\nsource={plan.srcPath}\nkilled={totKill}/{totAll}\nidentity={plan.cid.canonicalString}\n"
               IO.FS.rename tmp dst
-            stdoutLines := stdoutLines.push s!"  [SUITE-MUTATE-KILLED] target={e.name} src={src} mutants={killed}/{vList.length}"
+            IO.println s!"  [SUITE-MUTATE-KILLED] target={plan.targetName} src={plan.srcPath} mutants={totKill}/{totAll}"
+          else if srcPassed then
+            IO.println s!"  [SUITE-MUTATE-EXPLORATORY] target={plan.targetName} src={plan.srcPath} blocking={bKill}/{bTot} exploratory={eKill}/{eTot}"
           else
             failedSources := failedSources + 1
-            stdoutLines := stdoutLines.push s!"  [SUITE-MUTATE-SURVIVED] target={e.name} src={src} mutants={killed}/{vList.length}"
-          srcIdx := srcIdx + 1
+            IO.println s!"  [SUITE-MUTATE-SURVIVED] target={plan.targetName} src={plan.srcPath} blocking={bKill}/{bTot} exploratory={eKill}/{eTot}"
     finally
-      try IO.FS.removeDirAll tmpDir catch _ => pure ()
-  pure { verdicts, totalKilled, totalMutants, cachedSources, failedSources,
-         peakRssMb, stdoutLines, stderrLines }
+      try IO.FS.removeDirAll tmpRoot catch _ => pure ()
+  let totalKilled := blockingKilled + exploratoryKilled
+  let totalMutants := blockingTotal + exploratoryTotal
+  let survivors := totalMutants - totalKilled
+  let blockingSurvivors := blockingTotal - blockingKilled
+  let elapsed := (← IO.monoMsNow) - t0
+  let campaignOk := verificationCampaignPassed verdicts && failedSources == 0
+  IO.println s!"LEANPOO_SUITE_SOURCE_MUTATIONS_SUMMARY profile={profile.name} targets={outcomes.length} sources={verdicts.length} cached={cachedSources} killed={totalKilled}/{totalMutants} blocking={blockingKilled}/{blockingTotal} exploratory={exploratoryKilled}/{exploratoryTotal} survived={survivors} blocking_survived={blockingSurvivors} campaign_ok={campaignOk} peak_rss_mb={peakRssMb} elapsed_ms={elapsed}"
+  let rc : UInt32 := if !strict || campaignOk then 0 else 1
+  pure { exitCode := rc, sourcesTotal := verdicts.length, cachedSources := cachedSources,
+         blockingKilled := blockingKilled, blockingTotal := blockingTotal,
+         exploratoryKilled := exploratoryKilled, exploratoryTotal := exploratoryTotal,
+         exploratoryFindings := findings, peakRssMb := peakRssMb }
 
-/-- Run real production-source mutation refutation across every `--refute-suite`
-target's bound `.ss` files in parallel worker batches, executing each target's
-live ITF differential oracle against a real generated Quint trace in an
-isolated overlay directory. -/
+/-- Backwards-compatible wrapper over `runSuiteSourceMutationSweepWithProfile`. -/
 def runSuiteSourceMutationSweep (policy : GuardPolicy) (root : System.FilePath)
     (outcomes : List RefuteSuiteOutcome) (mutantsPerFile : Nat)
     (cacheDir? : Option System.FilePath) (strict : Bool) (workers : Nat := 4) : IO UInt32 := do
-  let t0 ← IO.monoMsNow
-  let arr := outcomes.toArray
-  let batchSize := max 1 workers
-  let mut verdicts : List VerificationVerdict := []
-  let mut totalKilled : Nat := 0
-  let mut totalMutants : Nat := 0
-  let mut cachedSources : Nat := 0
-  let mut failedSources : Nat := 0
-  let mut peakRssMb : Nat := 0
-  let mut startIdx : Nat := 0
-  while startIdx < arr.size do
-    let endIdx := min arr.size (startIdx + batchSize)
-    let mut tasks : Array (Task (Except IO.Error SuiteTargetMutationResult)) := #[]
-    for i in [startIdx:endIdx] do
-      if h : i < arr.size then
-        let o := arr[i]
-        let task ← IO.asTask (prio := .dedicated)
-          (runOneSuiteTargetMutations policy root o mutantsPerFile i cacheDir?)
-        tasks := tasks.push task
-    for task in tasks do
-      match task.get with
-      | .ok r =>
-          for ln in r.stderrLines do IO.eprintln ln
-          for ln in r.stdoutLines do IO.println ln
-          verdicts := verdicts ++ r.verdicts
-          totalKilled := totalKilled + r.totalKilled
-          totalMutants := totalMutants + r.totalMutants
-          cachedSources := cachedSources + r.cachedSources
-          failedSources := failedSources + r.failedSources
-          if r.peakRssMb > peakRssMb then peakRssMb := r.peakRssMb
-      | .error e =>
-          failedSources := failedSources + 1
-          IO.eprintln s!"[SUITE-MUTATE-TASK-ERROR] {e}"
-    startIdx := endIdx
-  let survivors := totalMutants - totalKilled
-  let elapsed := (← IO.monoMsNow) - t0
-  let campaignOk := verificationCampaignPassed verdicts && failedSources == 0
-  IO.println s!"LEANPOO_SUITE_SOURCE_MUTATIONS_SUMMARY targets={outcomes.length} sources={verdicts.length} cached={cachedSources} killed={totalKilled}/{totalMutants} survived={survivors} campaign_ok={campaignOk} peak_rss_mb={peakRssMb} elapsed_ms={elapsed}"
-  pure (if !strict || campaignOk then 0 else 1)
+  let stats ← runSuiteSourceMutationSweepWithProfile policy root outcomes mutantsPerFile cacheDir? strict workers
+  pure stats.exitCode
 
 end LeanPoo.Verification

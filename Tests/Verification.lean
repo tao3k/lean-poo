@@ -295,7 +295,63 @@ private def sampleNativeTestWithQntPathJson : String :=
       e.mainMod == "ledger_spec" && e.adversarialGoals.length == 1
   | _ => false
 
+-- Declarative agent-adaptive verification profiles & signal/noise triage tests
+private def sampleAdaptiveProfilesJson : String :=
+  "{\"defaultProfile\":\"balanced\",\"profiles\":{" ++
+  "\"fast\":{\"mutantsPerFile\":1,\"blockingMutantsPerFile\":1,\"goalSampleScalePct\":50,\"includeExploratory\":false,\"noisePolicy\":\"strict\"}," ++
+  "\"hunt\":{\"mutantsPerFile\":6,\"blockingMutantsPerFile\":2,\"goalSampleScalePct\":300,\"goalStepScalePct\":150,\"includeExploratory\":true,\"noisePolicy\":\"quarantine-exploratory\"}}," ++
+  "\"targets\":[{\"name\":\"ledger-qnt\",\"kind\":\"native-test\"," ++
+  "\"spec\":\"specs/ledger.qnt\",\"main\":\"ledger_spec\"," ++
+  "\"sources\":[\"src/ledger.rs\"],\"implCmd\":\"cargo\",\"implArgs\":[\"test\",\"ledger\"]," ++
+  "\"adversarialGoals\":[{\"name\":\"deep-hunt\",\"mode\":\"refute\",\"tier\":\"exploratory\",\"predicate\":\"invAll\",\"maxSamples\":200}]}]}"
+
+#guard (parseRefuteSuiteManifestFullE sampleAdaptiveProfilesJson).isOk == true
+#guard
+  match parseRefuteSuiteManifestFullE sampleAdaptiveProfilesJson with
+  | .ok m =>
+      m.defaultProfile == "balanced" &&
+      (resolveRefutationProfile m.profiles "fast").toOption.map (·.mutantsPerFile) == some 1 &&
+      (resolveRefutationProfile m.profiles "hunt").toOption.map (·.noisePolicy) == some .quarantineExploratory &&
+      (resolveRefutationProfile m.profiles "aggressive").isOk &&
+      (resolveRefutationProfile m.profiles "nonexistent").isOk == false &&
+      match m.entries with
+      | [e] => match e.adversarialGoals with
+               | [g] => g.tier == .exploratory
+               | _ => false
+      | _ => false
+  | .error _ => false
+
+-- Invalid profile (`blockingMutantsPerFile > mutantsPerFile`) fails closed
+private def sampleInvalidProfileJson : String :=
+  "{\"profiles\":{\"bad\":{\"mutantsPerFile\":2,\"blockingMutantsPerFile\":5}}," ++
+  "\"targets\":[{\"name\":\"t\",\"kind\":\"native-test\",\"spec\":\"s.qnt\"," ++
+  "\"sources\":[\"a.rs\"],\"implCmd\":\"cargo\",\"implArgs\":[\"test\"]}]}"
+
+#guard (parseRefuteSuiteManifestFullE sampleInvalidProfileJson).isOk == false
+
+-- Signal/noise triage soundness checks
+#guard ({ tier := .blocking, passed := false } : FindingTriage).blocksGate .quarantineExploratory == true
+#guard ({ tier := .exploratory, passed := false } : FindingTriage).blocksGate .quarantineExploratory == false
+#guard ({ tier := .exploratory, passed := false } : FindingTriage).blocksGate .strict == true
+#guard RefutationProfile.balanced.usesDefaultBalancedParams == true
+#guard RefutationProfile.aggressive.usesDefaultBalancedParams == false
+#guard RefutationProfile.balanced.suiteCacheTag == ""
+#guard !RefutationProfile.aggressive.suiteCacheTag.isEmpty
+#guard sourceMutantTier RefutationProfile.aggressive 0 == .blocking
+#guard sourceMutantTier RefutationProfile.aggressive 1 == .blocking
+#guard sourceMutantTier RefutationProfile.aggressive 2 == .exploratory
+
 -- Axiom cleanliness checks across all top-level `LeanPoo.Verification` theorems.
+#print axioms LeanPoo.Verification.blocking_failure_always_blocks_gate
+#print axioms LeanPoo.Verification.quarantine_isolates_exploratory_failure
+#print axioms LeanPoo.Verification.strict_blocks_exploratory_failure
+#print axioms LeanPoo.Verification.passed_finding_never_blocks
+#print axioms LeanPoo.Verification.scaleBudget_pos
+#print axioms LeanPoo.Verification.scaleBudget_100
+#print axioms LeanPoo.Verification.refutationProfile_valid_rejects_blocking_gt_total
+#print axioms LeanPoo.Verification.resolveRefutationProfile_builtin_balanced
+#print axioms LeanPoo.Verification.profileCacheIdentity_distinguishes_mutants
+#print axioms LeanPoo.Verification.profileCacheIdentity_distinguishes_noisePolicy
 #print axioms LeanPoo.Verification.verificationVerdict_rejects_finding
 #print axioms LeanPoo.Verification.verificationVerdict_rejects_failure
 #print axioms LeanPoo.Verification.verificationVerdict_rejects_surviving_mutant
