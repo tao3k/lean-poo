@@ -152,6 +152,24 @@ def discoverUniqueSourceMutants (sourcePath source : String) (maxMutants : Nat) 
     List SourceMutantSpec :=
   selectSpreadMutants (discoverAllUniqueSourceMutants sourcePath source) maxMutants
 
+/-- Monotonic tiered mutant selection: preserves the EXACT `blockingCount`
+baseline (`selectSpreadMutants cands (min blockingCount maxMutants)`) as the
+leading `.blocking` prefix, followed by additional interior `.exploratory`
+mutants from `selectSpreadMutants cands maxMutants`. Dialling up `maxMutants`
+in an aggressive profile NEVER shifts which mutants are `.blocking`! -/
+def selectTieredMutants (cands : List SourceMutantSpec) (maxMutants blockingCount : Nat) :
+    List SourceMutantSpec :=
+  let effBlock := min blockingCount maxMutants
+  let blocking := selectSpreadMutants cands effBlock
+  let full := selectSpreadMutants cands maxMutants
+  let extra := full.filter fun m => !blocking.contains m
+  blocking ++ extra
+
+/-- Discover monotonic tiered production-source mutants (`blocking ++ extra`). -/
+def discoverTieredSourceMutants (sourcePath source : String) (maxMutants blockingCount : Nat) :
+    List SourceMutantSpec :=
+  selectTieredMutants (discoverAllUniqueSourceMutants sourcePath source) maxMutants blockingCount
+
 private theorem discoverAllUniqueSourceMutants_go_unique (sourcePath source : String)
     (idx : Nat) (acc : List SourceMutantSpec) (lines : List String)
     (hAcc : ∀ m ∈ acc, countOccurrences source m.original = 1) :
@@ -194,6 +212,25 @@ theorem selectSpreadMutants_subset (cands : List SourceMutantSpec) (maxMutants :
       · rw [List.mem_filterMap] at hMem
         rcases hMem with ⟨k, _, hGet⟩
         exact List.mem_of_getElem? (by simpa using hGet)
+
+/-- Every mutant returned by `selectTieredMutants` belongs to `cands`. -/
+theorem selectTieredMutants_subset (cands : List SourceMutantSpec)
+    (maxMutants blockingCount : Nat) (m : SourceMutantSpec)
+    (hMem : m ∈ selectTieredMutants cands maxMutants blockingCount) :
+    m ∈ cands := by
+  unfold selectTieredMutants at hMem
+  rcases List.mem_append.mp hMem with hB | hE
+  · exact selectSpreadMutants_subset cands _ m hB
+  · exact selectSpreadMutants_subset cands maxMutants m (List.mem_filter.mp hE).1
+
+/-- Monotonicity theorem: the leading blocking prefix of `selectTieredMutants`
+is IDENTICAL to the standalone baseline `selectSpreadMutants cands (min blockingCount maxMutants)`. -/
+theorem selectTieredMutants_blocking_prefix_eq (cands : List SourceMutantSpec)
+    (maxMutants blockingCount : Nat) :
+    let base := selectSpreadMutants cands (min blockingCount maxMutants)
+    (selectTieredMutants cands maxMutants blockingCount).take base.length = base := by
+  dsimp only [selectTieredMutants]
+  exact List.take_left
 
 /-- Soundness of automatic production-source mutant discovery: every discovered
 stratified mutant matches strictly once in `source`. -/
@@ -551,7 +588,7 @@ def runSuiteSourceMutationSweepWithProfile (policy : GuardPolicy) (root : System
           IO.eprintln s!"[SUITE-MUTATE-MISSING] target={e.name} source={src}"
           continue
         let srcBody ← IO.FS.readFile srcFp
-        let muts := discoverUniqueSourceMutants src srcBody mutantsPerFile
+        let muts := discoverTieredSourceMutants src srcBody mutantsPerFile effBlocking
         if muts.isEmpty then continue
         let baseCmd := commandBasename e.implCmd
         let hasDeclaredAdapter :=

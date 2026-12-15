@@ -341,7 +341,19 @@ private def sampleInvalidProfileJson : String :=
 #guard sourceMutantTier RefutationProfile.aggressive 1 == .blocking
 #guard sourceMutantTier RefutationProfile.aggressive 2 == .exploratory
 
+-- Monotonic tiered selection preserves exact 2-mutant balanced baseline as blocking prefix of 4-mutant aggressive selection
+private def sampleFourCandidates : List SourceMutantSpec :=
+  [ { name := "m0", sourcePath := "a.ss", original := "l0", mutant := "l0'" },
+    { name := "m1", sourcePath := "a.ss", original := "l1", mutant := "l1'" },
+    { name := "m2", sourcePath := "a.ss", original := "l2", mutant := "l2'" },
+    { name := "m3", sourcePath := "a.ss", original := "l3", mutant := "l3'" } ]
+
+#guard (selectTieredMutants sampleFourCandidates 4 2).map SourceMutantSpec.name == ["m0", "m3", "m1", "m2"]
+#guard (selectTieredMutants sampleFourCandidates 2 2).map SourceMutantSpec.name == ["m0", "m3"]
+
 -- Axiom cleanliness checks across all top-level `LeanPoo.Verification` theorems.
+#print axioms LeanPoo.Verification.selectTieredMutants_subset
+#print axioms LeanPoo.Verification.selectTieredMutants_blocking_prefix_eq
 #print axioms LeanPoo.Verification.blocking_failure_always_blocks_gate
 #print axioms LeanPoo.Verification.quarantine_isolates_exploratory_failure
 #print axioms LeanPoo.Verification.strict_blocks_exploratory_failure
