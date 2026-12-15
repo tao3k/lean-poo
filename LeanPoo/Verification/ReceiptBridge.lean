@@ -389,6 +389,8 @@ private def renderProbeExpr (p : AdversarialProbe) : String :=
   | .boundaryOverflow, true => s!"boundaryKillProbe \"{idEsc}\""
   | .permutationInvariance, true => s!"permutationKillProbe \"{idEsc}\""
   | .concurrentInterleaving, true => s!"concurrencyKillProbe \"{idEsc}\""
+  | .goalDirectedAttack, false => s!"goalAttackProbe \"{idEsc}\""
+  | .backwardRefutation, true => s!"backwardRefuteProbe \"{idEsc}\""
   | k, r => s!"\{ probeId := \"{idEsc}\", kind := .{reprStr k}, expectedRejection := {r} }"
 
 private def renderOneReceiptBlock (r : LiveReceiptRecord) : String :=

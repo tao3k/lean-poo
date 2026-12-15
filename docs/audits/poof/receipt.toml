@@ -817,6 +817,7 @@
   "LeanPoo/Quint/Runner.lean",
   "LeanPoo/Quint/Spec.lean",
   "LeanPoo/Slots.lean",
+  "LeanPoo/Verification/BackwardSearch.lean",
   "LeanPoo/Verification/Cli.lean",
   "LeanPoo/Verification/Conformance.lean",
   "LeanPoo/Verification/ConformanceModel.lean",

@@ -1,5 +1,6 @@
 import LeanPoo.Verification.Feature
 import LeanPoo.Verification.Manifest
+import LeanPoo.Verification.BackwardSearch
 import LeanPoo.Verification.SourceMutation
 import LeanPoo.Verification.Discovery
 
@@ -125,6 +126,90 @@ example :
     { name := "m1", sourcePath := "a.ss", uniqueAnchor := true, killed := false }
     (by simp) (Or.inl rfl)
 
+-- Stratified whole-file mutation selection spans top and bottom of multi-function files
+private def sampleStratifiedSource : String :=
+  "(def (f1 x) (if (fx<= x 10) 1 0))\n" ++
+  "(def (f2 x) (if (fx>= x 20) 1 0))\n" ++
+  "(def (f3 x) (if (fx< x 30) 1 0))\n" ++
+  "(def (f4 x cap) (fxmin x cap))\n"
+
+#guard (discoverAllUniqueSourceMutants "std/strat.ss" sampleStratifiedSource).length == 4
+#guard ((discoverUniqueSourceMutants "std/strat.ss" sampleStratifiedSource 2).map (·.name)) ==
+  ["mut-fxle-to-fxgt-L1", "mut-fxmin-to-fxmax-L4"]
+-- Inline trailing comments must NEVER produce equivalent comment-only mutants
+#guard firstSourceLineMutation? "  live-rev-b     ;; atomic-fxbox >= 1" == none
+#guard firstSourceLineMutation? "  (fx<= x 10) ;; keep >= 0" == some ("fxle-to-fxgt", "  (fx> x 10) ;; keep >= 0")
+
+-- Adversarial goal JSON parsing & fail-closed validation
+private def sampleAdversarialGoalsJson : String :=
+  "{\"targets\":[{\"name\":\"goal-demo\",\"spec\":\"dev/demo.qnt\",\"main\":\"demo\"," ++
+  "\"traces\":4,\"maxSteps\":20,\"sources\":[\"std/a.ss\"]," ++
+  "\"implCmd\":\"gxi\",\"implArgs\":[\"t/demo-itf.ss\"],\"batchTraces\":true," ++
+  "\"fault\":{\"anchor\":\"x' = 1\",\"mutant\":\"x' = 2\"}," ++
+  "\"adversarialGoals\":[" ++
+  "{\"name\":\"corner-max\",\"predicate\":\"lvl == 3\",\"mode\":\"reach\",\"maxSamples\":300,\"maxSteps\":25}," ++
+  "{\"name\":\"anti-mono\",\"predicate\":\"lease <= cap\",\"mode\":\"refute\",\"maxSamples\":500}]}]}"
+
+#guard (parseRefuteSuiteManifestE sampleAdversarialGoalsJson).isOk == true
+#guard ((parseRefuteSuiteManifest sampleAdversarialGoalsJson).head?.map (fun e => e.adversarialGoals.length)) == some 2
+#guard (parseRefuteSuiteManifestE
+  ("{\"targets\":[{\"name\":\"bad-mode\",\"spec\":\"a.qnt\",\"main\":\"a\",\"traces\":1,\"maxSteps\":5," ++
+   "\"sources\":[\"a.ss\"],\"implCmd\":\"gxi\",\"implArgs\":[],\"fault\":{\"anchor\":\"x\",\"mutant\":\"y\"}," ++
+   "\"adversarialGoals\":[{\"name\":\"g1\",\"predicate\":\"p\",\"mode\":\"unknown\"}]}]}")).isOk == false
+#guard (parseRefuteSuiteManifestE
+  ("{\"targets\":[{\"name\":\"dup-goal\",\"spec\":\"a.qnt\",\"main\":\"a\",\"traces\":1,\"maxSteps\":5," ++
+   "\"sources\":[\"a.ss\"],\"implCmd\":\"gxi\",\"implArgs\":[],\"fault\":{\"anchor\":\"x\",\"mutant\":\"y\"}," ++
+   "\"adversarialGoals\":[{\"name\":\"g1\",\"predicate\":\"p\"},{\"name\":\"g1\",\"predicate\":\"q\"}]}]}")).isOk == false
+
+-- Backward state-space search: automatically refutes a buggy antitonicity inversion
+-- where stepping from pressure level 2 -> 3 lets lease jump UP from 125 -> 250.
+private def buggyLeaseUniverse : List (Nat × Nat) :=
+  [(0, 500), (1, 250), (2, 125), (3, 250)]
+
+private def buggyLeaseStep : (Nat × Nat) → List (String × (Nat × Nat))
+  | (0, 500) => [("raise-1", (1, 250))]
+  | (1, 250) => [("raise-2", (2, 125))]
+  | (2, 125) => [("open-breaker-bug", (3, 250))]
+  | _ => []
+
+private def buggyLeaseSys : BackwardSystem (Nat × Nat) String :=
+  BackwardSystem.ofForwardStep (fun s => s == (0, 500)) buggyLeaseUniverse buggyLeaseStep
+
+private def buggyRefutation : BackwardRefuteResult (Nat × Nat) String :=
+  backwardSearch buggyLeaseSys [(3, 250)] 6 32
+
+#guard buggyRefutation.isRefuted == true
+#guard buggyRefutation ==
+  .refuted { initial := (0, 500)
+             steps := [("raise-1", (1, 250)), ("raise-2", (2, 125)), ("open-breaker-bug", (3, 250))] }
+
+-- Constructive kernel proof that backwardSearch refutes the candidate invariant `(s.1 = 3 → s.2 ≤ 125)`!
+example :
+    ¬ (∀ s, Reachable buggyLeaseSys.isInit buggyLeaseSys.stepRel s → (s.1 = 3 → s.2 ≤ 125)) := by
+  apply backwardSearch_refutes_invariant buggyLeaseSys [(3, 250)] (fun s => s.1 = 3 → s.2 ≤ 125)
+    6 32 ((32 + 1 + 1) * 16)
+    { initial := (0, 500)
+      steps := [("raise-1", (1, 250)), ("raise-2", (2, 125)), ("open-breaker-bug", (3, 250))] }
+  · intro s hs hInv
+    simp only [List.mem_singleton] at hs
+    subst hs
+    have hLe := hInv rfl
+    omega
+  · rfl
+
+-- Fixed system (level 3 stays clamped at 125): backward search exhausts with ZERO counterexample!
+private def fixedLeaseStep : (Nat × Nat) → List (String × (Nat × Nat))
+  | (0, 500) => [("raise-1", (1, 250))]
+  | (1, 250) => [("raise-2", (2, 125))]
+  | (2, 125) => [("open-breaker-fixed", (3, 125))]
+  | _ => []
+
+private def fixedLeaseSys : BackwardSystem (Nat × Nat) String :=
+  BackwardSystem.ofForwardStep (fun s => s == (0, 500))
+    [(0, 500), (1, 250), (2, 125), (3, 125), (3, 250)] fixedLeaseStep
+
+#guard (backwardSearch fixedLeaseSys [(3, 250)] 6 32).isRefuted == false
+
 -- Axiom cleanliness checks across all top-level `LeanPoo.Verification` theorems.
 #print axioms LeanPoo.Verification.verificationVerdict_rejects_finding
 #print axioms LeanPoo.Verification.verificationVerdict_rejects_failure
@@ -132,6 +217,7 @@ example :
 #print axioms LeanPoo.Verification.verificationCampaign_rejects_empty
 #print axioms LeanPoo.Verification.verificationCampaign_sound_rejects_any_failure
 #print axioms LeanPoo.Verification.discoverUniqueSourceMutants_all_unique
+#print axioms LeanPoo.Verification.selectSpreadMutants_subset
 #print axioms LeanPoo.Verification.sourceMutationCampaign_sound_rejects_survivor
 #print axioms LeanPoo.Verification.sourceMutationCache_invalidated_by_source_change
 #print axioms LeanPoo.Verification.sourceMutationCache_invalidated_by_oracle_change
@@ -140,5 +226,14 @@ example :
 #print axioms LeanPoo.Verification.compiledArtifactPath_nonempty
 #print axioms LeanPoo.Verification.validateRefuteSuiteEntry_rejects_identity_fault
 #print axioms LeanPoo.Verification.validateRefuteSuiteEntry_rejects_empty_sources
+#print axioms LeanPoo.Verification.validateRefuteSuiteEntry_rejects_invalid_goal
+#print axioms LeanPoo.Verification.adversarialGoal_reach_rejects_unreachable
+#print axioms LeanPoo.Verification.adversarialGoal_reach_rejects_impl_divergence
+#print axioms LeanPoo.Verification.adversarialGoal_refute_rejects_counterexample
+#print axioms LeanPoo.Verification.forwardPredecessors_sound
+#print axioms LeanPoo.Verification.backwardSearch_sound
+#print axioms LeanPoo.Verification.backwardSearch_refutes_invariant
+#print axioms LeanPoo.Verification.backwardSearch_depth_zero_finds_init_bad
+#print axioms LeanPoo.Verification.backwardSearch_budgetExceeded_fails_closed
 
 end Tests.Verification

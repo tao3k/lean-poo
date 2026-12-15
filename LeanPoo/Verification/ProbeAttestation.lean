@@ -58,6 +58,8 @@ def parseProbeKindTag : String → Option (AdversarialProbeKind × Bool)
   | "boundary" | "boundary-kill" | "boundaryOverflow" => some (.boundaryOverflow, true)
   | "permutation" | "permutation-kill" | "permutationInvariance" => some (.permutationInvariance, true)
   | "concurrency" | "concurrency-kill" | "concurrentInterleaving" => some (.concurrentInterleaving, true)
+  | "goal-attack" | "goalDirectedAttack" => some (.goalDirectedAttack, false)
+  | "backward-refute" | "backwardRefutation" => some (.backwardRefutation, true)
   | _ => none
 
 /-- Canonical short wire tag for an `AdversarialProbeKind`. -/
@@ -67,6 +69,8 @@ def probeKindTag : AdversarialProbeKind → String
   | .boundaryOverflow => "boundary"
   | .permutationInvariance => "permutation"
   | .concurrentInterleaving => "concurrency"
+  | .goalDirectedAttack => "goal-attack"
+  | .backwardRefutation => "backward-refute"
 
 /-- Pure field decoder shared by both stdout `[REFUTE-PROBE]` parsing and
 cached `.ok` receipt decoding. -/
@@ -154,7 +158,8 @@ theorem decodeProbeFields_rejects_unknown_kind (idStr : String) :
 theorem decodeProbeFields_kind_roundtrip (k : AdversarialProbeKind) (idStr : String)
     (hNonEmpty : idStr.isEmpty = false) :
     decodeProbeFields (probeKindTag k) idStr =
-      some { probeId := idStr, kind := k, expectedRejection := (k != .differentialTrace) } := by
+      some { probeId := idStr, kind := k,
+             expectedRejection := (k != .differentialTrace && k != .goalDirectedAttack) } := by
   cases k <;> simp [decodeProbeFields, probeKindTag, parseProbeKindTag, hNonEmpty]
 
 /-! ## 3. Pure Domain Proof-Binding Lexer, Parser & Coverage Auditor -/

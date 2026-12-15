@@ -48,6 +48,8 @@ def defaultSourceMutantOperators : List (String × String × String) :=
     ("fxge-to-fxlt", "fx>=", "fx<"),
     ("fxlt-to-fxgt", "fx<", "fx>"),
     ("fxgt-to-fxlt", "fx>", "fx<"),
+    ("fxmin-to-fxmax", "(fxmin ", "(fxmax "),
+    ("fxmax-to-fxmin", "(fxmax ", "(fxmin "),
     ("flle-to-flgt", "fl<=", "fl>"),
     ("flge-to-fllt", "fl>=", "fl<"),
     ("fllt-to-flgt", "fl<", "fl>"),
@@ -66,84 +68,144 @@ def isNonCodeLine (trimmed : String) : Bool :=
     trimmed.startsWith "/*" ||
     trimmed.startsWith "*"
 
-/-- Find the first safe single-occurrence operator mutation on a single code line. -/
+/-- Split a single source line into `(codePrefix, trailingComment)` at the first
+unquoted inline comment marker (`;`, `--`, or `//`), respecting string literals
+and backslash escapes so operators inside trailing comments are never mutated. -/
+def splitInlineComment (line : String) : String × String :=
+  let rec go (inStr esc : Bool) (acc : List Char) : List Char → String × String
+    | [] => (String.ofList acc.reverse, "")
+    | c :: rest =>
+        if inStr then
+          if esc then go true false (c :: acc) rest
+          else if c == '\\' then go true true (c :: acc) rest
+          else if c == '"' then go false false (c :: acc) rest
+          else go true false (c :: acc) rest
+        else
+          if c == '"' then go true false (c :: acc) rest
+          else if c == ';' then (String.ofList acc.reverse, String.ofList (c :: rest))
+          else
+            match rest with
+            | c2 :: _ =>
+                if (c == '-' && c2 == '-') || (c == '/' && c2 == '/') then
+                  (String.ofList acc.reverse, String.ofList (c :: rest))
+                else
+                  go false false (c :: acc) rest
+            | [] => (String.ofList (c :: acc).reverse, "")
+  go false false [] line.toList
+
+/-- Find the first safe single-occurrence operator mutation on a single code line,
+searching ONLY the executable code prefix before any trailing inline comment. -/
 def firstSourceLineMutation? (line : String) : Option (String × String) :=
-  let trimmed := line.trimAscii.toString
+  let (codePart, commentSuffix) := splitInlineComment line
+  let trimmed := codePart.trimAscii.toString
   if isNonCodeLine trimmed || trimmed.length < 8 then
     none
   else
     defaultSourceMutantOperators.findSome? fun (tag, needle, repl) =>
-      if countOccurrences line needle == 1 then
-        let mutated := line.replace needle repl
-        if mutated != line then some (tag, mutated) else none
+      if countOccurrences codePart needle == 1 then
+        let mutatedCode := codePart.replace needle repl
+        if mutatedCode != codePart then some (tag, mutatedCode ++ commentSuffix) else none
       else
         none
 
-/-- Deterministically discover up to `maxMutants` unique-anchor mutations in `source`.
-Every returned mutant satisfies `countOccurrences source m.original = 1`. -/
-def discoverUniqueSourceMutants (sourcePath source : String) (maxMutants : Nat) :
+/-- Discover EVERY unique-anchor mutation across the entire source file. -/
+def discoverAllUniqueSourceMutants (sourcePath source : String) :
     List SourceMutantSpec :=
   let rec go (idx : Nat) (acc : List SourceMutantSpec) : List String → List SourceMutantSpec
     | [] => acc.reverse
     | line :: rest =>
-        if acc.length >= maxMutants then
-          acc.reverse
-        else
-          match firstSourceLineMutation? line with
-          | none => go (idx + 1) acc rest
-          | some (tag, mutatedLine) =>
-              if countOccurrences source line == 1 then
-                let spec : SourceMutantSpec :=
-                  { name := s!"mut-{tag}-L{idx + 1}"
-                    sourcePath := sourcePath
-                    original := line
-                    mutant := mutatedLine }
-                go (idx + 1) (spec :: acc) rest
-              else
-                go (idx + 1) acc rest
+        match firstSourceLineMutation? line with
+        | none => go (idx + 1) acc rest
+        | some (tag, mutatedLine) =>
+            if countOccurrences source line == 1 then
+              let spec : SourceMutantSpec :=
+                { name := s!"mut-{tag}-L{idx + 1}"
+                  sourcePath := sourcePath
+                  original := line
+                  mutant := mutatedLine }
+              go (idx + 1) (spec :: acc) rest
+            else
+              go (idx + 1) acc rest
   go 0 [] (source.splitOn "\n")
 
-private theorem discoverUniqueSourceMutants_go_unique (sourcePath source : String)
-    (maxMutants idx : Nat) (acc : List SourceMutantSpec) (lines : List String)
+/-- Evenly stratify up to `maxMutants` candidates across the whole file
+(first, evenly spaced interior, last) instead of clustering only near line 1. -/
+def selectSpreadMutants (cands : List SourceMutantSpec) (maxMutants : Nat) :
+    List SourceMutantSpec :=
+  let n := cands.length
+  if maxMutants == 0 || n == 0 then
+    []
+  else if n <= maxMutants then
+    cands
+  else if maxMutants == 1 then
+    cands.take 1
+  else
+    let arr := cands.toArray
+    (List.range maxMutants).filterMap fun k =>
+      let pos := (k * (n - 1)) / (maxMutants - 1)
+      arr[pos]?
+
+/-- Deterministically discover up to `maxMutants` whole-file stratified
+unique-anchor mutations in `source`. Every returned mutant satisfies
+`countOccurrences source m.original = 1`. -/
+def discoverUniqueSourceMutants (sourcePath source : String) (maxMutants : Nat) :
+    List SourceMutantSpec :=
+  selectSpreadMutants (discoverAllUniqueSourceMutants sourcePath source) maxMutants
+
+private theorem discoverAllUniqueSourceMutants_go_unique (sourcePath source : String)
+    (idx : Nat) (acc : List SourceMutantSpec) (lines : List String)
     (hAcc : ∀ m ∈ acc, countOccurrences source m.original = 1) :
-    ∀ m ∈ discoverUniqueSourceMutants.go sourcePath source maxMutants idx acc lines,
+    ∀ m ∈ discoverAllUniqueSourceMutants.go sourcePath source idx acc lines,
       countOccurrences source m.original = 1 := by
   induction lines generalizing idx acc with
   | nil =>
       intro m hm
-      simp only [discoverUniqueSourceMutants.go, List.mem_reverse] at hm
+      simp only [discoverAllUniqueSourceMutants.go, List.mem_reverse] at hm
       exact hAcc m hm
   | cons line rest ih =>
-      unfold discoverUniqueSourceMutants.go
-      split
-      · intro m hm
-        simp only [List.mem_reverse] at hm
-        exact hAcc m hm
-      · cases hMut : firstSourceLineMutation? line with
-        | none =>
-            exact ih (idx + 1) acc hAcc
-        | some pair =>
-            rcases pair with ⟨tag, mutatedLine⟩
-            dsimp only
-            split
-            · rename_i hCnt
-              have hEq1 : countOccurrences source line = 1 := beq_iff_eq.mp hCnt
-              apply ih (idx + 1)
-              intro m hm
-              rcases List.mem_cons.mp hm with rfl | hOld
-              · exact hEq1
-              · exact hAcc m hOld
-            · exact ih (idx + 1) acc hAcc
+      unfold discoverAllUniqueSourceMutants.go
+      cases hMut : firstSourceLineMutation? line with
+      | none =>
+          exact ih (idx + 1) acc hAcc
+      | some pair =>
+          rcases pair with ⟨tag, mutatedLine⟩
+          dsimp only
+          split
+          · rename_i hCnt
+            have hEq1 : countOccurrences source line = 1 := beq_iff_eq.mp hCnt
+            apply ih (idx + 1)
+            intro m hm
+            rcases List.mem_cons.mp hm with rfl | hOld
+            · exact hEq1
+            · exact hAcc m hOld
+          · exact ih (idx + 1) acc hAcc
+
+theorem selectSpreadMutants_subset (cands : List SourceMutantSpec) (maxMutants : Nat)
+    (m : SourceMutantSpec) (hMem : m ∈ selectSpreadMutants cands maxMutants) :
+    m ∈ cands := by
+  unfold selectSpreadMutants at hMem
+  dsimp only at hMem
+  split at hMem
+  · cases hMem
+  · split at hMem
+    · exact hMem
+    · split at hMem
+      · exact List.mem_of_mem_take hMem
+      · rw [List.mem_filterMap] at hMem
+        rcases hMem with ⟨k, _, hGet⟩
+        exact List.mem_of_getElem? (by simpa using hGet)
 
 /-- Soundness of automatic production-source mutant discovery: every discovered
-mutant matches strictly once in `source`. -/
+stratified mutant matches strictly once in `source`. -/
 theorem discoverUniqueSourceMutants_all_unique (sourcePath source : String)
     (maxMutants : Nat) (m : SourceMutantSpec)
     (hMem : m ∈ discoverUniqueSourceMutants sourcePath source maxMutants) :
     countOccurrences source m.original = 1 := by
-  unfold discoverUniqueSourceMutants at hMem
-  exact discoverUniqueSourceMutants_go_unique sourcePath source maxMutants 0 []
-    (source.splitOn "\n") (fun _ h => by cases h) m hMem
+  have hAll : m ∈ discoverAllUniqueSourceMutants sourcePath source :=
+    selectSpreadMutants_subset _ maxMutants m hMem
+  unfold discoverAllUniqueSourceMutants at hAll
+  exact discoverAllUniqueSourceMutants_go_unique sourcePath source 0 []
+    (source.splitOn "\n") (fun _ h => by cases h) m hAll
 
 /-- Outcome of executing one real-code production mutant against an existing oracle. -/
 structure SourceMutantVerdict where
@@ -193,7 +255,7 @@ structure SourceMutationCacheIdentity where
 
 def SourceMutationCacheIdentity.canonicalString (id : SourceMutationCacheIdentity) : String :=
   String.intercalate "|"
-    [ "src-mutation-v2",
+    [ "src-mutation-v3",
       id.sourcePath,
       id.sourceHash,
       id.oracleHash,
@@ -396,21 +458,41 @@ private def runOneSuiteTargetMutations (policy : GuardPolicy) (root : System.Fil
   if !uncached.isEmpty then
     let tmpDir ← makeSuiteMutTempDir s!"leanpoo-suite-mut-{taskIdx}-{e.name}"
     try
-      let traceFile := tmpDir / "baseline-trace.itf.json"
-      let mut qArgs : Array String :=
-        #["run", s!"--max-steps={e.maxSteps}", "--max-samples=1", "--seed=1",
-          s!"--out-itf={traceFile}"]
-      if !e.mainMod.isEmpty then
-        qArgs := qArgs.push s!"--main={e.mainMod}"
-      qArgs := qArgs.push specFp.toString
-      let qOut ← runGuardedProcess policy "quint" qArgs
-      if qOut.peakRssMb > peakRssMb then peakRssMb := qOut.peakRssMb
-      let traceReady := qOut.exitCode == 0 && !qOut.timedOut && !qOut.oomKilled && (← traceFile.pathExists)
+      let mut traceFiles : Array String := #[]
+      let mut traceReady := true
+      let seeds : List Nat := if e.batchTraces then [1, 2] else [1]
+      for sd in seeds do
+        if traceReady then
+          let traceFile := tmpDir / s!"baseline-trace-{sd}.itf.json"
+          let mut qArgs : Array String :=
+            #["run", s!"--max-steps={e.maxSteps}", "--max-samples=1", s!"--seed={sd}",
+              s!"--out-itf={traceFile}"]
+          if !e.mainMod.isEmpty then
+            qArgs := qArgs.push s!"--main={e.mainMod}"
+          qArgs := qArgs.push specFp.toString
+          let qOut ← runGuardedProcess policy "quint" qArgs
+          if qOut.peakRssMb > peakRssMb then peakRssMb := qOut.peakRssMb
+          let ok := qOut.exitCode == 0 && !qOut.timedOut && !qOut.oomKilled && (← traceFile.pathExists)
+          if ok then
+            traceFiles := traceFiles.push traceFile.toString
+          else
+            traceReady := false
+            stderrLines := stderrLines.push s!"[SUITE-MUTATE-TRACE-FAIL] target={e.name} seed={sd} rc={qOut.exitCode}"
+      if traceReady && e.batchTraces then
+        let mainMod? := if e.mainMod.isEmpty then none else some e.mainMod
+        let reachGoals := (e.adversarialGoals.filter fun g => g.mode == .reach).take 2
+        let mut gIdx : Nat := 0
+        for g in reachGoals do
+          let (violated, itfExists, gFile, _, _, gRss, _) ←
+            synthesizeAdversarialGoalTrace policy tmpDir specFp.toString mainMod? g gIdx
+          if gRss > peakRssMb then peakRssMb := gRss
+          if violated && itfExists then
+            traceFiles := traceFiles.push gFile.toString
+          gIdx := gIdx + 1
       if !traceReady then
         failedSources := failedSources + uncached.length
-        stderrLines := stderrLines.push s!"[SUITE-MUTATE-TRACE-FAIL] target={e.name} rc={qOut.exitCode}"
       else
-        let oracleArgs := resolvedImplArgs.push traceFile.toString
+        let oracleArgs := resolvedImplArgs ++ traceFiles
         let mut srcIdx : Nat := 0
         for (src, _, muts, key, cid) in uncached do
           let srcTmp := tmpDir / s!"s-{srcIdx}"

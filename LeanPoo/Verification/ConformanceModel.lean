@@ -224,4 +224,93 @@ theorem conformance_cache_invalidated_by_oracle_include_change
   rw [hW1, hW2]
   exact hNe
 
+/-! ## Goal-Directed Adversarial Counterexample Search Models & Soundness -/
+
+/-- Search mode for an adversarial Quint goal:
+- `reach`: hunt a dangerous/corner state `P` via negated invariant `not(P)`;
+  requires Quint to synthesize a concrete ITF counterexample trace reaching `P`
+  AND the real production code oracle to pass on that synthesized attack trace.
+- `refute`: actively try to break an independent critical safety invariant `S`
+  via `--invariant=S` across `maxSamples`; fails loudly if any counterexample
+  trace is synthesized. -/
+inductive AdversarialGoalMode where
+  | reach
+  | refute
+  deriving DecidableEq, Repr
+
+/-- Canonical wire tag for an `AdversarialGoalMode`. -/
+def AdversarialGoalMode.tag : AdversarialGoalMode → String
+  | .reach => "reach"
+  | .refute => "refute"
+
+/-- Declarative adversarial counterexample-search goal attached to a suite target. -/
+structure AdversarialGoalSpec where
+  name : String
+  predicate : String
+  mode : AdversarialGoalMode := .reach
+  maxSamples : Nat := 500
+  maxSteps : Nat := 30
+  deriving DecidableEq, Repr
+
+/-- True iff an `AdversarialGoalSpec` is structurally well-formed. -/
+def AdversarialGoalSpec.valid (g : AdversarialGoalSpec) : Bool :=
+  !g.name.isEmpty && !g.predicate.isEmpty && g.maxSamples >= 1 && g.maxSteps >= 1
+
+/-- Canonical cache key fragment for an `AdversarialGoalSpec`. -/
+def AdversarialGoalSpec.canonicalString (g : AdversarialGoalSpec) : String :=
+  s!"{g.name}:{g.mode.tag}:{g.maxSamples}:{g.maxSteps}:{g.predicate}"
+
+/-- Outcome of executing one goal-directed adversarial search against spec + real code. -/
+structure AdversarialGoalVerdict where
+  goalName : String
+  mode : AdversarialGoalMode
+  quintViolated : Bool
+  itfProduced : Bool
+  implExitZero : Bool
+  timedOut : Bool := false
+  oomKilled : Bool := false
+  deriving DecidableEq, Repr
+
+/-- Fail-closed verdict predicate for goal-directed adversarial search:
+- `.reach` passes iff no resource guard tripped, Quint violated `not(P)` and
+  produced an ITF attack trace reaching `P`, AND the real implementation oracle
+  handled that attack trace cleanly (`implExitZero = true`).
+- `.refute` passes iff no resource guard tripped and Quint found ZERO
+  counterexample violating the independent safety predicate `S`. -/
+def AdversarialGoalVerdict.passed (v : AdversarialGoalVerdict) : Bool :=
+  if v.timedOut || v.oomKilled then
+    false
+  else
+    match v.mode with
+    | .reach => v.quintViolated && v.itfProduced && v.implExitZero
+    | .refute => !v.quintViolated && !v.itfProduced
+
+/-- Dead/vacuous corner-state goals that Quint could never reach can NEVER pass. -/
+theorem adversarialGoal_reach_rejects_unreachable (v : AdversarialGoalVerdict)
+    (hMode : v.mode = .reach) (hNoReach : v.quintViolated = false) :
+    v.passed = false := by
+  unfold AdversarialGoalVerdict.passed
+  split
+  · rfl
+  · simp [hMode, hNoReach]
+
+/-- Synthesized corner-state attack traces that expose a divergence in real
+production code can NEVER pass. -/
+theorem adversarialGoal_reach_rejects_impl_divergence (v : AdversarialGoalVerdict)
+    (hMode : v.mode = .reach) (hDiv : v.implExitZero = false) :
+    v.passed = false := by
+  unfold AdversarialGoalVerdict.passed
+  split
+  · rfl
+  · simp [hMode, hDiv]
+
+/-- Independent safety predicates refuted by a counterexample can NEVER pass. -/
+theorem adversarialGoal_refute_rejects_counterexample (v : AdversarialGoalVerdict)
+    (hMode : v.mode = .refute) (hViol : v.quintViolated = true) :
+    v.passed = false := by
+  unfold AdversarialGoalVerdict.passed
+  split
+  · rfl
+  · simp [hMode, hViol]
+
 end LeanPoo.Verification

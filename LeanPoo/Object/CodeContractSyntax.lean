@@ -51,6 +51,15 @@ abbrev permutationKillProbe (probeId : String) : AdversarialProbe :=
 abbrev concurrencyKillProbe (probeId : String) : AdversarialProbe :=
   { probeId := probeId, kind := .concurrentInterleaving, expectedRejection := true }
 
+/-- Goal-directed counterexample attack trace synthesized to reach a dangerous
+corner state and replayed live against real production code. -/
+abbrev goalAttackProbe (probeId : String) : AdversarialProbe :=
+  { probeId := probeId, kind := .goalDirectedAttack, expectedRejection := false }
+
+/-- Backward state-space search refutation / counterexample check. -/
+abbrev backwardRefuteProbe (probeId : String) : AdversarialProbe :=
+  { probeId := probeId, kind := .backwardRefutation, expectedRejection := true }
+
 /-- Build a satisfied positive or negative `ProbeObservation` on `digest`. -/
 abbrev observedPass (probe : AdversarialProbe) (digest : String) : ProbeObservation :=
   { probe := probe

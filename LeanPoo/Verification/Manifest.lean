@@ -1,4 +1,5 @@
 import Lean.Data.Json
+import LeanPoo.Verification.ConformanceModel
 
 /-!
   Strict fail-closed JSON manifest parsers for `LeanPoo.Verification`:
@@ -49,6 +50,7 @@ structure RefuteSuiteEntry where
   faultAnchor : String
   faultMutant : String
   batchTraces : Bool := false
+  adversarialGoals : List AdversarialGoalSpec := []
   deriving DecidableEq, Repr
 
 private def jsonReqTrimmedStr (j : Lean.Json) (key ctx : String) : Except String String := do
@@ -98,6 +100,8 @@ def validateRefuteSuiteEntry (e : RefuteSuiteEntry) : Except String RefuteSuiteE
     .error s!"target '{e.name}': fault anchor and mutant must be non-empty"
   else if e.faultAnchor == e.faultMutant then
     .error s!"target '{e.name}': fault mutant must differ from anchor"
+  else if !(e.adversarialGoals.all AdversarialGoalSpec.valid) then
+    .error s!"target '{e.name}': invalid adversarialGoal (empty name/predicate or zero samples/steps)"
   else .ok e
 
 theorem validateRefuteSuiteEntry_rejects_identity_fault (e : RefuteSuiteEntry)
@@ -124,6 +128,60 @@ theorem validateRefuteSuiteEntry_rejects_empty_sources (e : RefuteSuiteEntry)
   split <;> try rfl
   split <;> try rfl
   simp [hEmpty, Except.isOk, Except.toBool]
+
+theorem validateRefuteSuiteEntry_rejects_invalid_goal (e : RefuteSuiteEntry)
+    (g : AdversarialGoalSpec) (hMem : g ∈ e.adversarialGoals) (hBad : g.valid = false) :
+    (validateRefuteSuiteEntry e).isOk = false := by
+  have hAllFalse : e.adversarialGoals.all AdversarialGoalSpec.valid = false := by
+    rw [List.all_eq_false]
+    exact ⟨g, hMem, by simp [hBad]⟩
+  unfold validateRefuteSuiteEntry
+  split <;> try rfl
+  split <;> try rfl
+  split <;> try rfl
+  split <;> try rfl
+  split <;> try rfl
+  split <;> try rfl
+  split <;> try rfl
+  split <;> try rfl
+  split <;> try rfl
+  simp [hAllFalse, Except.isOk, Except.toBool]
+
+private def parseAdversarialGoalsE (item : Lean.Json) (defaultMaxSteps : Nat) (ctx : String) :
+    Except String (List AdversarialGoalSpec) := do
+  match item.getObjVal? "adversarialGoals" with
+  | .error _ => pure []
+  | .ok (.arr arr) =>
+      let mut goals : List AdversarialGoalSpec := []
+      let mut seen : List String := []
+      let mut gIdx : Nat := 0
+      for gObj in arr do
+        let gCtx := s!"{ctx}.adversarialGoals[{gIdx}]"
+        let gName ← jsonReqTrimmedStr gObj "name" gCtx
+        if seen.contains gName then
+          throw s!"{gCtx}: duplicate adversarial goal name '{gName}'"
+        let pred ← jsonReqTrimmedStr gObj "predicate" gCtx
+        let mode ←
+          match gObj.getObjVal? "mode" with
+          | .error _ => pure AdversarialGoalMode.reach
+          | .ok (.str "reach") => pure AdversarialGoalMode.reach
+          | .ok (.str "refute") => pure AdversarialGoalMode.refute
+          | .ok _ => throw s!"{gCtx}: field 'mode' must be \"reach\" or \"refute\""
+        let maxSamples ←
+          match gObj.getObjVal? "maxSamples" with
+          | .error _ => pure 500
+          | .ok _ => jsonReqPosNat gObj "maxSamples" gCtx
+        let maxSteps ←
+          match gObj.getObjVal? "maxSteps" with
+          | .error _ => pure defaultMaxSteps
+          | .ok _ => jsonReqPosNat gObj "maxSteps" gCtx
+        seen := gName :: seen
+        goals := goals ++
+          [{ name := gName, predicate := pred, mode := mode,
+             maxSamples := maxSamples, maxSteps := maxSteps }]
+        gIdx := gIdx + 1
+      pure goals
+  | .ok _ => throw s!"{ctx}: field 'adversarialGoals' must be a JSON array"
 
 /-- Strictly parse a `--refute-suite` JSON manifest, failing closed on any
 syntax error, missing/invalid field, identity fault, or duplicate target name. -/
@@ -155,12 +213,14 @@ def parseRefuteSuiteManifestE (content : String) : Except String (List RefuteSui
     let faultObj ← (item.getObjVal? "fault").mapError fun e => s!"{ctx}: missing 'fault' object ({e})"
     let faultAnchor ← jsonReqRawStr faultObj "anchor" s!"{ctx}.fault"
     let faultMutant ← jsonReqRawStr faultObj "mutant" s!"{ctx}.fault"
+    let adversarialGoals ← parseAdversarialGoalsE item maxSteps ctx
     let entry ← validateRefuteSuiteEntry
       { name := name, specPath := specPath, mainMod := mainMod,
         traces := traces, maxSteps := maxSteps, sourceFiles := sourceFiles,
         implCmd := implCmd, implArgs := implArgs,
         faultAnchor := faultAnchor, faultMutant := faultMutant,
-        batchTraces := batchTraces }
+        batchTraces := batchTraces,
+        adversarialGoals := adversarialGoals }
     seenNames := name :: seenNames
     out := out ++ [entry]
     idx := idx + 1

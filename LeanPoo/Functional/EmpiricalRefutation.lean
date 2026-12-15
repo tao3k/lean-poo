@@ -41,6 +41,8 @@ inductive AdversarialProbeKind where
   | permutationInvariance
   | concurrentInterleaving
   | faultInjection
+  | goalDirectedAttack
+  | backwardRefutation
   deriving DecidableEq, Repr
 
 /-- Identity of a real implementation artifact bound to a formal claim.
