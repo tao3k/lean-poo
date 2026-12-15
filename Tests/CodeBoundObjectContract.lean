@@ -316,10 +316,36 @@ bind_code_protocol directBoundProtocol (Nat, Bool)
 def_code_contract_suite directBoundSuite
   entries: [directBoundEntry]
 
--- Verify drift rejection and rendered `CodeBoundEntry` presence
+-- Verify drift rejection and rendered compact `def_live_receipt` presence
 #guard (CodeBoundEntry.admitted { sampleEntry with digest := "sha256:drifted" }) == false
-#guard (renderedLiveReceipts.splitOn "Entry : CodeBoundEntry").length == 2
+#guard (renderedLiveReceipts.splitOn "def_live_receipt ").length == 2
 #guard (renderedLiveReceipts.splitOn "all_live_entries_admitted").length == 2
+#guard (parseLeanCodeSubjects renderedLiveReceipts).length == 1
+#guard ((parseLeanCodeSubjects renderedLiveReceipts).head?.map (·.moduleId)) ==
+  some "emmu-kv-tier-dram-bank"
+
+-- Exercise `def_live_receipt` directly in-kernel
+def_live_receipt inlineLiveDram "emmu-kv-tier-dram-bank"
+  sources: ["runtime/emmu-kv/tier-dram-bank.ss" @@ "sha256:dram-v1"]
+  spec:    ("dev/proofs/quint/emmu_kv_tier_dram_bank_spec.qnt" @@ "sha256:spec-v1")
+  oracle:  ("dev/proofs/conformance/tier-dram-bank-itf-conformance.ss" @@ "sha256:oracle-v1")
+  digest:  "sha256:dram-v1"
+  probes:  [conformanceProbe "emmu-kv-tier-dram-bank:itf-conformance",
+            faultKillProbe "emmu-kv-tier-dram-bank:non-vacuity-fault-kill",
+            boundaryKillProbe "child-boundary-kill"]
+
+#guard inlineLiveDramEntry.admitted == true
+#guard inlineLiveDramSubject.boundToRealCode == true
+
+-- Exercise `def_code_protocol_suite` (shared default protocol + per-item overrides)
+def_code_protocol_suite (Nat, Bool)
+  default_protocol: sampleUnitSpec {
+  bind: suiteBaseProtocol     entry: inlineLiveDramEntry
+  bind: suiteRequiredProtocol entry: inlineLiveDramEntry
+    require_probes: [boundaryKillProbe "child-boundary-kill"]
+  bind: suiteOverrideProtocol protocol: sampleUnitSpec entry: inlineLiveDramEntry
+    extra_probes: [faultKillProbe "extra-suite-fault"]
+}
 
 /-! ## 6c. Live `[REFUTE-PROBE]` Attestation, `require_probes:`, Domain Binding Audit & Lexical Hygiene -/
 
@@ -372,8 +398,8 @@ private def renderedWithLiveProbes : String :=
        killCount := 1
        attestedProbes := parseAttestedProbes sampleOracleStdout }]
 
-#guard (renderedWithLiveProbes.splitOn "concurrencyKillProbe \"fabric-session:atomic-close-fence-barrier\"").length >= 3
-#guard (renderedWithLiveProbes.splitOn "boundaryKillProbe \"tier-dram-bank:unallocated-slab-fail-closed\"").length >= 3
+#guard (renderedWithLiveProbes.splitOn "concurrencyKillProbe \"fabric-session:atomic-close-fence-barrier\"").length == 2
+#guard (renderedWithLiveProbes.splitOn "boundaryKillProbe \"tier-dram-bank:unallocated-slab-fail-closed\"").length == 2
 
 -- Domain proof-binding coverage parser & bidirectional audit
 private def sampleDomainProofSrc : String :=
@@ -495,6 +521,14 @@ private def lexicalHygieneAsBinder : List Nat → Nat
 #print axioms directBoundProtocol_admitted
 #print axioms directBoundProtocol_discharges_base
 #print axioms directBoundSuite_all_admitted
+#print axioms inlineLiveDram_entry_admitted
+#print axioms inlineLiveDram_receipt_admitted
+#print axioms inlineLiveDram_subject_bound
+#print axioms suiteBaseProtocol_admitted
+#print axioms suiteRequiredProtocol_admitted
+#print axioms suiteRequiredProtocol_discharges_base
+#print axioms suiteOverrideProtocol_admitted
+#print axioms suiteOverrideProtocol_discharges_base
 #print axioms LeanPoo.Functional.ObjectContract.empiricalPhase_nil_iff
 #print axioms LeanPoo.Functional.ObjectContract.refineWithCodeRefutation_accepts_iff
 #print axioms LeanPoo.Functional.ObjectContract.refineWithCodeRefutation_rejects_mental_model

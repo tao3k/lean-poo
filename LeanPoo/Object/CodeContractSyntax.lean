@@ -475,4 +475,115 @@ macro_rules
         exact LeanPoo.Object.CodeBoundEntry.admitted_implies_slot_holds entry (hAll entry hMem)
       #guard LeanPoo.Object.CodeBoundEntry.familyAdmitsAll $entriesId == true)
 
+/-! ## 4. Compact Declarative Live Receipt & Protocol-Suite Macros -/
+
+/-- Declarative Scheme-style live receipt definition macro used by both
+machine-emitted `LiveRefutationReceipts.lean` modules and hand-authored suites:
+```lean
+def_live_receipt tierDramBank "emmu-kv-tier-dram-bank"
+  sources: ["runtime/emmu-kv/tier-dram-bank.ss" @@ "sha256:dram-v1"]
+  spec:    ("dev/proofs/quint/emmu_kv_tier_dram_bank_spec.qnt" @@ "sha256:spec-v1")
+  oracle:  ("t/conformance/tier-dram-bank-itf-conformance.ss" @@ "sha256:oracle-v1")
+  digest:  "sha256:bundle-v1"
+  probes:  [conformanceProbe "emmu-kv-tier-dram-bank:itf-conformance",
+            faultKillProbe "emmu-kv-tier-dram-bank:non-vacuity-fault-kill"]
+```
+Hygienically elaborates into `<name>Subject`, `<name>Digest`, `<name>Probes`,
+`<name>Receipt`, `<name>Entry`, plus O(1)-memory compositional kernel proofs
+`<name>_entry_admitted`, `<name>_receipt_admitted`, and `<name>_subject_bound`
+with zero `sorryAx` and zero `native_decide`. -/
+scoped syntax "def_live_receipt " ident str
+  " sources: " term
+  " spec: " term
+  " oracle: " term
+  " digest: " term
+  " probes: " term : command
+
+macro_rules
+  | `(def_live_receipt $name:ident $modId:str
+        sources: $srcs
+        spec: $sp
+        oracle: $orac
+        digest: $dig
+        probes: $ps) => do
+    let subjId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "Subject")
+    let digId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "Digest")
+    let probesId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "Probes")
+    let recId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "Receipt")
+    let entryId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "Entry")
+    let entryAdmId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "_entry_admitted")
+    let recAdmId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "_receipt_admitted")
+    let subjBndId := Lean.mkIdentFrom name.raw (name.getId.appendAfter "_subject_bound")
+    let modTerm : Lean.TSyntax `term := ⟨modId.raw⟩
+    `(def $subjId : LeanPoo.Functional.EmpiricalRefutation.CodeSubject :=
+        code_subject $modTerm sources: $srcs spec: $sp oracle: $orac
+      def $digId : String := $dig
+      def $probesId : List LeanPoo.Functional.EmpiricalRefutation.AdversarialProbe := $ps
+      def $recId : LeanPoo.Functional.EmpiricalRefutation.RefutationReceipt :=
+        { subject := $subjId
+          targetDigest := $digId
+          observations := ($probesId).map (fun p =>
+            LeanPoo.Object.CodeContractSyntax.observedPass p $digId) }
+      def $entryId : LeanPoo.Object.CodeBoundEntry :=
+        { layerName := $modTerm
+          subject := $subjId
+          probes := $probesId
+          digest := $digId
+          receipt := $recId }
+      theorem $entryAdmId : ($entryId).admitted = true :=
+        LeanPoo.Object.CodeBoundEntry.admitted_of_observedPass_map
+          $modTerm ["CodeBoundRoot"] $subjId $probesId $digId []
+          (by decide) (by decide) (by decide) (by decide)
+      theorem $recAdmId : ($recId).admitted $subjId $digId = true :=
+        LeanPoo.Object.CodeBoundEntry.admitted_implies_receipt_admitted $entryId $entryAdmId
+      theorem $subjBndId : ($subjId).boundToRealCode = true :=
+        LeanPoo.Object.CodeBoundEntry.admitted_implies_subject_bound $entryId $entryAdmId)
+
+/-- Clauses accepted inside a `def_code_protocol_suite` block. Each clause
+elaborates directly into `bind_code_protocol` using the suite's shared
+`default_protocol:` unless overridden with an explicit per-entry `protocol:`. -/
+declare_syntax_cat codeProtocolSuiteItem
+
+scoped syntax "bind: " ident " entry: " term : codeProtocolSuiteItem
+scoped syntax "bind: " ident " entry: " term " require_probes: " term : codeProtocolSuiteItem
+scoped syntax "bind: " ident " entry: " term " extra_probes: " term : codeProtocolSuiteItem
+scoped syntax "bind: " ident " protocol: " term " entry: " term : codeProtocolSuiteItem
+scoped syntax "bind: " ident " protocol: " term " entry: " term " require_probes: " term : codeProtocolSuiteItem
+scoped syntax "bind: " ident " protocol: " term " entry: " term " extra_probes: " term : codeProtocolSuiteItem
+
+/-- Declarative Scheme-style batch protocol binding macro that eliminates
+repetitive `(State, Effect)` and `protocol:` boilerplate across multi-target
+downstream suites while preserving every kernel-checked `CodeBoundProtocol`,
+`<name>_admitted`, and `<name>_discharges_base` theorem:
+```lean
+def_code_protocol_suite (Nat × Nat, Bool)
+  default_protocol: conservationBaseSpec {
+  bind: turnQuiescentProtocol entry: turnQuiescentConfigGovernorEntry
+  bind: tierDramBankProtocol  entry: emmuKvTierDramBankEntry
+    require_probes: [boundaryKillProbe "tier-dram-bank:unallocated-slab-fail-closed"]
+}
+```
+-/
+scoped syntax "def_code_protocol_suite " "(" term "," term ")"
+  " default_protocol: " term:arg
+  " {" codeProtocolSuiteItem* "}" : command
+
+macro_rules
+  | `(def_code_protocol_suite ($st, $eff) default_protocol: $dp { $[$items:codeProtocolSuiteItem]* }) => do
+    let cmds : Array (Lean.TSyntax `command) ← items.mapM fun item => match item with
+      | `(codeProtocolSuiteItem| bind: $name:ident entry: $entry) =>
+          `(command| bind_code_protocol $name ($st, $eff) protocol: $dp entry: $entry)
+      | `(codeProtocolSuiteItem| bind: $name:ident entry: $entry require_probes: $req) =>
+          `(command| bind_code_protocol $name ($st, $eff) protocol: $dp entry: $entry require_probes: $req)
+      | `(codeProtocolSuiteItem| bind: $name:ident entry: $entry extra_probes: $extra) =>
+          `(command| bind_code_protocol $name ($st, $eff) protocol: $dp entry: $entry extra_probes: $extra)
+      | `(codeProtocolSuiteItem| bind: $name:ident protocol: $p entry: $entry) =>
+          `(command| bind_code_protocol $name ($st, $eff) protocol: $p entry: $entry)
+      | `(codeProtocolSuiteItem| bind: $name:ident protocol: $p entry: $entry require_probes: $req) =>
+          `(command| bind_code_protocol $name ($st, $eff) protocol: $p entry: $entry require_probes: $req)
+      | `(codeProtocolSuiteItem| bind: $name:ident protocol: $p entry: $entry extra_probes: $extra) =>
+          `(command| bind_code_protocol $name ($st, $eff) protocol: $p entry: $entry extra_probes: $extra)
+      | _ => Lean.Macro.throwUnsupported
+    pure (Lean.mkNullNode (cmds.map (·.raw)))
+
 end LeanPoo.Object.CodeContractSyntax

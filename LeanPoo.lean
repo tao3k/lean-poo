@@ -477,8 +477,10 @@ import LeanPoo.Quint.Emit
 import LeanPoo.Quint.Cache
 import LeanPoo.Quint.Loader
 import LeanPoo.Quint.Runner
+import LeanPoo.Verification.LeanDagModel
 import LeanPoo.Verification.LeanDag
 import LeanPoo.Verification.Manifest
+import LeanPoo.Verification.ConformanceModel
 import LeanPoo.Verification.Conformance
 import LeanPoo.Verification.ReceiptBridge
 import LeanPoo.Verification.SourceMutation

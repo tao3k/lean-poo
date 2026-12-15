@@ -5,21 +5,22 @@ import LeanPoo.Functional.EmpiricalRefutation
 
 /-!
   Real-Code Receipt Bridge & Bidirectional Lean ↔ Suite Cross-Audit
-  (`LeanPoo.Quint.ReceiptBridge`).
+  (`LeanPoo.Verification.ReceiptBridge`).
 
   Closes the last gap between Lean 4 real-code contracts (`CodeSubject`,
   `RefutationReceipt`, `ObjectContract.refineWithCodeRefutation`) and live
-  executable verification (`leanpoo-quint --refute-suite`):
+  executable verification (`leanpoo-verify --refute-suite`):
 
-  1. **Lean `code_subject` Parser (`parseLeanCodeSubjects`)**:
-     Deterministically parses real `code_subject ... sources: [...] spec: ...
-     oracle: ...` declarations from any Lean 4 source file while ignoring line
-     and block comments.
+  1. **Lean `code_subject` & `def_live_receipt` Parser (`parseLeanCodeSubjects`)**:
+     Deterministically parses real `code_subject ...` and `def_live_receipt ...`
+     declarations from any Lean 4 source file while ignoring line and block
+     comments.
   2. **Bidirectional Cross-Audit (`auditDeclaredSubjects`)**:
      Mechanically verifies with kernel-proved soundness theorems (`0 sorryAx`,
      `0 native_decide`) that:
-     - Every Lean `code_subject` maps to a live entry in `refutation-suite.json`
-       and vice versa (zero paper-only subjects, zero uncertified suite targets).
+     - Every Lean `code_subject` / `def_live_receipt` maps to a live entry in
+       `refutation-suite.json` and vice versa (zero paper-only subjects, zero
+       uncertified suite targets).
      - Every production source file matches bidirectionally between Lean and
        the live suite manifest.
      - Every declared source file, `.qnt` spec, and executable oracle exists on
@@ -27,10 +28,10 @@ import LeanPoo.Functional.EmpiricalRefutation
      - In strict digest mode (default), placeholder strings (`"live-sha"`,
        `"placeholder"`, `"todo"`, etc.) and stale/drifted digests are rejected.
   3. **Deterministic Live Receipt Emission (`renderLiveReceiptsModule`)**:
-     Emits a clean, Scheme-styled, kernel-verifiable Lean 4 receipt module
-     populated with the exact live 128-bit content digests from disk and
-     `by decide` admission theorems — written atomically only when changed so
-     `.olean` caches stay warm across repeated runs.
+     Emits a compact, Scheme-styled, kernel-verifiable Lean 4 receipt module
+     using `def_live_receipt` populated with exact live 128-bit content digests
+     from disk and O(1)-memory compositional admission theorems — written
+     atomically only when changed so `.olean` caches stay warm across runs.
 -/
 
 namespace LeanPoo.Verification
@@ -150,9 +151,14 @@ private partial def scanCodeSubjects (acc : List DeclaredCodeSubject) :
       match parseOneCodeSubject rest with
       | some (subj, rest') => scanCodeSubjects (subj :: acc) rest'
       | none => scanCodeSubjects acc rest
+  | .word "def_live_receipt" :: .word _ :: rest =>
+      match parseOneCodeSubject rest with
+      | some (subj, rest') => scanCodeSubjects (subj :: acc) rest'
+      | none => scanCodeSubjects acc rest
   | _ :: rest => scanCodeSubjects acc rest
 
-/-- Parse all Scheme-style `code_subject` declarations from a Lean 4 source file. -/
+/-- Parse all Scheme-style `code_subject` and `def_live_receipt` declarations
+from a Lean 4 source file. -/
 def parseLeanCodeSubjects (source : String) : List DeclaredCodeSubject :=
   scanCodeSubjects [] (lexLeanSource [] source.toList)
 
@@ -400,20 +406,13 @@ private def renderOneReceiptBlock (r : LiveReceiptRecord) : String :=
     !baseProbes.any (fun bp => bp.probeId == p.probeId)
   let allProbeExprs := (baseProbes ++ extraLive).map renderProbeExpr
   let probesLine := "[" ++ String.intercalate ", " allProbeExprs ++ "]"
-  let nameEsc := escapeLeanStr r.targetName
   String.intercalate "\n"
-    [ s!"def {ident}Subject : CodeSubject := code_subject \"{escapeLeanStr r.subject.moduleId}\""
+    [ s!"def_live_receipt {ident} \"{escapeLeanStr r.subject.moduleId}\""
     , s!"  sources: {srcList}"
     , s!"  spec:    {sp}"
     , s!"  oracle:  {orac}"
-    , s!"def {ident}Digest : String := \"{escapeLeanStr r.targetDigest}\""
-    , s!"def {ident}Probes : List AdversarialProbe := {probesLine}"
-    , s!"def {ident}Receipt : RefutationReceipt := \{ subject := {ident}Subject, targetDigest := {ident}Digest, observations := {ident}Probes.map (fun p => observedPass p {ident}Digest) }"
-    , s!"def {ident}Entry : CodeBoundEntry := \{ layerName := \"{nameEsc}\", subject := {ident}Subject, probes := {ident}Probes, digest := {ident}Digest, receipt := {ident}Receipt }"
-    , s!"theorem {ident}_entry_admitted : {ident}Entry.admitted = true :="
-    , s!"  CodeBoundEntry.admitted_of_observedPass_map \"{nameEsc}\" [\"CodeBoundRoot\"] {ident}Subject {ident}Probes {ident}Digest [] (by decide) (by decide) (by decide) (by decide)"
-    , s!"theorem {ident}_receipt_admitted : {ident}Receipt.admitted {ident}Subject {ident}Digest = true := CodeBoundEntry.admitted_implies_receipt_admitted {ident}Entry {ident}_entry_admitted"
-    , s!"theorem {ident}_subject_bound : {ident}Subject.boundToRealCode = true := CodeBoundEntry.admitted_implies_subject_bound {ident}Entry {ident}_entry_admitted" ]
+    , s!"  digest:  \"{escapeLeanStr r.targetDigest}\""
+    , s!"  probes:  {probesLine}" ]
 
 /-- Render a self-contained, warning-free Lean 4 live receipt module with real
 content digests and compositional O(1)-memory kernel admission theorems. -/
@@ -428,7 +427,7 @@ def renderLiveReceiptsModule (ns : String) (spdxHeader : Bool)
       []
   let preamble := header ++
     [ "-- Machine-generated live real-code refutation receipts."
-    , "-- Regenerate via `leanpoo-quint --refute-suite ... --emit-receipts ...`."
+    , "-- Regenerate via `leanpoo-verify --refute-suite ... --emit-receipts ...`."
     , ""
     , "import LeanPoo.Functional.EmpiricalRefutation"
     , "import LeanPoo.Object.CodeBoundModule"
@@ -627,7 +626,7 @@ def runAuditCodeContractsCli (args : List String) : IO UInt32 := do
   let (leanFile, manifestPath, rootDir, strictDigests, requireWitness, proofDir?, excludeProofs) ←
     parse "" "" "." true false none [] args
   if leanFile.isEmpty || manifestPath.isEmpty then
-    IO.eprintln "Usage: leanpoo-quint --audit-code-contracts <file.lean> --refute-suite <manifest.json> [--root <dir>] [--audit-proof-dir <dir>] [--exclude-proof <file.lean>] [--require-theorem-witness] [--allow-placeholder-digests]"
+    IO.eprintln "Usage: leanpoo-verify --audit-code-contracts <file.lean> --refute-suite <manifest.json> [--root <dir>] [--audit-proof-dir <dir>] [--exclude-proof <file.lean>] [--require-theorem-witness] [--allow-placeholder-digests]"
     return 2
   let root := System.FilePath.mk rootDir
   let rc1 ← runCodeContractCrossAudit root leanFile manifestPath strictDigests
