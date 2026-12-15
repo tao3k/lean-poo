@@ -1,5 +1,6 @@
 import Lean.Data.Json
 import LeanPoo.Verification.ConformanceModel
+import LeanPoo.Verification.RefinementPremisesModel
 
 /-!
   Strict fail-closed JSON manifest parsers for `LeanPoo.Verification`:
@@ -395,6 +396,10 @@ structure RefuteSuiteManifest where
   defaultProfile : String := "balanced"
   domainProfiles : List (String × RefutationProfile) := []
   select : SuiteSelectSpec := {}
+  premiseRules : List PremiseRuleSpec := []
+  premiseRoot? : Option String := none
+  requirePremises : Bool := false
+  strictAdvisoryPremises : Bool := false
   deriving DecidableEq, Repr
 
 /-- Strictly parse an already-decoded `--refute-suite` `Lean.Json` object with
@@ -497,8 +502,34 @@ def parseRefuteSuiteManifestJsonE (root : Lean.Json) : Except String RefuteSuite
     seenNames := name :: seenNames
     out := out ++ [entry]
     idx := idx + 1
+  let requirePremises ←
+    match root.getObjVal? "requirePremises" with
+    | .error _ => pure false
+    | .ok (.bool b) => pure b
+    | .ok _ => throw "refute-suite: field 'requirePremises' must be a JSON boolean"
+  let strictAdvPremises ←
+    match root.getObjVal? "strictAdvisoryPremises" with
+    | .error _ => pure false
+    | .ok (.bool b) => pure b
+    | .ok _ => throw "refute-suite: field 'strictAdvisoryPremises' must be a JSON boolean"
+  let premiseRoot? ←
+    match root.getObjVal? "premiseRoot" with
+    | .error _ => pure none
+    | .ok (.str s) =>
+        let t := s.trimAscii.toString
+        if t.isEmpty then throw "refute-suite: field 'premiseRoot' must be non-empty" else pure (some t)
+    | .ok _ => throw "refute-suite: field 'premiseRoot' must be a JSON string"
+  let premiseRules ←
+    match root.getObjVal? "premiseRules" with
+    | .error _ => pure []
+    | .ok (.arr arr) => parsePremiseRuleListJsonE arr.toList
+    | .ok _ => throw "refute-suite: field 'premiseRules' must be a JSON array"
+  if requirePremises && premiseRules.isEmpty then
+    throw "refute-suite: 'requirePremises' is true but 'premiseRules' is empty"
   pure { entries := out, profiles := profiles, defaultProfile := defaultProfile,
-         domainProfiles := domainProfiles, select := selectSpec }
+         domainProfiles := domainProfiles, select := selectSpec,
+         premiseRules := premiseRules, premiseRoot? := premiseRoot?,
+         requirePremises := requirePremises, strictAdvisoryPremises := strictAdvPremises }
 
 /-- Strictly parse a `--refute-suite` JSON string with declarative profiles. -/
 def parseRefuteSuiteManifestFullE (content : String) : Except String RefuteSuiteManifest := do

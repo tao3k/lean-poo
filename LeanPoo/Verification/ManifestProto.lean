@@ -38,34 +38,11 @@ open LeanPoo.Prototype
 and the inherited `Lean.Json` state. -/
 abbrev JsonProto := Proto Lean.Json Lean.Json Lean.Json
 
-private def jsonObjEntries (j : Lean.Json) : List (String × Lean.Json) :=
-  match j with
-  | .obj m => m.toList
-  | _ => []
-
-private def jsonLookup? (kvs : List (String × Lean.Json)) (k : String) : Option Lean.Json :=
-  match kvs.find? fun kv => kv.1 == k with
-  | some (_, v) => some v
-  | none => none
-
-private def jsonSetKey (kvs : List (String × Lean.Json)) (k : String) (v : Lean.Json) :
-    List (String × Lean.Json) :=
-  let rec go : List (String × Lean.Json) → List (String × Lean.Json)
-    | [] => [(k, v)]
-    | (k', v') :: rest =>
-        if k' == k then (k, v) :: rest else (k', v') :: go rest
-  go kvs
-
-private def jsonDropKey (j : Lean.Json) (key : String) : Lean.Json :=
-  match j with
-  | .obj m => Lean.Json.mkObj (m.toList.filter fun kv => kv.1 != key)
-  | other => other
-
-private def stripTrailingPlus? (k : String) : Option String :=
-  if k.endsWith "+" && k.length > 1 then
-    some (String.ofList k.toList.dropLast)
-  else
-    none
+private abbrev jsonObjEntries := jObjEntries
+private abbrev jsonLookup? := jLookup?
+private abbrev jsonSetKey := jSetKey
+private def jsonDropKey (j : Lean.Json) (key : String) : Lean.Json := jDropKeys j [key]
+private abbrev stripTrailingPlus? := jStripTrailingPlus?
 
 /-- Recursive Jsonnet/POO deep-merge of JSON values with bounded fuel:
 - Object + Object: recursively merges overlapping object slots, appends array
@@ -152,23 +129,7 @@ def resolveSelfRefs (obj : Lean.Json) : Lean.Json :=
 
 /-- Parse optional `"extends"` field as a list of non-empty parent names
 (accepts either a single JSON string or a JSON array of strings). -/
-def parseExtendsListE (obj : Lean.Json) (ctx : String) : Except String (List String) :=
-  match obj.getObjVal? "extends" with
-  | .error _ => pure []
-  | .ok (.str s) =>
-      let t := s.trimAscii.toString
-      if t.isEmpty then throw s!"{ctx}: 'extends' must be non-empty" else pure [t]
-  | .ok (.arr xs) => do
-      let mut out : List String := []
-      for x in xs do
-        match x with
-        | .str s =>
-            let t := s.trimAscii.toString
-            if t.isEmpty then throw s!"{ctx}: 'extends' entries must be non-empty"
-            out := out ++ [t]
-        | _ => throw s!"{ctx}: 'extends' array must contain JSON strings"
-      pure out
-  | .ok _ => throw s!"{ctx}: 'extends' must be a JSON string or array of strings"
+abbrev parseExtendsListE := parseProtoExtendsE
 
 /-- Pure, structurally-terminating prototype resolver over a named prototype
 environment `env`. Rejects cyclic `extends` chains and unknown parent prototypes
@@ -381,7 +342,30 @@ def materializeSuiteProtoJsonE (root : Lean.Json) : Except String RefuteSuiteMan
     | .ok (.obj kvs) => pure kvs.toList
     | .ok _ => throw "refute-suite: field 'targetOverrides' must be a JSON object"
   let patchedTargets ← applyCheckedOverridesE overrides expandedTargets "refute-suite.targetOverrides"
-  -- 6. Materialize inline `"profile"` patches on each expanded target
+  -- 6. Materialize unified whole-codebase `"premiseRules"` (with `ruleTemplates`, `$variants`, `$each`, `$sealed`, `ruleOverrides`)
+  let ruleTemplates ←
+    match root.getObjVal? "ruleTemplates" with
+    | .error _ => pure []
+    | .ok (.obj kvs) => resolveLinearizedProtoMapE [] kvs.toList "refute-suite.ruleTemplates"
+    | .ok _ => throw "refute-suite: field 'ruleTemplates' must be a JSON object"
+  let rawPremises ←
+    match root.getObjVal? "premiseRules" with
+    | .error _ => pure []
+    | .ok (.arr arr) => pure arr.toList
+    | .ok _ => throw "refute-suite: field 'premiseRules' must be a JSON array"
+  let mut expandedPremises : List Lean.Json := []
+  let mut prIdx : Nat := 0
+  for pr in rawPremises do
+    let eps ← expandProtoWithVariantsE ruleTemplates pr s!"premiseRules[{prIdx}]" (stripMeta := false)
+    expandedPremises := expandedPremises ++ eps
+    prIdx := prIdx + 1
+  let ruleOverrides ←
+    match root.getObjVal? "ruleOverrides" with
+    | .error _ => pure []
+    | .ok (.obj kvs) => pure kvs.toList
+    | .ok _ => throw "refute-suite: field 'ruleOverrides' must be a JSON object"
+  let finalPremises ← applyCheckedOverridesE ruleOverrides expandedPremises "refute-suite.ruleOverrides"
+  -- 7. Materialize inline `"profile"` patches on each expanded target
   let mut finalTargets : List Lean.Json := []
   let mut pIdx : Nat := 0
   for t in patchedTargets do
@@ -394,12 +378,15 @@ def materializeSuiteProtoJsonE (root : Lean.Json) : Except String RefuteSuiteMan
   let mut finalEntries :=
     (jsonObjEntries root).filter fun kv =>
       kv.1 != "includes" && kv.1 != "extends" && kv.1 != "targetTemplates" &&
-      kv.1 != "targetOverrides" && kv.1 != "targets"
+      kv.1 != "targetOverrides" && kv.1 != "targets" && kv.1 != "ruleTemplates" &&
+      kv.1 != "ruleOverrides" && kv.1 != "premiseRules" && !kv.1.startsWith "$"
   if let some profObj := resolvedProfilesObj? then
     finalEntries := jsonSetKey finalEntries "profiles" profObj
   if let some dpObj := resolvedDomProfilesObj? then
     finalEntries := jsonSetKey finalEntries "domainProfiles" dpObj
   finalEntries := jsonSetKey finalEntries "targets" (.arr finalTargets.toArray)
+  if !finalPremises.isEmpty then
+    finalEntries := jsonSetKey finalEntries "premiseRules" (.arr finalPremises.toArray)
   parseRefuteSuiteManifestJsonE (Lean.Json.mkObj finalEntries)
 
 /-- Pure string entrypoint parsing a POO prototype verification manifest. -/
@@ -454,15 +441,18 @@ private def extractIncludesListE (j : Lean.Json) (ctx : String) : Except String 
       pure out
   | .ok _ => throw s!"{ctx}: field 'includes' must be a JSON array"
 
-private def mergeSharedSuiteSlots (base frag : Lean.Json) : Lean.Json :=
+private def mergeSharedSuiteSlotsE (base frag : Lean.Json) (ctx : String) :
+    Except String Lean.Json :=
   let sharedKeys :=
     [ "defaultProfile", "profiles", "domainProfiles", "targetTemplates",
-      "targetOverrides", "select", "overlayAdapters", "commandAdapters" ]
+      "targetOverrides", "select", "overlayAdapters", "commandAdapters",
+      "ruleTemplates", "ruleOverrides", "premiseRoot", "requirePremises",
+      "strictAdvisoryPremises", "$sealed", "$appendOnly", "$required", "$min" ]
   let fragShared := Lean.Json.mkObj ((jsonObjEntries frag).filter fun kv => sharedKeys.contains kv.1)
-  jsonDeepMerge base fragShared
+  jsonCheckedMergeE base fragShared ctx
 
 private partial def loadSuiteFragmentRec (root : System.FilePath) (filePath : System.FilePath)
-    (visiting : List String) : IO (Except String (Lean.Json × List Lean.Json)) := do
+    (visiting : List String) : IO (Except String (Lean.Json × List Lean.Json × List Lean.Json)) := do
   let key := filePath.toString
   if visiting.contains key then
     return .error s!"refute-suite: circular manifest include/extends involving '{key}'"
@@ -474,7 +464,7 @@ private partial def loadSuiteFragmentRec (root : System.FilePath) (filePath : Sy
     | .ok j => pure j
     | .error err => return .error s!"refute-suite JSON parse error in '{key}': {err}"
   if isSingleTargetFragment raw then
-    return .ok (Lean.Json.mkObj [], [raw])
+    return .ok (Lean.Json.mkObj [], [raw], [])
   let curDir := filePath.parent.getD root
   let nextVisiting := key :: visiting
   -- 1. Resolve file-level `"extends"` (parent manifest files composed before this file)
@@ -484,19 +474,29 @@ private partial def loadSuiteFragmentRec (root : System.FilePath) (filePath : Sy
     | .error err => return .error err
   let mut composedShared := Lean.Json.mkObj []
   let mut collectedTargets : List Lean.Json := []
+  let mut collectedPremises : List Lean.Json := []
   for ep in extPaths do
     let parentFp := resolveProtoPath root curDir ep
     match ← loadSuiteFragmentRec root parentFp nextVisiting with
     | .error err => return .error err
-    | .ok (pShared, pTargets) =>
-        composedShared := mergeSharedSuiteSlots composedShared pShared
+    | .ok (pShared, pTargets, pPremises) =>
+        match mergeSharedSuiteSlotsE composedShared pShared key with
+        | .error err => return .error err
+        | .ok m => composedShared := m
         collectedTargets := collectedTargets ++ pTargets
-  -- 2. Apply this file's own shared slots (child overrides parent via POO deep-merge)
-  composedShared := mergeSharedSuiteSlots composedShared raw
-  -- 3. Collect inline `"targets"` if present
+        collectedPremises := collectedPremises ++ pPremises
+  -- 2. Apply this file's own shared slots (enforcing C4 `$sealed`/`$appendOnly`/`$min`)
+  match mergeSharedSuiteSlotsE composedShared raw key with
+  | .error err => return .error err
+  | .ok m => composedShared := m
+  -- 3. Collect inline `"targets"` and `"premiseRules"` if present
   match raw.getObjVal? "targets" with
   | .ok (.arr arr) => collectedTargets := collectedTargets ++ arr.toList
   | .ok _ => return .error s!"{key}: field 'targets' must be a JSON array"
+  | .error _ => pure ()
+  match raw.getObjVal? "premiseRules" with
+  | .ok (.arr arr) => collectedPremises := collectedPremises ++ arr.toList
+  | .ok _ => return .error s!"{key}: field 'premiseRules' must be a JSON array"
   | .error _ => pure ()
   -- 4. Recursively resolve `"includes"` (files or directories sorted lexicographically)
   let incPaths ←
@@ -515,14 +515,18 @@ private partial def loadSuiteFragmentRec (root : System.FilePath) (filePath : Sy
     for f in files do
       match ← loadSuiteFragmentRec root f nextVisiting with
       | .error err => return .error err
-      | .ok (fShared, fTargets) =>
-          composedShared := mergeSharedSuiteSlots composedShared fShared
+      | .ok (fShared, fTargets, fPremises) =>
+          match mergeSharedSuiteSlotsE composedShared fShared f.toString with
+          | .error err => return .error err
+          | .ok m => composedShared := m
           collectedTargets := collectedTargets ++ fTargets
-  pure (.ok (composedShared, collectedTargets))
+          collectedPremises := collectedPremises ++ fPremises
+  pure (.ok (composedShared, collectedTargets, collectedPremises))
 
 /-- Load and materialize a modular POO prototype verification manifest from disk
 (`includes`, directory scanning, file-level `extends`, `profiles` inheritance,
-`targetTemplates`, target `extends`, and `${self.<slot>}` late binding). -/
+`targetTemplates`, `ruleTemplates`, `$variants`, `$each`, `$ref`, C4 `$sealed`/
+`$appendOnly`/`$min`/`$required`, and unified `premiseRules`). -/
 def loadRefuteSuiteManifestProtoIO (root : System.FilePath) (manifestPath : String) :
     IO (Except String RefuteSuiteManifest) := do
   let fp :=
@@ -530,10 +534,11 @@ def loadRefuteSuiteManifestProtoIO (root : System.FilePath) (manifestPath : Stri
     if p.isAbsolute then p else root / p
   match ← loadSuiteFragmentRec root fp [] with
   | .error err => pure (.error err)
-  | .ok (sharedObj, allTargets) =>
-      let combined := Lean.Json.mkObj
-        (jsonSetKey (jsonObjEntries sharedObj) "targets" (.arr allTargets.toArray))
-      pure (materializeSuiteProtoJsonE combined)
+  | .ok (sharedObj, allTargets, allPremises) =>
+      let mut entries := jsonSetKey (jsonObjEntries sharedObj) "targets" (.arr allTargets.toArray)
+      if !allPremises.isEmpty then
+        entries := jsonSetKey entries "premiseRules" (.arr allPremises.toArray)
+      pure (materializeSuiteProtoJsonE (Lean.Json.mkObj entries))
 
 /-! ## 5. Declarative Suite Introspection (`--inspect-suite`) -/
 
@@ -653,6 +658,9 @@ def inspectRefuteSuiteJsonE (manifest : RefuteSuiteManifest)
     , ("totalSources", Lean.Json.num totalSources)
     , ("totalAdversarialGoals", Lean.Json.num totalGoals)
     , ("totalAttackReplays", Lean.Json.num totalReplays)
+    , ("requirePremises", Lean.Json.bool manifest.requirePremises)
+    , ("premiseRulesCount", Lean.Json.num manifest.premiseRules.length)
+    , ("premiseRules", Lean.Json.arr (manifest.premiseRules.map (fun r => Lean.Json.str r.name)).toArray)
     , ("targets", Lean.Json.arr targetsJson.toArray)
     ]
 

@@ -3,6 +3,7 @@ import LeanPoo.Verification.AdversarialSearch
 import LeanPoo.Verification.ProcessGuard
 import LeanPoo.Verification.ProbeAttestation
 import LeanPoo.Verification.ManifestProto
+import LeanPoo.Verification.RefinementPremises
 import LeanPoo.Functional.EmpiricalRefutation
 
 /-!
@@ -663,6 +664,9 @@ def runRefuteSuiteCliFull (args : List String) : IO RefuteSuiteRunResult := do
     | .error err =>
         IO.eprintln s!"[REFUTATION-MANIFEST-ERROR] manifest={manifestPath} err={err}"
         return emptyFail 1
+  if !(← runUnifiedSuitePremisesIO root manifest) then
+    IO.eprintln s!"[REFUTATION-PREMISE-FAIL] manifest={manifestPath} whole-codebase refinement premises failed"
+    return emptyFail 1
   let defaultProf ← match resolveRefutationProfile manifest.profiles manifest.defaultProfile with
     | .ok p => pure p | .error err => IO.eprintln s!"[REFUTATION-PROFILE-ERROR] manifest={manifestPath} err={err}"; return emptyFail 1
   let cliOverride? ← match profileName? with

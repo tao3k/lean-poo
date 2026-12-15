@@ -1,5 +1,6 @@
 import LeanPoo.Verification.Feature
 import LeanPoo.Verification.AdaptiveProfile
+import Lean.Data.Json
 
 /-!
   Whole-Codebase Refinement Premise Verification Model
@@ -132,7 +133,7 @@ def PremiseSuiteReport.allPassed (r : PremiseSuiteReport) : Bool :=
 /-! ## 2. Pure String & Line Scanning Primitives -/
 
 /-- Total, decidable substring containment check (`needle` must be non-empty). -/
-def hasSubstr (haystack needle : String) : Bool :=
+def premiseHasSubstr (haystack needle : String) : Bool :=
   !needle.isEmpty && (haystack.splitOn needle).length > 1
 
 /-- Check whether a line is a comment line under any configured prefix after
@@ -154,7 +155,7 @@ def pathMatchesRuleFilter (rule : PremiseRuleSpec) (relPath : String) : Bool :=
   let suffixOk :=
     rule.suffixes.isEmpty || rule.suffixes.any (fun s => relPath.endsWith s)
   let excluded :=
-    rule.excludeSubstrings.any (fun ex => hasSubstr relPath ex)
+    rule.excludeSubstrings.any (fun ex => premiseHasSubstr relPath ex)
   suffixOk && !excluded
 
 /-- Take the leading prefix of `cs` before any character in `stopChars` or ASCII
@@ -193,7 +194,7 @@ def forbidPatternLines (ruleName filePath pattern : String)
   | [] => []
   | (lineNo, line) :: rest =>
       let tail := forbidPatternLines ruleName filePath pattern commentPrefixes rest
-      if !isCommentLine commentPrefixes line && hasSubstr line pattern then
+      if !isCommentLine commentPrefixes line && premiseHasSubstr line pattern then
         { ruleName := ruleName
           filePath := filePath
           lineNumber := lineNo
@@ -248,7 +249,7 @@ def checkRequiredTokens (ruleName filePath region : String) :
   | [] => []
   | tok :: rest =>
       let tail := checkRequiredTokens ruleName filePath region rest
-      if hasSubstr region tok then
+      if premiseHasSubstr region tok then
         tail
       else
         { ruleName := ruleName
@@ -273,7 +274,7 @@ def forbidSequenceLineHits (ruleName filePath trigger : String)
     (forbiddenTokens : List String) (windowLines lineNo : Nat) (line : String) :
     List PremiseViolation :=
   forbiddenTokens.filterMap fun tok =>
-    if hasSubstr line tok then
+    if premiseHasSubstr line tok then
       some { ruleName := ruleName
              filePath := filePath
              lineNumber := lineNo
@@ -294,7 +295,7 @@ def forbidSequenceAfterGo (ruleName filePath trigger resetTrigger : String)
         forbidSequenceAfterGo ruleName filePath trigger resetTrigger
           forbiddenTokens windowLines commentPrefixes rem rest
       else
-        let isReset := !resetTrigger.isEmpty && hasSubstr line resetTrigger
+        let isReset := !resetTrigger.isEmpty && premiseHasSubstr line resetTrigger
         let active := decide (0 < rem) && !isReset
         let hits :=
           if active then
@@ -302,7 +303,7 @@ def forbidSequenceAfterGo (ruleName filePath trigger resetTrigger : String)
           else
             []
         let nextRem :=
-          if hasSubstr line trigger then windowLines
+          if premiseHasSubstr line trigger then windowLines
           else if active then rem - 1
           else 0
         hits ++ forbidSequenceAfterGo ruleName filePath trigger resetTrigger
@@ -421,6 +422,130 @@ def selectPremiseRulesE (ruleFilters domainFilters : List String)
   let byName ← selectTargetsByNames PremiseRuleSpec.name ruleFilters rules
   selectTargetsByDomains (fun r => [r.domain]) domainFilters byName
 
+/-! ## 5b. Pure Fail-Closed JSON Decoders for `PremiseRuleSpec` -/
+
+private def pReqStrE (obj : Lean.Json) (key ctx : String) : Except String String :=
+  match obj.getObjVal? key with
+  | .ok (.str s) =>
+      if s.isEmpty then .error s!"{ctx}: field '{key}' must be non-empty" else .ok s
+  | .ok _ => .error s!"{ctx}: field '{key}' must be a JSON string"
+  | .error _ => .error s!"{ctx}: missing required string field '{key}'"
+
+private def pOptStrE (obj : Lean.Json) (key default ctx : String) : Except String String :=
+  match obj.getObjVal? key with
+  | .error _ => .ok default
+  | .ok (.str s) => .ok s
+  | .ok _ => .error s!"{ctx}: field '{key}' must be a JSON string"
+
+private def pStrArrE (obj : Lean.Json) (key ctx : String) (required : Bool)
+    (allowEmpty : Bool := true) : Except String (List String) :=
+  match obj.getObjVal? key with
+  | .error _ =>
+      if required then .error s!"{ctx}: missing required string array '{key}'" else .ok []
+  | .ok (.arr xs) => do
+      let mut out : List String := []
+      for x in xs do
+        match x with
+        | .str s => out := out ++ [s]
+        | _ => throw s!"{ctx}: array '{key}' must contain JSON strings"
+      if !allowEmpty && out.isEmpty then
+        throw s!"{ctx}: array '{key}' must be non-empty"
+      pure out
+  | .ok _ => .error s!"{ctx}: field '{key}' must be a JSON array of strings"
+
+private def pRegMapE (obj : Lean.Json) (key ctx : String) :
+    Except String (List (String × String)) :=
+  match obj.getObjVal? key with
+  | .error _ => .error s!"{ctx}: missing required object/array '{key}'"
+  | .ok (.obj m) => do
+      let mut out : List (String × String) := []
+      for (k, v) in m.toList do
+        match v with
+        | .str cls =>
+            if k.isEmpty || cls.trimAscii.toString.isEmpty then
+              throw s!"{ctx}: registry entry '{k}' must have non-empty symbol and classification"
+            out := out ++ [(k, cls)]
+        | _ => throw s!"{ctx}: registry classification for '{k}' must be a JSON string"
+      pure out
+  | .ok (.arr xs) => do
+      let mut out : List (String × String) := []
+      for x in xs do
+        match x with
+        | .str sym =>
+            if sym.isEmpty then throw s!"{ctx}: registry symbol must be non-empty"
+            out := out ++ [(sym, "registered")]
+        | .obj _ =>
+            let sym ← pReqStrE x "symbol" s!"{ctx}.{key}"
+            let cls ← pReqStrE x "class" s!"{ctx}.{key}"
+            out := out ++ [(sym, cls)]
+        | _ => throw s!"{ctx}: '{key}' entries must be strings or symbol/class objects"
+      pure out
+  | .ok _ => .error s!"{ctx}: field '{key}' must be a JSON object or array"
+
+/-- Decode one already-expanded `PremiseRuleSpec` JSON object fail-closed. -/
+def parsePremiseRuleJsonE (obj : Lean.Json) (idx : Nat) : Except String PremiseRuleSpec := do
+  let ctx := s!"premiseRules[{idx}]"
+  let name ← pReqStrE obj "name" ctx
+  let rctx := s!"premiseRule '{name}'"
+  let domain ← pOptStrE obj "domain" "default" rctx
+  let roots ← pStrArrE obj "roots" rctx true false
+  let suffixes ← pStrArrE obj "suffixes" rctx false
+  let excludes ← pStrArrE obj "excludeSubstrings" rctx false
+  let tier ←
+    match obj.getObjVal? "tier" with
+    | .error _ => pure .blocking
+    | .ok (.str "blocking") => pure .blocking
+    | .ok (.str "advisory") => pure .advisory
+    | .ok other => throw s!"{rctx}: invalid tier '{other.compress}' (expected 'blocking' or 'advisory')"
+  let kindTag ← pReqStrE obj "kind" rctx
+  let kind ←
+    match kindTag with
+    | "forbidPattern" =>
+        let pat ← pReqStrE obj "pattern" rctx
+        let allow ← pStrArrE obj "allowlist" rctx false
+        let cmts ← pStrArrE obj "commentPrefixes" rctx false
+        pure (.forbidPattern pat allow cmts)
+    | "closedRegistry" =>
+        let pref ← pReqStrE obj "extractPrefix" rctx
+        let stops ← pOptStrE obj "stopChars" "()[]{};,\"'" rctx
+        let reg ← pRegMapE obj "registry" rctx
+        let cmts ← pStrArrE obj "commentPrefixes" rctx false
+        pure (.closedRegistry pref stops reg cmts)
+    | "requireAllTokens" =>
+        let startM ← pOptStrE obj "startMarker" "" rctx
+        let endM ← pOptStrE obj "endMarker" "" rctx
+        let req ← pStrArrE obj "requiredTokens" rctx true false
+        pure (.requireAllTokens startM endM req)
+    | "forbidSequenceAfter" =>
+        let trig ← pReqStrE obj "trigger" rctx
+        let rst ← pOptStrE obj "resetTrigger" "" rctx
+        let forb ← pStrArrE obj "forbiddenTokens" rctx true false
+        let win ←
+          match obj.getObjValAs? Nat "windowLines" with
+          | .ok n =>
+              if n == 0 then throw s!"{rctx}: 'windowLines' must be > 0" else pure n
+          | .error _ => throw s!"{rctx}: missing or invalid positive integer 'windowLines'"
+        let cmts ← pStrArrE obj "commentPrefixes" rctx false
+        pure (.forbidSequenceAfter trig rst forb win cmts)
+    | other => throw s!"{rctx}: unknown premise rule kind '{other}'"
+  pure { name := name, domain := domain, roots := roots, suffixes := suffixes,
+         excludeSubstrings := excludes, tier := tier, kind := kind }
+
+/-- Decode a list of expanded `PremiseRuleSpec` JSON objects, rejecting duplicate
+rule names fail-closed. -/
+def parsePremiseRuleListJsonE (items : List Lean.Json) : Except String (List PremiseRuleSpec) := do
+  let mut parsed : List PremiseRuleSpec := []
+  let mut seen : List String := []
+  let mut idx : Nat := 0
+  for obj in items do
+    let rule ← parsePremiseRuleJsonE obj idx
+    if seen.contains rule.name then
+      throw s!"premise-manifest: duplicate premise rule name '{rule.name}'"
+    seen := rule.name :: seen
+    parsed := parsed ++ [rule]
+    idx := idx + 1
+  pure parsed
+
 /-! ## 6. Kernel-Proved Soundness & Anti-Vacuity Theorems (`0 sorryAx`, `0 native_decide`) -/
 
 /-- Anti-vacuity theorem: a rule that scans 0 files cannot pass. -/
@@ -446,7 +571,7 @@ theorem forbidPatternLines_rejects_hit (ruleName filePath pattern : String)
     (lineNo : Nat) (line : String)
     (hMem : (lineNo, line) ∈ lines)
     (hNotComment : isCommentLine commentPrefixes line = false)
-    (hMatch : hasSubstr line pattern = true) :
+    (hMatch : premiseHasSubstr line pattern = true) :
     (forbidPatternLines ruleName filePath pattern commentPrefixes lines).isEmpty = false := by
   induction lines with
   | nil => cases hMem
@@ -458,7 +583,7 @@ theorem forbidPatternLines_rejects_hit (ruleName filePath pattern : String)
       · cases hEq
         simp [hNotComment, hMatch]
       · have hIh := ih hTail
-        by_cases hCond : !isCommentLine commentPrefixes l && hasSubstr l pattern
+        by_cases hCond : !isCommentLine commentPrefixes l && premiseHasSubstr l pattern
         · simp [hCond]
         · simp [hCond, hIh]
 
@@ -518,7 +643,7 @@ produces a non-empty violation list. -/
 theorem requireAllTokens_rejects_missing (ruleName filePath region : String)
     (requiredTokens : List String) (tok : String)
     (hMem : tok ∈ requiredTokens)
-    (hMiss : hasSubstr region tok = false) :
+    (hMiss : premiseHasSubstr region tok = false) :
     (checkRequiredTokens ruleName filePath region requiredTokens).isEmpty = false := by
   induction requiredTokens with
   | nil => cases hMem
@@ -528,7 +653,7 @@ theorem requireAllTokens_rejects_missing (ruleName filePath region : String)
       rcases hMem with rfl | hTail
       · simp [hMiss]
       · have hIh := ih hTail
-        by_cases hHas : hasSubstr region hd
+        by_cases hHas : premiseHasSubstr region hd
         · simp [hHas, hIh]
         · simp [hHas]
 
@@ -541,9 +666,9 @@ theorem forbidSequenceAfter_rejects_window_hit (ruleName filePath trigger resetT
     (rest : List (Nat × String))
     (hArmed : 0 < rem)
     (hNotComment : isCommentLine commentPrefixes line = false)
-    (hNoReset : (!resetTrigger.isEmpty && hasSubstr line resetTrigger) = false)
+    (hNoReset : (!resetTrigger.isEmpty && premiseHasSubstr line resetTrigger) = false)
     (hTok : tok ∈ forbiddenTokens)
-    (hHit : hasSubstr line tok = true) :
+    (hHit : premiseHasSubstr line tok = true) :
     (forbidSequenceAfterGo ruleName filePath trigger resetTrigger forbiddenTokens
       windowLines commentPrefixes rem ((lineNo, line) :: rest)).isEmpty = false := by
   unfold forbidSequenceAfterGo

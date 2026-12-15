@@ -976,6 +976,7 @@
   "Tests/InheritedSettlement.lean",
   "Tests/InlineDispatch.lean",
   "Tests/IntegratedPrototype.lean",
+  "Tests/JsonProtoAndPremises.lean",
   "Tests/LinearState.lean",
   "Tests/MapDeclaration.lean",
   "Tests/MergeInvariant.lean",

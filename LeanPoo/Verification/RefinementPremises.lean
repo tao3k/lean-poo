@@ -3,40 +3,22 @@ import LeanPoo.Verification.JsonProto
 import LeanPoo.Verification.ManifestProto
 
 /-!
-  Whole-Codebase Refinement Premise Verification Engine & Minimal POO CLI
+  Whole-Codebase Refinement Premise Verification Engine & Unified Suite Gate
   (`LeanPoo.Verification.RefinementPremises`).
 
-  Evaluates declarative POO prototype-composed premise manifests and ephemeral
-  AI-agent overlays (`extends`, `includes`, `ruleTemplates`, `ruleOverrides`,
-  `select`, `strictAdvisory`, `reportPath`, `<field>+` additive arrays, and
-  `${self.<slot>}` interpolation) across 100% of a real repository root.
-
-  Minimal CLI (all adaptive tuning lives in the POO JSON manifest/overlay):
-  ```
-  leanpoo-verify --check-premises <manifest-or-overlay.json> [--root <dir>]
-  ```
-  - Exit `0`: all selected blocking (or all when `"strictAdvisory": true`) rules
-    scanned >= 1 file and recorded 0 violations.
-  - Exit `1`: at least one violation or vacuous (0-file) blocking rule.
-  - Exit `2`: manifest parse error, missing root, or unknown override/select key.
+  Evaluates declarative POO prototype-composed premise manifests (`extends`,
+  `includes`, `ruleTemplates`, `ruleOverrides`, `$variants`, `$each`, `$ref`,
+  C4 `$sealed`/`$appendOnly`/`$min`/`$required`, `select`, `strictAdvisory`,
+  `reportPath`) BOTH:
+  1. Automatically inside every unified `--refute-suite` campaign
+     (`runUnifiedSuitePremisesIO`), enforcing `requirePremises` fail-closed.
+  2. Standalone via the minimal POO-overlay CLI:
+     `leanpoo-verify --check-premises <manifest-or-overlay.json> [--root <dir>]`.
 -/
 
 namespace LeanPoo.Verification
 
-/-! ## 1. JSON Parsing Helpers (Fail-Closed) -/
-
-private def getReqStringE (obj : Lean.Json) (key ctx : String) : Except String String :=
-  match obj.getObjVal? key with
-  | .ok (.str s) =>
-      if s.isEmpty then .error s!"{ctx}: field '{key}' must be non-empty" else .ok s
-  | .ok _ => .error s!"{ctx}: field '{key}' must be a JSON string"
-  | .error _ => .error s!"{ctx}: missing required string field '{key}'"
-
-private def getOptStringE (obj : Lean.Json) (key default ctx : String) : Except String String :=
-  match obj.getObjVal? key with
-  | .error _ => .ok default
-  | .ok (.str s) => .ok s
-  | .ok _ => .error s!"{ctx}: field '{key}' must be a JSON string"
+/-! ## 1. Standalone Premise Manifest Materialization -/
 
 private def getOptBoolE (obj : Lean.Json) (key : String) (default : Bool) (ctx : String) :
     Except String Bool :=
@@ -45,127 +27,33 @@ private def getOptBoolE (obj : Lean.Json) (key : String) (default : Bool) (ctx :
   | .ok (.bool b) => .ok b
   | .ok _ => .error s!"{ctx}: field '{key}' must be a JSON boolean"
 
-private def getStringArrayE (obj : Lean.Json) (key ctx : String) (required : Bool)
-    (allowEmpty : Bool := true) : Except String (List String) :=
+private def getOptStrArrE (obj : Lean.Json) (key ctx : String) : Except String (List String) :=
   match obj.getObjVal? key with
-  | .error _ =>
-      if required then .error s!"{ctx}: missing required string array '{key}'" else .ok []
+  | .error _ => .ok []
   | .ok (.arr xs) => do
       let mut out : List String := []
       for x in xs do
         match x with
         | .str s => out := out ++ [s]
         | _ => throw s!"{ctx}: array '{key}' must contain JSON strings"
-      if !allowEmpty && out.isEmpty then
-        throw s!"{ctx}: array '{key}' must be non-empty"
       pure out
   | .ok _ => .error s!"{ctx}: field '{key}' must be a JSON array of strings"
-
-private def getRegistryMapE (obj : Lean.Json) (key ctx : String) :
-    Except String (List (String × String)) :=
-  match obj.getObjVal? key with
-  | .error _ => .error s!"{ctx}: missing required object/array '{key}'"
-  | .ok (.obj m) => do
-      let mut out : List (String × String) := []
-      for (k, v) in m.toList do
-        match v with
-        | .str cls =>
-            if k.isEmpty || cls.trimAscii.toString.isEmpty then
-              throw s!"{ctx}: registry entry '{k}' must have non-empty symbol and classification"
-            out := out ++ [(k, cls)]
-        | _ => throw s!"{ctx}: registry classification for '{k}' must be a JSON string"
-      pure out
-  | .ok (.arr xs) => do
-      let mut out : List (String × String) := []
-      for x in xs do
-        match x with
-        | .str sym =>
-            if sym.isEmpty then throw s!"{ctx}: registry symbol must be non-empty"
-            out := out ++ [(sym, "registered")]
-        | .obj _ =>
-            let sym ← getReqStringE x "symbol" s!"{ctx}.{key}"
-            let cls ← getReqStringE x "class" s!"{ctx}.{key}"
-            out := out ++ [(sym, cls)]
-        | _ => throw s!"{ctx}: '{key}' entries must be strings or symbol/class objects"
-      pure out
-  | .ok _ => .error s!"{ctx}: field '{key}' must be a JSON object or array"
-
-private def parseTierE (obj : Lean.Json) (ctx : String) : Except String PremiseTier :=
-  match obj.getObjVal? "tier" with
-  | .error _ => .ok .blocking
-  | .ok (.str "blocking") => .ok .blocking
-  | .ok (.str "advisory") => .ok .advisory
-  | .ok other => .error s!"{ctx}: invalid tier '{other.compress}' (expected 'blocking' or 'advisory')"
-
-private def parseRuleKindE (obj : Lean.Json) (ctx : String) : Except String PremiseRuleKind := do
-  let kind ← getReqStringE obj "kind" ctx
-  match kind with
-  | "forbidPattern" =>
-      let pat ← getReqStringE obj "pattern" ctx
-      let allow ← getStringArrayE obj "allowlist" ctx false
-      let cmts ← getStringArrayE obj "commentPrefixes" ctx false
-      pure (.forbidPattern pat allow cmts)
-  | "closedRegistry" =>
-      let pref ← getReqStringE obj "extractPrefix" ctx
-      let stops ← getOptStringE obj "stopChars" "()[]{};,\"'" ctx
-      let reg ← getRegistryMapE obj "registry" ctx
-      let cmts ← getStringArrayE obj "commentPrefixes" ctx false
-      pure (.closedRegistry pref stops reg cmts)
-  | "requireAllTokens" =>
-      let startM ← getOptStringE obj "startMarker" "" ctx
-      let endM ← getOptStringE obj "endMarker" "" ctx
-      let req ← getStringArrayE obj "requiredTokens" ctx true false
-      pure (.requireAllTokens startM endM req)
-  | "forbidSequenceAfter" =>
-      let trig ← getReqStringE obj "trigger" ctx
-      let rst ← getOptStringE obj "resetTrigger" "" ctx
-      let forb ← getStringArrayE obj "forbiddenTokens" ctx true false
-      let win ←
-        match obj.getObjValAs? Nat "windowLines" with
-        | .ok n =>
-            if n == 0 then throw s!"{ctx}: 'windowLines' must be > 0" else pure n
-        | .error _ => throw s!"{ctx}: missing or invalid positive integer 'windowLines'"
-      let cmts ← getStringArrayE obj "commentPrefixes" ctx false
-      pure (.forbidSequenceAfter trig rst forb win cmts)
-  | other =>
-      throw s!"{ctx}: unknown premise rule kind '{other}'"
-
-private def parsePremiseRuleE (obj : Lean.Json) (idx : Nat) : Except String PremiseRuleSpec := do
-  let ctx := s!"premiseRules[{idx}]"
-  let name ← getReqStringE obj "name" ctx
-  let rctx := s!"premiseRule '{name}'"
-  let domain ← getOptStringE obj "domain" "default" rctx
-  let roots ← getStringArrayE obj "roots" rctx true false
-  let suffixes ← getStringArrayE obj "suffixes" rctx false
-  let excludes ← getStringArrayE obj "excludeSubstrings" rctx false
-  let tier ← parseTierE obj rctx
-  let kind ← parseRuleKindE obj rctx
-  pure { name := name
-         domain := domain
-         roots := roots
-         suffixes := suffixes
-         excludeSubstrings := excludes
-         tier := tier
-         kind := kind }
 
 private def parsePremiseSelectE (root : Lean.Json) : Except String PremiseSelectSpec :=
   match root.getObjVal? "select" with
   | .error _ => .ok {}
   | .ok (.obj m) => do
       let obj := Lean.Json.obj m
-      let rules ← getStringArrayE obj "rules" "premise-manifest.select" false
-      let domains ← getStringArrayE obj "domains" "premise-manifest.select" false
+      let rules ← getOptStrArrE obj "rules" "premise-manifest.select"
+      let domains ← getOptStrArrE obj "domains" "premise-manifest.select"
       pure { rules := rules, domains := domains }
   | .ok _ => .error "premise-manifest: 'select' must be a JSON object"
 
-/-! ## 2. POO Prototype Materialization (`ruleTemplates`, `ruleOverrides`, `select`) -/
-
 /-- Materialize a POO prototype premise manifest JSON object:
 resolves `ruleTemplates` with diamond-deduplicated C3 linearization + C4
-`$sealed`/`$appendOnly` + `${super.<path>}`, expands each rule's `extends` +
-`$variants` matrix + nested `${self.<path>}`, applies declarative `ruleOverrides`
-(enforcing unknown-name and `$sealed`/`$appendOnly` fail-closed), parses `select`
-/ `strictAdvisory` / `reportPath`, and rejects empty or duplicate rules. -/
+`$sealed`/`$appendOnly`/`$min`/`$required` + `${super.<path>}`, expands each
+rule's `extends` + `$variants` + `$each` + `$ref` + nested `${self.<path>}`,
+applies declarative `ruleOverrides`, and parses `select`/`strictAdvisory`/`reportPath`. -/
 def materializePremiseManifestJsonE (root : Lean.Json) : Except String PremiseManifest := do
   let rawTemplates ←
     match root.getObjVal? "ruleTemplates" with
@@ -192,16 +80,7 @@ def materializePremiseManifestJsonE (root : Lean.Json) : Except String PremiseMa
     | .ok (.obj m) => pure m.toList
     | .ok _ => throw "premise-manifest: 'ruleOverrides' must be a JSON object"
   let patched ← applyCheckedOverridesE overrides expanded "premise-manifest.ruleOverrides"
-  let mut parsed : List PremiseRuleSpec := []
-  let mut seen : List String := []
-  let mut pIdx : Nat := 0
-  for rJson in patched do
-    let rule ← parsePremiseRuleE rJson pIdx
-    if seen.contains rule.name then
-      throw s!"premise-manifest: duplicate premise rule name '{rule.name}'"
-    seen := rule.name :: seen
-    parsed := parsed ++ [rule]
-    pIdx := pIdx + 1
+  let parsed ← parsePremiseRuleListJsonE patched
   let sel ← parsePremiseSelectE root
   let strictAdv ← getOptBoolE root "strictAdvisory" false "premise-manifest"
   let reportPath? ←
@@ -221,7 +100,7 @@ def parsePremiseManifestProtoE (content : String) : Except String PremiseManifes
   let root ← (Lean.Json.parse content).mapError fun e => s!"premise-manifest JSON parse error: {e}"
   materializePremiseManifestJsonE root
 
-/-! ## 3. Modular Disk Loader (`includes` + file-level `extends` Overlays) -/
+/-! ## 2. Modular Disk Loader (`includes` + file-level `extends` Overlays) -/
 
 private def resolvePremisePath (root currentDir : System.FilePath) (spec : String) :
     System.FilePath :=
@@ -262,14 +141,16 @@ private def extractPremiseIncludesE (j : Lean.Json) (ctx : String) : Except Stri
       pure out
   | .ok _ => .error s!"{ctx}: 'includes' must be a JSON array"
 
-private def mergePremiseSharedSlots (base frag : Lean.Json) : Lean.Json :=
+private def mergePremiseSharedSlotsE (base frag : Lean.Json) (ctx : String) :
+    Except String Lean.Json :=
   let sharedKeys :=
-    [ "ruleTemplates", "ruleOverrides", "select", "strictAdvisory", "reportPath" ]
+    [ "ruleTemplates", "ruleOverrides", "select", "strictAdvisory", "reportPath",
+      "$sealed", "$appendOnly", "$required", "$min" ]
   let entries :=
     match frag with
     | .obj m => m.toList.filter fun kv => sharedKeys.contains kv.1
     | _ => []
-  jsonDeepMerge base (Lean.Json.mkObj entries)
+  jsonCheckedMergeE base (Lean.Json.mkObj entries) ctx
 
 private partial def loadPremiseManifestRec (root filePath : System.FilePath)
     (visiting : List String) : IO (Except String (Lean.Json × List Lean.Json)) := do
@@ -296,9 +177,13 @@ private partial def loadPremiseManifestRec (root filePath : System.FilePath)
     match ← loadPremiseManifestRec root parentFp nextVisiting with
     | .error err => return .error err
     | .ok (pShared, pRules) =>
-        composedShared := mergePremiseSharedSlots composedShared pShared
+        match mergePremiseSharedSlotsE composedShared pShared key with
+        | .error err => return .error err
+        | .ok m => composedShared := m
         rulesJson := rulesJson ++ pRules
-  composedShared := mergePremiseSharedSlots composedShared raw
+  match mergePremiseSharedSlotsE composedShared raw key with
+  | .error err => return .error err
+  | .ok m => composedShared := m
   match raw.getObjVal? "premiseRules" with
   | .ok (.arr arr) => rulesJson := rulesJson ++ arr.toList
   | .ok _ => return .error s!"{key}: 'premiseRules' must be a JSON array"
@@ -317,13 +202,15 @@ private partial def loadPremiseManifestRec (root filePath : System.FilePath)
       match ← loadPremiseManifestRec root f nextVisiting with
       | .error err => return .error err
       | .ok (fShared, fRules) =>
-          composedShared := mergePremiseSharedSlots composedShared fShared
+          match mergePremiseSharedSlotsE composedShared fShared f.toString with
+          | .error err => return .error err
+          | .ok m => composedShared := m
           rulesJson := rulesJson ++ fRules
   pure (.ok (composedShared, rulesJson))
 
 /-- Load and materialize a modular POO premise manifest or AI-agent overlay
-from disk (`extends`, `includes`, `ruleTemplates`, `ruleOverrides`, `select`,
-`strictAdvisory`, `reportPath`). -/
+from disk (`extends`, `includes`, `ruleTemplates`, `ruleOverrides`, `$variants`,
+`$each`, `$ref`, `$sealed`/`$appendOnly`/`$min`/`$required`, `select`). -/
 def loadPremiseManifestProtoIO (root : System.FilePath) (manifestPath : String) :
     IO (Except String PremiseManifest) := do
   let fp :=
@@ -336,7 +223,7 @@ def loadPremiseManifestProtoIO (root : System.FilePath) (manifestPath : String) 
         (Lean.Json.mkObj [("premiseRules", Lean.Json.arr rulesArr.toArray)])
       pure (materializePremiseManifestJsonE merged)
 
-/-! ## 4. Deterministic Whole-Codebase File Scanner & Suite Evaluator -/
+/-! ## 3. Deterministic Whole-Codebase File Scanner & Suite Evaluator -/
 
 private def joinRel (prefixRel name : String) : String :=
   if prefixRel.isEmpty || prefixRel == "." then name
@@ -362,9 +249,6 @@ private partial def collectFilesUnder (absPath : System.FilePath) (relPath : Str
   else
     pure [(relPath, absPath)]
 
-/-- Read a source file as UTF-8, falling back to lossless ASCII + `?` projection
-for non-UTF-8 byte sequences (e.g. Latin-1 comments or binary test fixtures) so
-whole-codebase scans never crash on real repositories. -/
 private def readFileTextSafe (fp : System.FilePath) : IO String := do
   let bytes ← IO.FS.readBinFile fp
   match String.fromUTF8? bytes with
@@ -407,7 +291,44 @@ def runPremiseSuiteIO (repoRoot : System.FilePath) (rules : List PremiseRuleSpec
         results := results ++ [evalPremiseRuleOnFiles rule snapshots]
   pure (.ok { results := results })
 
-/-! ## 5. Structured JSON Serialization (`lean-poo.premises.v1`) & Minimal CLI -/
+/-- Print canonical `[PREMISE PASS/FAIL]` diagnostics for a `PremiseSuiteReport`. -/
+def printPremiseReportIO (report : PremiseSuiteReport) : IO Unit := do
+  for rr in report.results do
+    let status := if rr.passed then "PASS" else "FAIL"
+    IO.println s!"[PREMISE {status}] {rr.rule.name} ({rr.rule.domain}, {rr.rule.kind.tag}, {rr.rule.tier.tag}): files={rr.filesScanned} violations={rr.violations.length}"
+    if rr.filesScanned == 0 then
+      IO.eprintln s!"  VACUOUS: {rr.rule.name}: matched 0 files (fail-closed)"
+    for v in rr.violations do
+      IO.eprintln s!"  {v.filePath}:{v.lineNumber}: [{v.ruleName}] {v.detail}"
+
+/-- Unified suite hook invoked directly by `--refute-suite` (and custom drivers)
+so whole-codebase refinement premises are enforced inside ONE single contract
+alongside dynamic refutation targets. Returns `true` iff passed (or no premises
+configured and `requirePremises = false`). -/
+def runUnifiedSuitePremisesIO (repoRoot : System.FilePath) (manifest : RefuteSuiteManifest) :
+    IO Bool := do
+  if manifest.premiseRules.isEmpty then
+    if manifest.requirePremises then
+      IO.eprintln "[PREMISE-CONTRACT-ERROR] requirePremises=true but 0 premiseRules loaded"
+      return false
+    return true
+  let scanRoot :=
+    match manifest.premiseRoot? with
+    | none => repoRoot
+    | some p =>
+        let fp := System.FilePath.mk p
+        if fp.isAbsolute then fp else repoRoot / fp
+  let canonicalScan ← try IO.FS.realPath scanRoot catch _ => pure scanRoot
+  match ← runPremiseSuiteIO canonicalScan manifest.premiseRules with
+  | .error err =>
+      IO.eprintln s!"[PREMISE-SCAN-ERROR] {err}"
+      return false
+  | .ok report =>
+      printPremiseReportIO report
+      let ok := if manifest.strictAdvisoryPremises then report.allPassed else report.blockingPassed
+      return ok
+
+/-! ## 4. Structured JSON Serialization (`lean-poo.premises.v1`) & Minimal CLI -/
 
 private def violationToJson (v : PremiseViolation) : Lean.Json :=
   Lean.Json.mkObj
@@ -463,11 +384,7 @@ def runCheckPremisesCli (args : List String) : IO UInt32 := do
   if manifestPath.isEmpty then
     IO.eprintln "Usage: leanpoo-verify --check-premises <manifest-or-overlay.json> [--root <dir>]"
     return 2
-  let canonicalRoot ←
-    try
-      IO.FS.realPath rootDir
-    catch _ =>
-      pure rootDir
+  let canonicalRoot ← try IO.FS.realPath rootDir catch _ => pure rootDir
   let manifest ←
     match ← loadPremiseManifestProtoIO canonicalRoot manifestPath with
     | .ok m => pure m
@@ -494,13 +411,7 @@ def runCheckPremisesCli (args : List String) : IO UInt32 := do
     if let some parent := fp.parent then
       IO.FS.createDirAll parent
     IO.FS.writeFile fp (jsonStr ++ "\n")
-  for rr in report.results do
-    let status := if rr.passed then "PASS" else "FAIL"
-    IO.println s!"[PREMISE {status}] {rr.rule.name} ({rr.rule.domain}, {rr.rule.kind.tag}, {rr.rule.tier.tag}): files={rr.filesScanned} violations={rr.violations.length}"
-    if rr.filesScanned == 0 then
-      IO.eprintln s!"  VACUOUS: {rr.rule.name}: matched 0 files (fail-closed)"
-    for v in rr.violations do
-      IO.eprintln s!"  {v.filePath}:{v.lineNumber}: [{v.ruleName}] {v.detail}"
+  printPremiseReportIO report
   let ok := if manifest.strictAdvisory then report.allPassed else report.blockingPassed
   return if ok then 0 else 1
 
