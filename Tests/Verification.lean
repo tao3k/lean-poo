@@ -4,6 +4,8 @@ import LeanPoo.Verification.ManifestProto
 import LeanPoo.Verification.BackwardSearch
 import LeanPoo.Verification.SourceMutation
 import LeanPoo.Verification.Discovery
+import LeanPoo.Verification.RefinementPremisesModel
+import LeanPoo.Verification.RefinementPremises
 
 /-!
   Kernel-checked Red-Team / Blue-Team tests for the top-level
@@ -550,6 +552,19 @@ private def sampleUnknownTplJson : String :=
 #print axioms LeanPoo.Verification.resolveTargetEffectiveProfile_target_overrides_domain
 #print axioms LeanPoo.Verification.resolveTargetEffectiveProfile_falls_back_to_default
 #print axioms LeanPoo.Verification.applyTargetOverridesE_rejects_unknown
+#print axioms LeanPoo.Verification.premiseRuleResult_rejects_zero_files
+#print axioms LeanPoo.Verification.premiseRuleResult_rejects_violation
+#print axioms LeanPoo.Verification.forbidPatternLines_rejects_hit
+#print axioms LeanPoo.Verification.closedRegistryLines_rejects_unclassified
+#print axioms LeanPoo.Verification.requireAllTokens_rejects_missing
+#print axioms LeanPoo.Verification.forbidSequenceAfter_rejects_window_hit
+#print axioms LeanPoo.Verification.premiseSuite_blocking_rejects_any_violation
+#print axioms LeanPoo.Verification.premiseSuite_verdict_rejects_blocking_failure
+#print axioms LeanPoo.Verification.selectPremiseRulesE_rejects_unknown_name
+#print axioms LeanPoo.Verification.jsonCheckedMergeE_rejects_sealed_override
+#print axioms LeanPoo.Verification.jsonCheckedMergeE_rejects_appendOnly_replace
+#print axioms LeanPoo.Verification.linearizeProtoOrderE_rejects_cycle
+#print axioms LeanPoo.Verification.linearizeProtoOrderE_rejects_unknown
 
 #guard LeanPoo.Verification.computeDomainRollup
   [("t1", ["safety", "algebraic-law"]), ("t2", ["safety"])]
@@ -595,5 +610,156 @@ private def sampleAdaptiveOverlayJson : String :=
 #guard
   (parseRefuteSuiteManifestProtoE
     "{\"targetOverrides\":{\"ghost-target\":{\"profile\":\"aggressive\"}},\"targets\":[{\"name\":\"real\",\"kind\":\"native-test\",\"spec\":\"s.qnt\",\"sources\":[\"a.py\"],\"implCmd\":\"pytest\",\"implArgs\":[]}]}").isOk == false
+
+/-! ## Whole-Codebase Refinement Premise Engine (`RefinementPremises`) -/
+
+private def samplePremiseManifestJson : String :=
+  "{" ++
+  "\"ruleTemplates\":{" ++
+    "\"c-base\":{\"roots\":[\"lib\"],\"suffixes\":[\".c\",\".inc\"],\"commentPrefixes\":[\"//\",\"/*\",\"*\"]}," ++
+    "\"scm-base\":{\"roots\":[\"lib\"],\"suffixes\":[\".scm\"],\"commentPrefixes\":[\";\"]}" ++
+  "}," ++
+  "\"premiseRules\":[" ++
+    "{\"name\":\"p1-no-raw-close\",\"domain\":\"io\",\"extends\":\"c-base\"," ++
+     "\"kind\":\"forbidPattern\",\"pattern\":\"close (\",\"allowlist\":[\"lib/posix.inc\"]}," ++
+    "{\"name\":\"p2-closed-globals\",\"domain\":\"smp\",\"extends\":\"scm-base\"," ++
+     "\"kind\":\"closedRegistry\",\"extractPrefix\":\"(set! ##\",\"stopChars\":\"() \\t\"," ++
+     "\"registry\":{\"known-global\":\"mutex-guarded\"}}," ++
+    "{\"name\":\"p3-kqueue-symmetry\",\"domain\":\"io\",\"extends\":\"c-base\"," ++
+     "\"kind\":\"requireAllTokens\",\"startMarker\":\"#ifdef USE_kqueue\",\"endMarker\":\"#endif\"," ++
+     "\"requiredTokens\":[\"___fd_op_lock\",\"dev_gen\"]}," ++
+    "{\"name\":\"p4-no-post-unlock-read\",\"domain\":\"smp\",\"extends\":\"scm-base\"," ++
+     "\"kind\":\"forbidSequenceAfter\",\"trigger\":\"mutex-unlock!\",\"resetTrigger\":\"mutex-lock!\"," ++
+     "\"forbiddenTokens\":[\"port-rtimeout\"],\"windowLines\":4}" ++
+  "]}"
+
+#guard
+  match parsePremiseManifestProtoE samplePremiseManifestJson with
+  | .ok m =>
+      let cleanFiles : List (String × String) :=
+        [ ("lib/posix.inc", "int safe() { return close (fd); }\n#ifdef USE_kqueue\n___fd_op_lock(); dev_gen;\n#endif\n")
+        , ("lib/other.c", "// close (fd) in comment is ignored\nint ok() { return safe_close(fd); }\n#ifdef USE_kqueue\n___fd_op_lock(); dev_gen;\n#endif\n")
+        , ("lib/io.scm", "; (set! ##ignored 1)\n(set! ##known-global 1)\n(let ((t (port-rtimeout p)))\n  (mutex-unlock! p)\n  (wait-io! t)\n  (mutex-lock! p)\n  (port-rtimeout p))\n")
+        ]
+      let rep : PremiseSuiteReport := { results := m.rules.map fun r => evalPremiseRuleOnFiles r cleanFiles }
+      let v := VerificationFeature.toVerdict rep
+      (m.rules.length == 4) && rep.blockingPassed && rep.allPassed && v.soundPassed &&
+      ((rep.toProbeObservations "dig-clean").all fun o => o.executed && !o.observedRejected)
+  | .error _ => false
+
+#guard
+  match parsePremiseManifestProtoE samplePremiseManifestJson with
+  | .ok m =>
+      match m.rules with
+      | [r1, r2, r3, r4] =>
+          -- Negative mutants: each of the 4 rules must independently fail closed!
+          let m1 := evalPremiseRuleOnFiles r1 [("lib/bad.c", "void f() { close (fd); }\n")]
+          let m2 := evalPremiseRuleOnFiles r2 [("lib/bad.scm", "(set! ##rogue-global 42)\n")]
+          let m3 := evalPremiseRuleOnFiles r3 [("lib/bad.c", "#ifdef USE_kqueue\n___fd_op_lock();\n#endif\n")]
+          let m4 := evalPremiseRuleOnFiles r4 [("lib/bad.scm", "(mutex-unlock! p)\n(port-rtimeout p)\n(mutex-lock! p)\n")]
+          let vac := evalPremiseRuleOnFiles r1 [("lib/unrelated.py", "pass\n")]
+          let badRep : PremiseSuiteReport := { results := [m1, m2, m3, m4] }
+          (!m1.passed) && (!m2.passed) && (!m3.passed) && (!m4.passed) && (!vac.passed) &&
+          (!badRep.blockingPassed) && (!(VerificationFeature.toVerdict badRep).soundPassed)
+      | _ => false
+  | .error _ => false
+
+-- Declarative POO overlay test: `ruleOverrides` (`allowlist+`, `windowLines`), `select`, `strictAdvisory`
+#guard
+  match parsePremiseManifestProtoE
+    ("{" ++
+     "\"select\":{\"domains\":[\"io\"]}," ++
+     "\"strictAdvisory\":true," ++
+     "\"ruleOverrides\":{\"p1-no-raw-close\":{\"allowlist+\":[\"lib/extra.inc\"]}}," ++
+     "\"premiseRules\":[" ++
+       "{\"name\":\"p1-no-raw-close\",\"domain\":\"io\",\"roots\":[\"lib\"],\"kind\":\"forbidPattern\",\"pattern\":\"close (\",\"allowlist\":[\"lib/posix.inc\"]}," ++
+       "{\"name\":\"p2-other\",\"domain\":\"smp\",\"roots\":[\"lib\"],\"kind\":\"forbidPattern\",\"pattern\":\"bad\"}" ++
+     "]}") with
+  | .ok m =>
+      match selectPremiseRulesE m.select.rules m.select.domains m.rules with
+      | .ok [r] =>
+          let okExtra := evalPremiseRuleOnFiles r [("lib/extra.inc", "close (fd);\n")]
+          m.strictAdvisory && (r.name == "p1-no-raw-close") && okExtra.passed
+      | _ => false
+  | .error _ => false
+
+-- Fail-closed on unknown `ruleOverrides` target name
+#guard
+  (parsePremiseManifestProtoE
+    "{\"ruleOverrides\":{\"ghost\":{\"tier\":\"advisory\"}},\"premiseRules\":[{\"name\":\"r1\",\"roots\":[\"lib\"],\"kind\":\"forbidPattern\",\"pattern\":\"x\"}]}").isOk == false
+
+#guard
+  match parsePremiseManifestProtoE samplePremiseManifestJson with
+  | .ok m =>
+      (selectPremiseRulesE ["ghost-rule"] [] m.rules).isOk == false &&
+      (selectPremiseRulesE [] ["ghost-domain"] m.rules).isOk == false &&
+      match selectPremiseRulesE [] ["io"] m.rules with
+      | .ok sel => sel.length == 2
+      | .error _ => false
+  | .error _ => false
+
+#guard (parsePremiseManifestProtoE "{\"premiseRules\":[]}").isOk == false
+#guard (parsePremiseManifestProtoE "{\"premiseRules\":[{\"name\":\"a\",\"roots\":[\"x\"],\"kind\":\"forbidPattern\",\"pattern\":\"p\"},{\"name\":\"a\",\"roots\":[\"x\"],\"kind\":\"forbidPattern\",\"pattern\":\"q\"}]}").isOk == false
+
+/-! ## POO Prototype JSON Engine (`JsonProto`): C3 Diamond, `super`, `$variants`, `$sealed`, `$appendOnly` -/
+
+-- Diamond dedup + `${super.<path>}` + nested `${self.a.b}` + `$variants` + `$appendOnly` extension
+#guard
+  match parsePremiseManifestProtoE
+    ("{" ++
+     "\"ruleTemplates\":{" ++
+       "\"base\":{\"roots\":[\"lib\"],\"requiredTokens\":[\"lock\"],\"$sealed\":[\"tier\"],\"$appendOnly\":[\"requiredTokens\"],\"tier\":\"blocking\"}," ++
+       "\"mixA\":{\"extends\":\"base\",\"requiredTokens+\":[\"genA\"]}," ++
+       "\"mixB\":{\"extends\":\"base\",\"requiredTokens+\":[\"genB\"]}," ++
+       "\"diamond\":{\"extends\":[\"mixA\",\"mixB\"],\"meta\":{\"pfx\":\"USE_\"}}" ++
+     "}," ++
+     "\"premiseRules\":[{" ++
+       "\"extends\":\"diamond\"," ++
+       "\"name\":\"p-${self.backend}\"," ++
+       "\"kind\":\"requireAllTokens\"," ++
+       "\"startMarker\":\"#ifdef ${self.meta.pfx}${self.backend}\"," ++
+       "\"requiredTokens+\":[\"${self.delOp}\"]," ++
+       "\"$variants\":[" ++
+         "{\"backend\":\"kqueue\",\"delOp\":\"EV_DELETE\"}," ++
+         "{\"backend\":\"epoll\",\"delOp\":\"EPOLL_CTL_DEL\"}" ++
+       "]" ++
+     "}]}") with
+  | .ok m =>
+      match m.rules with
+      | [r1, r2] =>
+          (r1.name == "p-kqueue") && (r2.name == "p-epoll") &&
+          -- Diamond deduplication: "lock" appears ONCE, not twice!
+          (r1.kind == .requireAllTokens "#ifdef USE_kqueue" "" ["lock", "genA", "genB", "EV_DELETE"]) &&
+          (r2.kind == .requireAllTokens "#ifdef USE_epoll" "" ["lock", "genA", "genB", "EPOLL_CTL_DEL"])
+      | _ => false
+  | .error _ => false
+
+-- `${super.<path>}` delegation in child prototype
+#guard
+  match parsePremiseManifestProtoE
+    ("{" ++
+     "\"ruleTemplates\":{\"base\":{\"roots\":[\"lib\"],\"pattern\":\"close\",\"kind\":\"forbidPattern\"}}," ++
+     "\"premiseRules\":[{\"name\":\"r\",\"extends\":\"base\",\"pattern\":\" ${super.pattern} (\"}]}") with
+  | .ok m =>
+      match m.rules with
+      | [r] => r.kind == .forbidPattern " close (" [] []
+      | _ => false
+  | .error _ => false
+
+-- Fail-closed: child/overlay attempting to overwrite `$sealed` slot `"tier"` is REJECTED
+#guard
+  (parsePremiseManifestProtoE
+    ("{" ++
+     "\"ruleTemplates\":{\"locked\":{\"roots\":[\"lib\"],\"tier\":\"blocking\",\"$sealed\":[\"tier\"]}}," ++
+     "\"ruleOverrides\":{\"r\":{\"tier\":\"advisory\"}}," ++
+     "\"premiseRules\":[{\"name\":\"r\",\"extends\":\"locked\",\"kind\":\"forbidPattern\",\"pattern\":\"x\"}]}")).isOk == false
+
+-- Fail-closed: overlay attempting destructive replace of `$appendOnly` slot `"requiredTokens"` is REJECTED
+#guard
+  (parsePremiseManifestProtoE
+    ("{" ++
+     "\"ruleTemplates\":{\"mono\":{\"roots\":[\"lib\"],\"$appendOnly\":[\"requiredTokens\"],\"requiredTokens\":[\"lock\"]}}," ++
+     "\"ruleOverrides\":{\"r\":{\"requiredTokens\":[]}}," ++
+     "\"premiseRules\":[{\"name\":\"r\",\"extends\":\"mono\",\"kind\":\"requireAllTokens\"}]}")).isOk == false
 
 end Tests.Verification

@@ -1,0 +1,627 @@
+import LeanPoo.Verification.Feature
+import LeanPoo.Verification.AdaptiveProfile
+
+/-!
+  Whole-Codebase Refinement Premise Verification Model
+  (`LeanPoo.Verification.RefinementPremisesModel`).
+
+  Pure, zero-IO formal core for verifying the architectural refinement premises
+  connecting abstract Lean/Quint models to 100% of a real codebase (eliminating
+  the "formal model proved `Premises -> Safety`, but an uninspected file violated
+  `Premises`" gap across any programming language).
+
+  Supported language-agnostic declarative premise rules:
+  1. `forbidPattern`: forbid a token/call pattern across all matched files outside
+     an explicit audited allowlist (skipping configurable comment lines).
+  2. `closedRegistry`: extract every identifier following a prefix (e.g.
+     `(set! ##`, `global `, `unsafe `) and require 100% membership in a closed
+     classified registry (fail-closed on any newly introduced unclassified symbol).
+  3. `requireAllTokens`: verify every matched file (or delimited section such as
+     `#ifdef USE_kqueue` .. `#endif`) contains all required safety tokens.
+  4. `forbidSequenceAfter`: verify no forbidden token appears within `windowLines`
+     non-comment lines after a trigger token before a reset token.
+
+  Kernel-proved soundness & anti-vacuity theorems (`0 sorryAx`, `0 native_decide`):
+  - `premiseRuleResult_rejects_zero_files`
+  - `premiseRuleResult_rejects_violation`
+  - `forbidPatternLines_rejects_hit`
+  - `closedRegistryLines_rejects_unclassified`
+  - `requireAllTokens_rejects_missing`
+  - `forbidSequenceAfter_rejects_window_hit`
+  - `premiseSuite_blocking_rejects_any_violation`
+  - `premiseSuite_verdict_rejects_blocking_failure`
+-/
+
+namespace LeanPoo.Verification
+
+open LeanPoo.Functional.EmpiricalRefutation
+
+/-! ## 1. Core Data Model -/
+
+/-- Enforcement tier for a whole-codebase refinement premise rule. -/
+inductive PremiseTier where
+  | blocking
+  | advisory
+  deriving DecidableEq, Repr
+
+/-- Canonical JSON tag for `PremiseTier`. -/
+def PremiseTier.tag : PremiseTier → String
+  | .blocking => "blocking"
+  | .advisory => "advisory"
+
+/-- Language-agnostic whole-codebase premise rule kinds. -/
+inductive PremiseRuleKind where
+  | forbidPattern
+      (pattern : String)
+      (allowlist : List String)
+      (commentPrefixes : List String)
+  | closedRegistry
+      (extractPrefix : String)
+      (stopChars : String)
+      (registry : List (String × String))
+      (commentPrefixes : List String)
+  | requireAllTokens
+      (startMarker : String)
+      (endMarker : String)
+      (requiredTokens : List String)
+  | forbidSequenceAfter
+      (trigger : String)
+      (resetTrigger : String)
+      (forbiddenTokens : List String)
+      (windowLines : Nat)
+      (commentPrefixes : List String)
+  deriving DecidableEq, Repr
+
+/-- Canonical tag for `PremiseRuleKind`. -/
+def PremiseRuleKind.tag : PremiseRuleKind → String
+  | .forbidPattern .. => "forbidPattern"
+  | .closedRegistry .. => "closedRegistry"
+  | .requireAllTokens .. => "requireAllTokens"
+  | .forbidSequenceAfter .. => "forbidSequenceAfter"
+
+/-- Declarative specification of one whole-codebase refinement premise rule. -/
+structure PremiseRuleSpec where
+  name : String
+  domain : String := "default"
+  roots : List String
+  suffixes : List String := []
+  excludeSubstrings : List String := []
+  tier : PremiseTier := .blocking
+  kind : PremiseRuleKind
+  deriving DecidableEq, Repr
+
+/-- One concrete refinement-premise violation located at `filePath:lineNumber`. -/
+structure PremiseViolation where
+  ruleName : String
+  filePath : String
+  lineNumber : Nat
+  detail : String
+  deriving DecidableEq, Repr
+
+/-- Evaluation outcome of one `PremiseRuleSpec` over matched files. -/
+structure PremiseRuleResult where
+  rule : PremiseRuleSpec
+  filesScanned : Nat
+  violations : List PremiseViolation
+  deriving DecidableEq, Repr
+
+/-- A premise rule passes iff it scanned at least one file (anti-vacuity:
+misconfigured roots/suffixes cannot pass vacuously) AND recorded zero violations. -/
+def PremiseRuleResult.passed (rr : PremiseRuleResult) : Bool :=
+  decide (0 < rr.filesScanned) && rr.violations.isEmpty
+
+/-- Full evaluation report across a suite of refinement premise rules. -/
+structure PremiseSuiteReport where
+  results : List PremiseRuleResult
+  deriving DecidableEq, Repr
+
+/-- Blocking-tier pass condition: at least one rule ran and EVERY blocking rule
+passed soundly (non-zero files scanned, zero violations). -/
+def PremiseSuiteReport.blockingPassed (r : PremiseSuiteReport) : Bool :=
+  !r.results.isEmpty &&
+  r.results.all fun rr =>
+    match rr.rule.tier with
+    | .blocking => rr.passed
+    | .advisory => true
+
+/-- Strict pass condition: at least one rule ran and EVERY rule (including
+advisory rules) passed soundly. -/
+def PremiseSuiteReport.allPassed (r : PremiseSuiteReport) : Bool :=
+  !r.results.isEmpty && r.results.all PremiseRuleResult.passed
+
+/-! ## 2. Pure String & Line Scanning Primitives -/
+
+/-- Total, decidable substring containment check (`needle` must be non-empty). -/
+def hasSubstr (haystack needle : String) : Bool :=
+  !needle.isEmpty && (haystack.splitOn needle).length > 1
+
+/-- Check whether a line is a comment line under any configured prefix after
+trimming leading ASCII whitespace. -/
+def isCommentLine (commentPrefixes : List String) (line : String) : Bool :=
+  let trimmed := line.trimAsciiStart.toString
+  commentPrefixes.any fun p => !p.isEmpty && trimmed.startsWith p
+
+/-- Split source text into 1-indexed `(lineNumber, lineText)` pairs. -/
+def numberedLines (content : String) : List (Nat × String) :=
+  let rec go (idx : Nat) : List String → List (Nat × String)
+    | [] => []
+    | l :: ls => (idx, l) :: go (idx + 1) ls
+  go 1 (content.splitOn "\n")
+
+/-- True iff relative file path matches a rule's `suffixes` and does not match
+any `excludeSubstrings`. -/
+def pathMatchesRuleFilter (rule : PremiseRuleSpec) (relPath : String) : Bool :=
+  let suffixOk :=
+    rule.suffixes.isEmpty || rule.suffixes.any (fun s => relPath.endsWith s)
+  let excluded :=
+    rule.excludeSubstrings.any (fun ex => hasSubstr relPath ex)
+  suffixOk && !excluded
+
+/-- Take the leading prefix of `cs` before any character in `stopChars` or ASCII
+whitespace. -/
+def takeUntilStop (stopChars : List Char) : List Char → String
+  | [] => ""
+  | c :: cs =>
+      if c == ' ' || c == '\t' || c == '\r' || c == '\n' || stopChars.contains c then
+        ""
+      else
+        String.singleton c ++ takeUntilStop stopChars cs
+
+/-- Extract every non-empty symbol immediately following `extractPrefix` in `line`
+up to the first stop character or whitespace. -/
+def extractSymbolsFromLine (extractPrefix stopChars line : String) : List String :=
+  if extractPrefix.isEmpty then
+    []
+  else
+    let stops := stopChars.toList
+    match line.splitOn extractPrefix with
+    | [] => []
+    | _ :: tails =>
+        tails.filterMap fun tail =>
+          let sym := takeUntilStop stops tail.toList
+          if sym.isEmpty then none else some sym
+
+/-- Lookup a symbol in a closed `(symbol, classification)` registry. -/
+def registryContains (registry : List (String × String)) (sym : String) : Bool :=
+  registry.any fun kv => kv.1 == sym
+
+/-! ## 3. Pure Evaluators for the 4 Universal Premise Rule Kinds -/
+
+/-- Evaluate `forbidPattern` over numbered lines of one non-allowlisted file. -/
+def forbidPatternLines (ruleName filePath pattern : String)
+    (commentPrefixes : List String) : List (Nat × String) → List PremiseViolation
+  | [] => []
+  | (lineNo, line) :: rest =>
+      let tail := forbidPatternLines ruleName filePath pattern commentPrefixes rest
+      if !isCommentLine commentPrefixes line && hasSubstr line pattern then
+        { ruleName := ruleName
+          filePath := filePath
+          lineNumber := lineNo
+          detail := s!"forbidden pattern '{pattern}' matched" } :: tail
+      else
+        tail
+
+/-- Extract unregistered-symbol violations on one non-comment line. -/
+def closedRegistryLineViolations (ruleName filePath extractPrefix stopChars : String)
+    (registry : List (String × String)) (lineNo : Nat) (line : String) :
+    List PremiseViolation :=
+  (extractSymbolsFromLine extractPrefix stopChars line).filterMap fun sym =>
+    if registryContains registry sym then none
+    else some { ruleName := ruleName
+                filePath := filePath
+                lineNumber := lineNo
+                detail := s!"unclassified symbol '{sym}' not in closed registry" }
+
+/-- Evaluate `closedRegistry` over numbered lines of one file. -/
+def closedRegistryLines (ruleName filePath extractPrefix stopChars : String)
+    (registry : List (String × String)) (commentPrefixes : List String) :
+    List (Nat × String) → List PremiseViolation
+  | [] => []
+  | (lineNo, line) :: rest =>
+      let tail := closedRegistryLines ruleName filePath extractPrefix stopChars registry commentPrefixes rest
+      if isCommentLine commentPrefixes line then
+        tail
+      else
+        closedRegistryLineViolations ruleName filePath extractPrefix stopChars registry lineNo line ++ tail
+
+/-- Extract the delimited text region of `content` bounded by `startMarker` and
+optional `endMarker`. Returns `none` iff `startMarker` is non-empty and absent. -/
+def extractDelimitedRegion (startMarker endMarker content : String) : Option String :=
+  if startMarker.isEmpty then
+    some content
+  else
+    match content.splitOn startMarker with
+    | [] => none
+    | [_] => none
+    | _ :: afterStart :: rest =>
+        let body := String.intercalate startMarker (afterStart :: rest)
+        if endMarker.isEmpty then
+          some body
+        else
+          match body.splitOn endMarker with
+          | [] => some body
+          | beforeEnd :: _ => some beforeEnd
+
+/-- Check that every token in `requiredTokens` occurs inside `region`. -/
+def checkRequiredTokens (ruleName filePath region : String) :
+    List String → List PremiseViolation
+  | [] => []
+  | tok :: rest =>
+      let tail := checkRequiredTokens ruleName filePath region rest
+      if hasSubstr region tok then
+        tail
+      else
+        { ruleName := ruleName
+          filePath := filePath
+          lineNumber := 0
+          detail := s!"missing required token '{tok}'" } :: tail
+
+/-- Evaluate `requireAllTokens` over one file's content. -/
+def evalRequireAllTokens (ruleName filePath startMarker endMarker : String)
+    (requiredTokens : List String) (content : String) : List PremiseViolation :=
+  match extractDelimitedRegion startMarker endMarker content with
+  | none =>
+      [{ ruleName := ruleName
+         filePath := filePath
+         lineNumber := 0
+         detail := s!"start marker '{startMarker}' not found" }]
+  | some region =>
+      checkRequiredTokens ruleName filePath region requiredTokens
+
+/-- Extract forbidden-token violations on one active line inside a trigger window. -/
+def forbidSequenceLineHits (ruleName filePath trigger : String)
+    (forbiddenTokens : List String) (windowLines lineNo : Nat) (line : String) :
+    List PremiseViolation :=
+  forbiddenTokens.filterMap fun tok =>
+    if hasSubstr line tok then
+      some { ruleName := ruleName
+             filePath := filePath
+             lineNumber := lineNo
+             detail := s!"forbidden token '{tok}' within {windowLines} lines after '{trigger}'" }
+    else
+      none
+
+/-- Stateful line-window evaluator for `forbidSequenceAfter`:
+while `rem > 0`, any non-comment line without `resetTrigger` is checked against
+every `tok ∈ forbiddenTokens`; a line matching `trigger` (re)arms `rem := windowLines`. -/
+def forbidSequenceAfterGo (ruleName filePath trigger resetTrigger : String)
+    (forbiddenTokens : List String) (windowLines : Nat)
+    (commentPrefixes : List String) (rem : Nat) :
+    List (Nat × String) → List PremiseViolation
+  | [] => []
+  | (lineNo, line) :: rest =>
+      if isCommentLine commentPrefixes line then
+        forbidSequenceAfterGo ruleName filePath trigger resetTrigger
+          forbiddenTokens windowLines commentPrefixes rem rest
+      else
+        let isReset := !resetTrigger.isEmpty && hasSubstr line resetTrigger
+        let active := decide (0 < rem) && !isReset
+        let hits :=
+          if active then
+            forbidSequenceLineHits ruleName filePath trigger forbiddenTokens windowLines lineNo line
+          else
+            []
+        let nextRem :=
+          if hasSubstr line trigger then windowLines
+          else if active then rem - 1
+          else 0
+        hits ++ forbidSequenceAfterGo ruleName filePath trigger resetTrigger
+          forbiddenTokens windowLines commentPrefixes nextRem rest
+
+/-- Evaluate one `PremiseRuleSpec` against one `(relPath, content)` snapshot. -/
+def evalPremiseRuleOnFile (rule : PremiseRuleSpec) (relPath content : String) :
+    List PremiseViolation :=
+  match rule.kind with
+  | .forbidPattern pattern allowlist commentPrefixes =>
+      if allowlist.contains relPath then
+        []
+      else
+        forbidPatternLines rule.name relPath pattern commentPrefixes (numberedLines content)
+  | .closedRegistry extractPrefix stopChars registry commentPrefixes =>
+      closedRegistryLines rule.name relPath extractPrefix stopChars registry commentPrefixes
+        (numberedLines content)
+  | .requireAllTokens startMarker endMarker requiredTokens =>
+      evalRequireAllTokens rule.name relPath startMarker endMarker requiredTokens content
+  | .forbidSequenceAfter trigger resetTrigger forbiddenTokens windowLines commentPrefixes =>
+      forbidSequenceAfterGo rule.name relPath trigger resetTrigger forbiddenTokens
+        windowLines commentPrefixes 0 (numberedLines content)
+
+/-- Evaluate one `PremiseRuleSpec` across a list of `(relPath, content)` snapshots
+(filtering by `suffixes` and `excludeSubstrings`). -/
+def evalPremiseRuleOnFiles (rule : PremiseRuleSpec) (files : List (String × String)) :
+    PremiseRuleResult :=
+  let matched := files.filter fun (p, _) => pathMatchesRuleFilter rule p
+  let violations := matched.flatMap fun (p, content) => evalPremiseRuleOnFile rule p content
+  { rule := rule
+    filesScanned := matched.length
+    violations := violations }
+
+/-! ## 4. Bridge to `VerificationFeature` & `EmpiricalRefutation` -/
+
+private def ruleResultToFindings (rr : PremiseRuleResult) : List VerificationFinding :=
+  let vacuousFinding :=
+    if rr.filesScanned == 0 then
+      [{ featureName := "refinement-premises"
+         severity := match rr.rule.tier with | .blocking => .critical | .advisory => .medium
+         sourcePath := rr.rule.name
+         summary := s!"premise rule '{rr.rule.name}' matched 0 files (vacuous check rejected)" }]
+    else
+      []
+  let violFindings := rr.violations.map fun v =>
+    { featureName := "refinement-premises"
+      severity := match rr.rule.tier with | .blocking => .critical | .advisory => .medium
+      sourcePath := s!"{v.filePath}:{v.lineNumber}"
+      summary := s!"[{v.ruleName}] {v.detail}" }
+  vacuousFinding ++ violFindings
+
+/-- Convert a `PremiseSuiteReport` into a uniform `VerificationVerdict`
+for the top-level `LeanPoo.Verification` campaign (blocking rules govern
+`targetsFailed` and `findings`). -/
+def PremiseSuiteReport.toVerdict (r : PremiseSuiteReport) : VerificationVerdict :=
+  let blocking := r.results.filter fun rr => rr.rule.tier == .blocking
+  let passedCnt := (blocking.filter PremiseRuleResult.passed).length
+  let failedCnt := blocking.length - passedCnt
+  let findings := blocking.flatMap ruleResultToFindings
+  let probes := blocking.map fun rr =>
+    { probeId := s!"premise:{rr.rule.name}"
+      kind := .optimizationRefinement
+      expectedRejection := false }
+  { featureName := "refinement-premises"
+    kind := .contractAudit
+    targetsRun := blocking.length
+    targetsPassed := passedCnt
+    targetsFailed := failedCnt
+    findings := findings
+    attestedProbes := probes
+    mutantsKilled := 0
+    mutantsTotal := 0 }
+
+/-- Project every blocking rule result into a `ProbeObservation` bound to
+`targetDigest` for integration into `RefutationReceipt`. -/
+def PremiseSuiteReport.toProbeObservations (targetDigest : String)
+    (r : PremiseSuiteReport) : List ProbeObservation :=
+  let blocking := r.results.filter fun rr => rr.rule.tier == .blocking
+  blocking.map fun rr =>
+    { probe :=
+        { probeId := s!"premise:{rr.rule.name}"
+          kind := .optimizationRefinement
+          expectedRejection := false }
+      executed := decide (0 < rr.filesScanned)
+      targetDigestObserved := targetDigest
+      observedRejected := !rr.passed }
+
+instance : VerificationFeature PremiseSuiteReport where
+  featureName := fun _ => "refinement-premises"
+  featureKind := fun _ => .contractAudit
+  toVerdict := PremiseSuiteReport.toVerdict
+
+/-! ## 5. Fail-Closed Rule Selection Filters -/
+
+/-- Declarative selection & execution policy inside a POO premise manifest or
+AI agent overlay (zero CLI flag proliferation). -/
+structure PremiseSelectSpec where
+  rules : List String := []
+  domains : List String := []
+  deriving DecidableEq, Repr
+
+/-- Materialized whole-codebase refinement premise manifest, fully configurable
+via POO prototype composition (`extends`, `includes`, `ruleTemplates`,
+`ruleOverrides`, `select`, `strictAdvisory`, `reportPath`). -/
+structure PremiseManifest where
+  rules : List PremiseRuleSpec
+  select : PremiseSelectSpec := {}
+  strictAdvisory : Bool := false
+  reportPath? : Option String := none
+  deriving DecidableEq, Repr
+
+/-- Filter premise rules by optional declarative `select.rules` and
+`select.domains` lists, failing closed on any unknown rule or domain name. -/
+def selectPremiseRulesE (ruleFilters domainFilters : List String)
+    (rules : List PremiseRuleSpec) : Except String (List PremiseRuleSpec) := do
+  let byName ← selectTargetsByNames PremiseRuleSpec.name ruleFilters rules
+  selectTargetsByDomains (fun r => [r.domain]) domainFilters byName
+
+/-! ## 6. Kernel-Proved Soundness & Anti-Vacuity Theorems (`0 sorryAx`, `0 native_decide`) -/
+
+/-- Anti-vacuity theorem: a rule that scans 0 files cannot pass. -/
+theorem premiseRuleResult_rejects_zero_files (rr : PremiseRuleResult)
+    (hZero : rr.filesScanned = 0) :
+    rr.passed = false := by
+  simp [PremiseRuleResult.passed, hZero]
+
+/-- Soundness theorem: any recorded violation forces `PremiseRuleResult.passed = false`. -/
+theorem premiseRuleResult_rejects_violation (rr : PremiseRuleResult)
+    (v : PremiseViolation) (hMem : v ∈ rr.violations) :
+    rr.passed = false := by
+  have hNe : rr.violations.isEmpty = false := by
+    cases h : rr.violations with
+    | nil => simp [h] at hMem
+    | cons _ _ => rfl
+  simp [PremiseRuleResult.passed, hNe]
+
+/-- `forbidPatternLines` soundness: any non-comment line matching `pattern`
+produces a non-empty violation list. -/
+theorem forbidPatternLines_rejects_hit (ruleName filePath pattern : String)
+    (commentPrefixes : List String) (lines : List (Nat × String))
+    (lineNo : Nat) (line : String)
+    (hMem : (lineNo, line) ∈ lines)
+    (hNotComment : isCommentLine commentPrefixes line = false)
+    (hMatch : hasSubstr line pattern = true) :
+    (forbidPatternLines ruleName filePath pattern commentPrefixes lines).isEmpty = false := by
+  induction lines with
+  | nil => cases hMem
+  | cons hd tl ih =>
+      rcases hd with ⟨n, l⟩
+      unfold forbidPatternLines
+      simp only [List.mem_cons] at hMem
+      rcases hMem with hEq | hTail
+      · cases hEq
+        simp [hNotComment, hMatch]
+      · have hIh := ih hTail
+        by_cases hCond : !isCommentLine commentPrefixes l && hasSubstr l pattern
+        · simp [hCond]
+        · simp [hCond, hIh]
+
+private theorem append_isEmpty_false_of_left {α : Type} (xs ys : List α)
+    (h : xs.isEmpty = false) : (xs ++ ys).isEmpty = false := by
+  cases xs with
+  | nil => cases h
+  | cons _ _ => rfl
+
+private theorem append_isEmpty_false_of_right {α : Type} (xs ys : List α)
+    (h : ys.isEmpty = false) : (xs ++ ys).isEmpty = false := by
+  cases xs with
+  | nil => simpa using h
+  | cons _ _ => rfl
+
+/-- `closedRegistryLines` soundness: any symbol extracted from a non-comment line
+that is absent from `registry` produces a non-empty violation list. -/
+theorem closedRegistryLines_rejects_unclassified (ruleName filePath extractPrefix stopChars : String)
+    (registry : List (String × String)) (commentPrefixes : List String)
+    (lines : List (Nat × String)) (lineNo : Nat) (line sym : String)
+    (hMem : (lineNo, line) ∈ lines)
+    (hNotComment : isCommentLine commentPrefixes line = false)
+    (hSym : sym ∈ extractSymbolsFromLine extractPrefix stopChars line)
+    (hUnreg : registryContains registry sym = false) :
+    (closedRegistryLines ruleName filePath extractPrefix stopChars registry commentPrefixes lines).isEmpty = false := by
+  induction lines with
+  | nil => cases hMem
+  | cons hd tl ih =>
+      rcases hd with ⟨n, l⟩
+      unfold closedRegistryLines
+      simp only [List.mem_cons] at hMem
+      rcases hMem with hEq | hTail
+      · cases hEq
+        simp only [hNotComment, Bool.false_eq_true, ↓reduceIte]
+        have hBadMem :
+            ({ ruleName := ruleName
+               filePath := filePath
+               lineNumber := lineNo
+               detail := s!"unclassified symbol '{sym}' not in closed registry" } : PremiseViolation) ∈
+              closedRegistryLineViolations ruleName filePath extractPrefix stopChars registry lineNo line := by
+          unfold closedRegistryLineViolations
+          rw [List.mem_filterMap]
+          exact ⟨sym, hSym, by simp [hUnreg]⟩
+        have hLeft : (closedRegistryLineViolations ruleName filePath extractPrefix stopChars registry lineNo line).isEmpty = false := by
+          cases hB : closedRegistryLineViolations ruleName filePath extractPrefix stopChars registry lineNo line with
+          | nil => rw [hB] at hBadMem; cases hBadMem
+          | cons _ _ => rfl
+        exact append_isEmpty_false_of_left _ _ hLeft
+      · have hIh := ih hTail
+        by_cases hC : isCommentLine commentPrefixes l
+        · simp [hC, hIh]
+        · simp only [hC, Bool.false_eq_true, ↓reduceIte]
+          exact append_isEmpty_false_of_right _ _ hIh
+
+/-- `checkRequiredTokens` soundness: any required token missing from `region`
+produces a non-empty violation list. -/
+theorem requireAllTokens_rejects_missing (ruleName filePath region : String)
+    (requiredTokens : List String) (tok : String)
+    (hMem : tok ∈ requiredTokens)
+    (hMiss : hasSubstr region tok = false) :
+    (checkRequiredTokens ruleName filePath region requiredTokens).isEmpty = false := by
+  induction requiredTokens with
+  | nil => cases hMem
+  | cons hd tl ih =>
+      unfold checkRequiredTokens
+      simp only [List.mem_cons] at hMem
+      rcases hMem with rfl | hTail
+      · simp [hMiss]
+      · have hIh := ih hTail
+        by_cases hHas : hasSubstr region hd
+        · simp [hHas, hIh]
+        · simp [hHas]
+
+/-- `forbidSequenceAfterGo` soundness: when the window is armed (`0 < rem`) and
+the next non-comment line is not a reset and contains a forbidden token, a
+violation is emitted immediately. -/
+theorem forbidSequenceAfter_rejects_window_hit (ruleName filePath trigger resetTrigger : String)
+    (forbiddenTokens : List String) (windowLines : Nat)
+    (commentPrefixes : List String) (rem lineNo : Nat) (line tok : String)
+    (rest : List (Nat × String))
+    (hArmed : 0 < rem)
+    (hNotComment : isCommentLine commentPrefixes line = false)
+    (hNoReset : (!resetTrigger.isEmpty && hasSubstr line resetTrigger) = false)
+    (hTok : tok ∈ forbiddenTokens)
+    (hHit : hasSubstr line tok = true) :
+    (forbidSequenceAfterGo ruleName filePath trigger resetTrigger forbiddenTokens
+      windowLines commentPrefixes rem ((lineNo, line) :: rest)).isEmpty = false := by
+  unfold forbidSequenceAfterGo
+  simp only [hNotComment, Bool.false_eq_true, ↓reduceIte, hNoReset, Bool.not_false,
+    decide_eq_true hArmed, Bool.and_true]
+  have hHitMem :
+      ({ ruleName := ruleName
+         filePath := filePath
+         lineNumber := lineNo
+         detail := s!"forbidden token '{tok}' within {windowLines} lines after '{trigger}'" } : PremiseViolation) ∈
+        forbidSequenceLineHits ruleName filePath trigger forbiddenTokens windowLines lineNo line := by
+    unfold forbidSequenceLineHits
+    rw [List.mem_filterMap]
+    exact ⟨tok, hTok, by simp [hHit]⟩
+  have hLeft : (forbidSequenceLineHits ruleName filePath trigger forbiddenTokens windowLines lineNo line).isEmpty = false := by
+    cases hH : forbidSequenceLineHits ruleName filePath trigger forbiddenTokens windowLines lineNo line with
+    | nil => rw [hH] at hHitMem; cases hHitMem
+    | cons _ _ => rfl
+  exact append_isEmpty_false_of_left _ _ hLeft
+
+/-- Compositional suite soundness: any blocking rule with a violation (or zero
+files scanned) forces `PremiseSuiteReport.blockingPassed = false`. -/
+theorem premiseSuite_blocking_rejects_any_violation (r : PremiseSuiteReport)
+    (rr : PremiseRuleResult) (hMem : rr ∈ r.results)
+    (hBlocking : rr.rule.tier = .blocking)
+    (hFail : rr.passed = false) :
+    r.blockingPassed = false := by
+  unfold PremiseSuiteReport.blockingPassed
+  have hAllFalse :
+      (r.results.all fun x =>
+        match x.rule.tier with | .blocking => x.passed | .advisory => true) = false := by
+    rw [List.all_eq_false]
+    exact ⟨rr, hMem, by simp [hBlocking, hFail]⟩
+  simp [hAllFalse]
+
+/-- Bridge soundness: any blocking rule failure (violation or 0 files scanned)
+forces `(VerificationFeature.toVerdict r).soundPassed = false`. -/
+theorem premiseSuite_verdict_rejects_blocking_failure (r : PremiseSuiteReport)
+    (rr : PremiseRuleResult) (hMem : rr ∈ r.results)
+    (hBlocking : rr.rule.tier = .blocking)
+    (hFail : rr.passed = false) :
+    (VerificationFeature.toVerdict r).soundPassed = false := by
+  have hInBlock : rr ∈ r.results.filter (fun x => x.rule.tier == .blocking) := by
+    rw [List.mem_filter]
+    exact ⟨hMem, by simp [hBlocking]⟩
+  have hFindingNonEmpty : (ruleResultToFindings rr).isEmpty = false := by
+    unfold PremiseRuleResult.passed at hFail
+    unfold ruleResultToFindings
+    cases hZero : rr.filesScanned == 0 with
+    | true => simp
+    | false =>
+        have hPos : 0 < rr.filesScanned := by
+          have hNe : rr.filesScanned ≠ 0 := by
+            intro hZ; rw [hZ] at hZero; cases hZero
+          exact Nat.pos_of_ne_zero hNe
+        simp [hPos] at hFail
+        cases hV : rr.violations with
+        | nil => rw [hV] at hFail; exact absurd rfl hFail
+        | cons _ _ => simp
+  cases hF : ruleResultToFindings rr with
+  | nil => rw [hF] at hFindingNonEmpty; cases hFindingNonEmpty
+  | cons f fs =>
+      have hFMem : f ∈ (VerificationFeature.toVerdict r).findings := by
+        change f ∈ (r.results.filter (fun x => x.rule.tier == .blocking)).flatMap ruleResultToFindings
+        rw [List.mem_flatMap]
+        exact ⟨rr, hInBlock, by rw [hF]; simp⟩
+      exact verificationVerdict_rejects_finding (VerificationFeature.toVerdict r) f hFMem
+
+/-- Fail-closed rule filtering: requesting an unknown `--rule` name always fails. -/
+theorem selectPremiseRulesE_rejects_unknown_name (ruleFilters domainFilters : List String)
+    (rules : List PremiseRuleSpec) (f : String)
+    (hF : f ∈ ruleFilters)
+    (hNotKnown : (rules.map PremiseRuleSpec.name).contains f = false) :
+    (selectPremiseRulesE ruleFilters domainFilters rules).isOk = false := by
+  unfold selectPremiseRulesE
+  have hSel := selectTargetsByNames_rejects_unknown PremiseRuleSpec.name ruleFilters rules f hF hNotKnown
+  cases h : selectTargetsByNames PremiseRuleSpec.name ruleFilters rules with
+  | ok _ => rw [h] at hSel; cases hSel
+  | error _ => rfl
+
+end LeanPoo.Verification

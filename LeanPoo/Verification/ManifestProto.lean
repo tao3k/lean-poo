@@ -1,5 +1,6 @@
 import LeanPoo.Prototype.Compose
 import LeanPoo.Verification.Manifest
+import LeanPoo.Verification.JsonProto
 
 /-!
   POO Prototype-Oriented Modular Verification Manifest Engine
@@ -355,13 +356,13 @@ def materializeSuiteProtoJsonE (root : Lean.Json) : Except String RefuteSuiteMan
           pure (dom, mv)
         pure (some (Lean.Json.mkObj resolved))
     | .ok _ => throw "refute-suite: field 'domainProfiles' must be a JSON object"
-  -- 3. Resolve `"targetTemplates"` prototype hierarchy
+  -- 3. Resolve `"targetTemplates"` with diamond-deduplicated C3 linearization + `$sealed`/`$appendOnly`
   let templates ←
     match root.getObjVal? "targetTemplates" with
     | .error _ => pure []
-    | .ok (.obj kvs) => resolveProtoMapE [] kvs.toList "refute-suite.targetTemplates"
+    | .ok (.obj kvs) => resolveLinearizedProtoMapE [] kvs.toList "refute-suite.targetTemplates"
     | .ok _ => throw "refute-suite: field 'targetTemplates' must be a JSON object"
-  -- 4. Expand every target against `templates` + `${self.<slot>}`
+  -- 4. Expand every target against `templates` + `$variants` + `${super.<path>}` + `${self.<path>}`
   let rawTargets ←
     match root.getObjVal? "targets" with
     | .ok (.arr arr) => pure arr.toList
@@ -370,16 +371,16 @@ def materializeSuiteProtoJsonE (root : Lean.Json) : Except String RefuteSuiteMan
   let mut expandedTargets : List Lean.Json := []
   let mut idx : Nat := 0
   for t in rawTargets do
-    let et ← expandTargetProtoE templates t s!"targets[{idx}]"
-    expandedTargets := expandedTargets ++ [et]
+    let ets ← expandProtoWithVariantsE templates t s!"targets[{idx}]" (stripMeta := false)
+    expandedTargets := expandedTargets ++ ets
     idx := idx + 1
-  -- 5. Apply declarative `"targetOverrides"` POO patches (fail-closed on unknown targets)
+  -- 5. Apply declarative `"targetOverrides"` POO patches (fail-closed on unknown targets & `$sealed`/`$appendOnly`)
   let overrides ←
     match root.getObjVal? "targetOverrides" with
     | .error _ => pure []
     | .ok (.obj kvs) => pure kvs.toList
     | .ok _ => throw "refute-suite: field 'targetOverrides' must be a JSON object"
-  let patchedTargets ← applyTargetOverridesE overrides expandedTargets
+  let patchedTargets ← applyCheckedOverridesE overrides expandedTargets "refute-suite.targetOverrides"
   -- 6. Materialize inline `"profile"` patches on each expanded target
   let mut finalTargets : List Lean.Json := []
   let mut pIdx : Nat := 0

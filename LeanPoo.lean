@@ -483,6 +483,7 @@ import LeanPoo.Verification.LeanDagModel
 import LeanPoo.Verification.LeanDag
 import LeanPoo.Verification.AdaptiveProfile
 import LeanPoo.Verification.Manifest
+import LeanPoo.Verification.JsonProto
 import LeanPoo.Verification.ManifestProto
 import LeanPoo.Verification.ConformanceModel
 import LeanPoo.Verification.AdversarialSearch
@@ -490,3 +491,5 @@ import LeanPoo.Verification.Conformance
 import LeanPoo.Verification.ReceiptBridge
 import LeanPoo.Verification.SourceMutation
 import LeanPoo.Verification.Discovery
+import LeanPoo.Verification.RefinementPremisesModel
+import LeanPoo.Verification.RefinementPremises
