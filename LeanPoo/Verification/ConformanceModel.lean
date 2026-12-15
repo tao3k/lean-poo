@@ -153,4 +153,75 @@ theorem conformance_cache_invalidated_by_watch_change (id1 id2 : ConformanceCach
   intro hEq
   exact hNe (congrArg ConformanceCacheIdentity.watchHash hEq)
 
+/-! ## Transitive Oracle Local-Include Hashing (`extractOracleIncludeTargets` / `oracleBundleHash`) -/
+
+/-- Extract a local relative include path from a single oracle source line:
+- Scheme/Lisp: `(include "rel/path.ss")`
+- C/C++: `#include "rel/path.h"`
+Skips blank lines, comment lines (`;` or `//`), absolute paths (`/`), and
+Gambit runtime library roots (`~~`). -/
+def extractOracleIncludeTarget (line : String) : Option String :=
+  let trimmed := line.trimAscii.toString
+  if trimmed.isEmpty || trimmed.startsWith ";" || trimmed.startsWith "//" then
+    none
+  else
+    let rest? : Option String :=
+      match trimmed.splitOn "(include \"" with
+      | [_, r] => some r
+      | _ =>
+          match trimmed.splitOn "#include \"" with
+          | [_, r] => some r
+          | _ => none
+    match rest? with
+    | none => none
+    | some r =>
+        match r.splitOn "\"" with
+        | target :: _ =>
+            if target.isEmpty || target.startsWith "/" || target.startsWith "~~" then none
+            else some target
+        | [] => none
+
+/-- Extract all local relative include targets referenced by an oracle file. -/
+def extractOracleIncludeTargets (content : String) : List String :=
+  (content.splitOn "\n").filterMap extractOracleIncludeTarget
+
+/-- Deterministic content hash of an oracle file bundled with its transitively
+included local helper files. When `includedHashes` is empty, reduces identically
+to `hashString128 oracleBody` for standalone oracles. -/
+def oracleBundleHash (oracleBody : String) (includedHashes : List (String × String)) : String :=
+  if includedHashes.isEmpty then
+    LeanPoo.Quint.hashString128 oracleBody
+  else
+    let sorted := includedHashes.mergeSort (fun a b => a.1 <= b.1)
+    let incLines := sorted.map fun (p, h) => s!"include:{p}={h}"
+    LeanPoo.Quint.hashString128 <|
+      String.intercalate "\n" (LeanPoo.Quint.hashString128 oracleBody :: incLines)
+
+/-- Standalone oracles with no local includes preserve exact single-file digests. -/
+theorem oracleBundleHash_standalone_eq (oracleBody : String) :
+    oracleBundleHash oracleBody [] = LeanPoo.Quint.hashString128 oracleBody :=
+  rfl
+
+/-- Comment lines (`;` or `//`) are never parsed as oracle include directives. -/
+theorem extractOracleIncludeTarget_skips_comments (line : String)
+    (hComment : line.trimAscii.toString.startsWith ";" = true ∨
+                line.trimAscii.toString.startsWith "//" = true) :
+    extractOracleIncludeTarget line = none := by
+  dsimp only [extractOracleIncludeTarget]
+  rcases hComment with h | h <;> simp only [h, Bool.or_true, Bool.true_or, ↓reduceIte]
+
+/-- Soundness of transitive oracle include caching: any change to an included
+helper file that alters `oracleBundleHash` strictly invalidates the conformance
+cache identity. -/
+theorem conformance_cache_invalidated_by_oracle_include_change
+    (id1 id2 : ConformanceCacheIdentity)
+    (oracleBody : String) (inc1 inc2 : List (String × String))
+    (hW1 : id1.watchHash = oracleBundleHash oracleBody inc1)
+    (hW2 : id2.watchHash = oracleBundleHash oracleBody inc2)
+    (hNe : oracleBundleHash oracleBody inc1 ≠ oracleBundleHash oracleBody inc2) :
+    id1 ≠ id2 := by
+  apply conformance_cache_invalidated_by_watch_change id1 id2
+  rw [hW1, hW2]
+  exact hNe
+
 end LeanPoo.Verification

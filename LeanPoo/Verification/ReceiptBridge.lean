@@ -470,7 +470,7 @@ def renderLiveReceiptsModule (ns : String) (spdxHeader : Bool)
     , s!"end {ns}"
     , "" ]
   String.intercalate "\n" preamble ++
-    String.intercalate "\n\n" blocks ++
+    String.intercalate "\n\n" blocks ++ "\n\n" ++
     String.intercalate "\n" summary
 
 /-! ## 4. IO Cross-Audit & Bridge CLI Entrypoints -/
@@ -509,22 +509,27 @@ private def writeFileIfChangedAtomic (dst : System.FilePath) (content : String) 
 private def collectDiskDigestsForAudit (root : System.FilePath)
     (declared : List DeclaredCodeSubject) (entries : List RefuteSuiteEntry) :
     IO (List (String × String)) := do
-  let mut paths : List String := []
+  let mut plainPaths : List String := []
+  let mut oraclePaths : List String := []
   let addPath (ps : List String) (p : String) : List String :=
     if ps.contains p then ps else ps ++ [p]
   for d in declared do
     for (p, _) in d.sourceFiles do
-      paths := addPath paths p
-    paths := addPath paths d.specFile.1
-    paths := addPath paths d.oracleFile.1
+      plainPaths := addPath plainPaths p
+    plainPaths := addPath plainPaths d.specFile.1
+    oraclePaths := addPath oraclePaths d.oracleFile.1
   for e in entries do
     for p in e.sourceFiles do
-      paths := addPath paths p
-    paths := addPath paths e.specPath
-    paths := addPath paths (entryOraclePath e)
+      plainPaths := addPath plainPaths p
+    plainPaths := addPath plainPaths e.specPath
+    oraclePaths := addPath oraclePaths (entryOraclePath e)
   let mut out : List (String × String) := []
-  for p in paths do
-    if let some h ← hashFileIfExists (resolveUnderRoot root p) then
+  for p in plainPaths do
+    if !oraclePaths.contains p then
+      if let some h ← hashFileIfExists (resolveUnderRoot root p) then
+        out := out ++ [(p, h)]
+  for p in oraclePaths do
+    if let some h ← hashOracleWithIncludes (resolveUnderRoot root p) then
       out := out ++ [(p, h)]
   pure out
 

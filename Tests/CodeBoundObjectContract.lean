@@ -558,6 +558,28 @@ private def lexicalHygieneAsBinder : List Nat → Nat
 #print axioms LeanPoo.Verification.audit_rejects_missing_suite_target
 #print axioms LeanPoo.Verification.audit_rejects_uncovered_suite_target
 #print axioms LeanPoo.Verification.audit_rejects_missing_source_in_suite
+/-! ## Transitive Oracle Include Hashing Tests -/
+
+private def sampleOracleWithIncludes : String :=
+  "; (include \"commented-out.ss\")\n" ++
+  "(include \"~~lib/_gambit#.scm\")\n" ++
+  "(include \"/abs/ignored.ss\")\n" ++
+  "(include \"itf-harness.ss\")\n" ++
+  "// #include \"cpp-commented.h\"\n" ++
+  "#include \"local_helper.h\"\n"
+
+#guard LeanPoo.Verification.extractOracleIncludeTargets sampleOracleWithIncludes ==
+  ["itf-harness.ss", "local_helper.h"]
+
+#guard LeanPoo.Verification.oracleBundleHash "oracle-body" [] ==
+  LeanPoo.Quint.hashString128 "oracle-body"
+
+#guard LeanPoo.Verification.oracleBundleHash "oracle-body" [("itf-harness.ss", "hash-v1")] !=
+  LeanPoo.Verification.oracleBundleHash "oracle-body" [("itf-harness.ss", "hash-v2")]
+
+#print axioms LeanPoo.Verification.oracleBundleHash_standalone_eq
+#print axioms LeanPoo.Verification.extractOracleIncludeTarget_skips_comments
+#print axioms LeanPoo.Verification.conformance_cache_invalidated_by_oracle_include_change
 #print axioms LeanPoo.Verification.audit_rejects_missing_source_in_lean
 
 end Tests.CodeBoundObjectContract

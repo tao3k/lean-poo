@@ -36,16 +36,55 @@ private def runTempDirPath (prefixTag : String) : IO System.FilePath := do
   IO.FS.createDirAll p
   pure p
 
+/-- Recursively collect and hash all transitive local `(include "...")` /
+`#include "..."` helpers referenced by an oracle file (cycle-safe via realPath). -/
+partial def collectTransitiveOracleIncludeHashes (oracleFp : System.FilePath) :
+    IO (List (String × String)) := do
+  let rootNorm ←
+    try IO.FS.realPath oracleFp
+    catch _ => pure oracleFp
+  let rootKey := rootNorm.toString
+  let rec visit (queue : List (String × System.FilePath)) (seen : List String)
+      (acc : List (String × String)) : IO (List (String × String)) := do
+    match queue with
+    | [] => pure acc
+    | (label, cur) :: rest =>
+        let norm ←
+          try IO.FS.realPath cur
+          catch _ => pure cur
+        let key := norm.toString
+        if seen.contains key then
+          visit rest seen acc
+        else
+          let seen' := key :: seen
+          if !(← cur.pathExists) then
+            let acc' := if key == rootKey then acc else (label, "MISSING") :: acc
+            visit rest seen' acc'
+          else
+            let body ← IO.FS.readFile cur
+            let acc' := if key == rootKey then acc else (label, hashString128 body) :: acc
+            let dir := cur.parent.getD (System.FilePath.mk ".")
+            let nexts := (extractOracleIncludeTargets body).map fun rel => (rel, dir / System.FilePath.mk rel)
+            visit (rest ++ nexts) seen' acc'
+  visit [("", oracleFp)] [] []
+
+/-- Hash an oracle file together with any transitively included local helpers.
+Reduces identically to `hashFileIfExists` when the file has no local includes. -/
+def hashOracleWithIncludes (fp : System.FilePath) : IO (Option String) := do
+  if ← fp.pathExists then
+    let body ← IO.FS.readFile fp
+    let incHashes ← collectTransitiveOracleIncludeHashes fp
+    pure (some (oracleBundleHash body incHashes))
+  else
+    pure none
+
 private def hashWatchedPaths (paths : Array String) : IO String := do
   let mut entries : List (String × String) := []
   for p in paths do
     let fp := System.FilePath.mk p
-    let existsFlag ← fp.pathExists
-    if existsFlag then
-      let body ← IO.FS.readFile fp
-      entries := (p, hashString128 body) :: entries
-    else
-      entries := (p, "MISSING") :: entries
+    match ← hashOracleWithIncludes fp with
+    | some h => entries := (p, h) :: entries
+    | none => entries := (p, "MISSING") :: entries
   let sorted := entries.mergeSort (fun a b => a.1 <= b.1)
   pure (hashString128 (String.intercalate "\n" (sorted.map fun (p, h) => s!"{p}={h}")))
 
@@ -159,7 +198,7 @@ def runConformanceCli (args : List String) : IO UInt32 := do
        timeoutMs, maxRssMb, cacheDir?, watchPaths, implCmd, implArgs) ←
     parse "" none none 15 5 1 4 45000 1024 none #[] "" #[] args
   if specPath.isEmpty || implCmd.isEmpty then
-    IO.eprintln "Usage: leanpoo-quint --conformance --spec <file.qnt> [--main <mod>] [--invariant <inv>] [--max-steps N] [--traces N] [--workers N] [--cache-dir <dir>] [--watch <file>]... -- <impl-cmd> [args...]"
+    IO.eprintln "Usage: leanpoo-verify --conformance --spec <file.qnt> [--main <mod>] [--invariant <inv>] [--max-steps N] [--traces N] [--workers N] [--cache-dir <dir>] [--watch <file>]... -- <impl-cmd> [args...]"
     return 2
   let t0 ← IO.monoMsNow
   -- Optional source- & watch-bound content-addressed cache lookup.
@@ -276,7 +315,7 @@ def runFaultCheckCli (args : List String) : IO UInt32 := do
   let (specPath, manifestPath, pattern, backend, workers, timeoutMs, maxRssMb) ←
     parse "" "" ".*Test$" "rust" 4 45000 1024 args
   if specPath.isEmpty || manifestPath.isEmpty then
-    IO.eprintln "Usage: leanpoo-quint --fault-check --spec <file.qnt> --manifest <faults.json> [--match <regex>] [--backend rust|typescript] [--workers N]"
+    IO.eprintln "Usage: leanpoo-verify --fault-check --spec <file.qnt> --manifest <faults.json> [--match <regex>] [--backend rust|typescript] [--workers N]"
     return 2
   let t0 ← IO.monoMsNow
   let source ← IO.FS.readFile (System.FilePath.mk specPath)
@@ -363,7 +402,7 @@ def buildLiveCodeSubject (root : System.FilePath) (e : RefuteSuiteEntry) :
   let oracleRel := e.implArgs.headD e.implCmd
   let oracleHash ←
     if e.implArgs.isEmpty then pure (hashString128 e.implCmd)
-    else pure ((← hashFileIfExists (resolveUnderRoot root oracleRel)).getD "")
+    else pure ((← hashOracleWithIncludes (resolveUnderRoot root oracleRel)).getD "")
   let subject : CodeSubject :=
     { moduleId := e.name
       sourceFiles := srcDigests
@@ -504,7 +543,7 @@ def runRefuteSuiteCliWithOutcomes (args : List String) :
   let (manifestPath, rootDir, cacheDir?, workers, timeoutMs, maxRssMb) ←
     parse "" "." none 4 45000 1024 args
   if manifestPath.isEmpty then
-    IO.eprintln "Usage: leanpoo-quint --refute-suite <manifest.json> [--root <dir>] [--cache-dir <dir>] [--workers N]"
+    IO.eprintln "Usage: leanpoo-verify --refute-suite <manifest.json> [--root <dir>] [--cache-dir <dir>] [--workers N]"
     return (2, [])
   let t0 ← IO.monoMsNow
   let root := System.FilePath.mk rootDir
