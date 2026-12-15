@@ -210,6 +210,42 @@ private def fixedLeaseSys : BackwardSystem (Nat × Nat) String :=
 
 #guard (backwardSearch fixedLeaseSys [(3, 250)] 6 32).isRefuted == false
 
+-- Universal language-agnostic JSON export of synthesized BackwardSearch attack traces
+private def sampleAttackJson : String :=
+  match buggyRefutation with
+  | .refuted tr =>
+      tr.toJsonString
+        (fun s => Lean.Json.mkObj [("lvl", Lean.Json.num s.1), ("lease", Lean.Json.num s.2)])
+        Lean.Json.str
+  | _ => ""
+
+#guard (Lean.Json.parse sampleAttackJson).isOk == true
+#guard (sampleAttackJson.splitOn "open-breaker-bug").length > 1
+
+-- Language-agnostic declarative overlay adapters & `native-test` manifest (Python + Rust, zero Quint/Scheme)
+private def sampleMultiLangNativeManifestJson : String :=
+  "{\"overlayAdapters\":{\".py\":{\"envPrepend\":{\"PYTHONPATH\":\"{overlay}\"}}}," ++
+  "\"targets\":[" ++
+  "{\"name\":\"py-limiter\",\"kind\":\"native-test\",\"spec\":\"proofs/Limiter.lean\"," ++
+   "\"sources\":[\"src/limiter.py\"],\"implCmd\":\"pytest\",\"implArgs\":[\"-q\",\"tests/test_limiter.py\"]}," ++
+  "{\"name\":\"rs-ring\",\"kind\":\"native-test\",\"spec\":\"proofs/Ring.lean\"," ++
+   "\"sources\":[\"src/ring.rs\"],\"implCmd\":\"cargo\",\"implArgs\":[\"test\",\"ring\"],\"oracleFile\":\"tests/ring.rs\"}]}"
+
+#guard (parseRefuteSuiteManifestE sampleMultiLangNativeManifestJson).isOk == true
+#guard ((parseRefuteSuiteManifest sampleMultiLangNativeManifestJson).map (·.kind)) ==
+  [.nativeTest, .nativeTest]
+#guard ((parseRefuteSuiteManifest sampleMultiLangNativeManifestJson).map RefuteSuiteEntry.oracleRelPath) ==
+  ["tests/test_limiter.py", "tests/ring.rs"]
+#guard
+  let entries := parseRefuteSuiteManifest sampleMultiLangNativeManifestJson
+  match entries with
+  | [pyE, rsE] =>
+      let pyAd := resolveOverlayAdapter pyE.overlay pyE.overlayAdapters "src/limiter.py"
+      let rsAd := resolveOverlayAdapter rsE.overlay rsE.overlayAdapters "src/ring.rs"
+      pyAd.envPrepend == [("PYTHONPATH", "{overlay}")] && rsAd.runInOverlay == true
+  | _ => false
+#guard expandOverlayTemplate [("{overlay}", "/tmp/ov"), ("{source}", "a.py")] "{overlay}/{source}" == "/tmp/ov/a.py"
+
 -- Axiom cleanliness checks across all top-level `LeanPoo.Verification` theorems.
 #print axioms LeanPoo.Verification.verificationVerdict_rejects_finding
 #print axioms LeanPoo.Verification.verificationVerdict_rejects_failure
@@ -227,6 +263,8 @@ private def fixedLeaseSys : BackwardSystem (Nat × Nat) String :=
 #print axioms LeanPoo.Verification.validateRefuteSuiteEntry_rejects_identity_fault
 #print axioms LeanPoo.Verification.validateRefuteSuiteEntry_rejects_empty_sources
 #print axioms LeanPoo.Verification.validateRefuteSuiteEntry_rejects_invalid_goal
+#print axioms LeanPoo.Verification.validateRefuteSuiteEntry_nativeTest_admits_without_quint
+#print axioms LeanPoo.Verification.resolveOverlayAdapter_default_runs_in_overlay
 #print axioms LeanPoo.Verification.adversarialGoal_reach_rejects_unreachable
 #print axioms LeanPoo.Verification.adversarialGoal_reach_rejects_impl_divergence
 #print axioms LeanPoo.Verification.adversarialGoal_refute_rejects_counterexample

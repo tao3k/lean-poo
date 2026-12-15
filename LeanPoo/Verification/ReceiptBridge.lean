@@ -188,9 +188,9 @@ def isPlaceholderDigest (digest : String) : Bool :=
 def lookupDiskDigest (diskDigests : List (String × String)) (path : String) : Option String :=
   (diskDigests.find? fun kv => kv.1 == path).map Prod.snd
 
-/-- Canonical oracle path extracted from a `RefuteSuiteEntry`. -/
+/-- Canonical oracle path extracted from a `RefuteSuiteEntry` (SSOT: `RefuteSuiteEntry.oracleRelPath`). -/
 def entryOraclePath (e : RefuteSuiteEntry) : String :=
-  e.implArgs.headD e.implCmd
+  e.oracleRelPath
 
 /-- Audit a single `(path, declaredDigest)` binding against real disk digests. -/
 def auditFileBinding (moduleId path declaredDigest : String)
@@ -697,10 +697,13 @@ def runRefuteSuiteBridgeCli (args : List String) : IO UInt32 := do
   if rc != 0 then
     return rc
   let root := System.FilePath.mk rootDir
-  if mutateSources > 0 then
+  let hasNativeTargets := outcomes.any fun o => o.entry.kind == .nativeTest
+  let effMutateSources := if mutateSources > 0 then mutateSources else if hasNativeTargets then 2 else 0
+  let effStrictMut := strictSrcMut || hasNativeTargets
+  if effMutateSources > 0 then
     let policy : GuardPolicy := { timeoutMs := 60000, maxRssMb := 1024, rayonThreads := 1 }
-    let mutRc ← runSuiteSourceMutationSweep policy root outcomes mutateSources
-      (srcMutCacheDir?.map System.FilePath.mk) strictSrcMut workers
+    let mutRc ← runSuiteSourceMutationSweep policy root outcomes effMutateSources
+      (srcMutCacheDir?.map System.FilePath.mk) effStrictMut workers
     if mutRc != 0 then
       return mutRc
   if let some outPath := emitPath? then

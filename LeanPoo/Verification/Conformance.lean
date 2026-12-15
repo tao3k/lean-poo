@@ -1,4 +1,5 @@
 import LeanPoo.Verification.ConformanceModel
+import LeanPoo.Verification.AdversarialSearch
 import LeanPoo.Verification.ProcessGuard
 import LeanPoo.Verification.ProbeAttestation
 import LeanPoo.Verification.Manifest
@@ -389,6 +390,22 @@ def hashFileIfExists (fp : System.FilePath) : IO (Option String) := do
   else
     pure none
 
+/-- Resolve an oracle/test CLI argument list against `root`, converting relative
+file arguments that exist on disk under `root` to full paths while preserving
+flags (`-q`, `--test`) and subcommands (`test`, `./...`) verbatim. -/
+def resolveOracleArgs (root : System.FilePath) (args : List String) : IO (Array String) := do
+  let mut out : Array String := #[]
+  for a in args do
+    if a.startsWith "-" || a.startsWith "/" then
+      out := out.push a
+    else
+      let cand := root / a
+      if ← cand.pathExists then
+        out := out.push cand.toString
+      else
+        out := out.push a
+  pure out
+
 def buildLiveCodeSubject (root : System.FilePath) (e : RefuteSuiteEntry) :
     IO (CodeSubject × String × String) := do
   let mut srcDigests : List (String × String) := []
@@ -399,9 +416,9 @@ def buildLiveCodeSubject (root : System.FilePath) (e : RefuteSuiteEntry) :
   let specHash := (← hashFileIfExists specFp).getD ""
   let impHash ←
     if ← specFp.pathExists then collectTransitiveImportHashes specFp else pure ""
-  let oracleRel := e.implArgs.headD e.implCmd
+  let oracleRel := e.oracleRelPath
   let oracleHash ←
-    if e.implArgs.isEmpty then pure (hashString128 e.implCmd)
+    if e.implArgs.isEmpty && e.oracleFile.isNone then pure (hashString128 e.implCmd)
     else pure ((← hashOracleWithIncludes (resolveUnderRoot root oracleRel)).getD "")
   let subject : CodeSubject :=
     { moduleId := e.name
@@ -511,100 +528,6 @@ private def runActiveOracleRefutation (policy : GuardPolicy) (root : System.File
       pure ({ probe := probe, executed := true, targetDigestObserved := targetDigest,
               observedRejected := killed, timedOut := sawTimeout, oomKilled := sawOom }, peak, logs)
 
-/-- Run one Quint goal-directed counterexample search under `ProcessGuard`:
-- `.reach`: passes `--invariant=not(<predicate>)` to synthesize a concrete ITF
-  attack trace reaching `<predicate>` (requires violation + ITF output).
-- `.refute`: passes `--invariant=<predicate>` to search for any counterexample
-  breaking `<predicate>` across `maxSamples` trials. -/
-def synthesizeAdversarialGoalTrace (policy : GuardPolicy) (tmpDir : System.FilePath)
-    (specPath : String) (mainMod? : Option String) (g : AdversarialGoalSpec) (idx : Nat) :
-    IO (Bool × Bool × System.FilePath × Bool × Bool × Nat × Array String) := do
-  let itfFile := tmpDir / s!"goal-{idx}-{g.name}.itf.json"
-  let invExpr :=
-    match g.mode with
-    | .reach => s!"not({g.predicate})"
-    | .refute => g.predicate
-  let mut qArgs : Array String :=
-    #["run", s!"--max-steps={g.maxSteps}", s!"--max-samples={g.maxSamples}",
-      s!"--seed={1000 + idx}", s!"--invariant={invExpr}", s!"--out-itf={itfFile}"]
-  if let some m := mainMod? then
-    qArgs := qArgs.push s!"--main={m}"
-  qArgs := qArgs.push specPath
-  let qOut ← runGuardedProcess policy "quint" qArgs
-  let itfExists ← itfFile.pathExists
-  let violated := qOut.exitCode != 0 && !qOut.timedOut && !qOut.oomKilled
-  let mut logs : Array String := #[]
-  if violated && !itfExists then
-    logs := logs.push s!"[ADVERSARIAL-GOAL-SPEC-ERROR] goal={g.name} rc={qOut.exitCode}"
-    if !qOut.stderr.isEmpty then logs := logs.push qOut.stderr
-    if !qOut.stdout.isEmpty then logs := logs.push qOut.stdout
-  pure (violated, itfExists, itfFile, qOut.timedOut, qOut.oomKilled, qOut.peakRssMb, logs)
-
-/-- Execute all declared `adversarialGoals` for `e`:
-- `.reach` goals synthesize a corner-state attack trace via negated-invariant
-  search and replay it live against the REAL implementation oracle.
-- `.refute` goals actively search for counterexamples violating an independent
-  critical safety predicate, failing loudly on any violation. -/
-private def runAdversarialGoals (policy : GuardPolicy) (root : System.FilePath)
-    (e : RefuteSuiteEntry) (targetDigest : String) :
-    IO (List ProbeObservation × List AdversarialProbe × Nat × Array String) := do
-  if e.adversarialGoals.isEmpty then
-    return ([], [], 0, #[])
-  let specFull := (resolveUnderRoot root e.specPath).toString
-  let mainMod? := if e.mainMod.isEmpty then none else some e.mainMod
-  let resolvedImplArgs := (e.implArgs.map fun a => (resolveUnderRoot root a).toString).toArray
-  let tmpDir ← runTempDirPath s!"leanpoo-goals-{e.name}"
-  let mut obs : List ProbeObservation := []
-  let mut attested : List AdversarialProbe := []
-  let mut peak : Nat := 0
-  let mut logs : Array String := #[]
-  try
-    let mut gIdx : Nat := 0
-    for g in e.adversarialGoals do
-      let (violated, itfExists, itfFile, qTo, qOom, qRss, gLogs) ←
-        synthesizeAdversarialGoalTrace policy tmpDir specFull mainMod? g gIdx
-      if qRss > peak then peak := qRss
-      logs := logs ++ gLogs
-      let mut implOk := true
-      let mut implTo := false
-      let mut implOom := false
-      if g.mode == .reach && violated && itfExists then
-        let iOut ← runGuardedProcess policy e.implCmd (resolvedImplArgs.push itfFile.toString)
-        if iOut.peakRssMb > peak then peak := iOut.peakRssMb
-        implTo := iOut.timedOut
-        implOom := iOut.oomKilled
-        implOk := iOut.exitCode == 0 && !iOut.timedOut && !iOut.oomKilled
-        if !implOk then
-          logs := logs.push s!"[ADVERSARIAL-GOAL-DIVERGENCE] target={e.name} goal={g.name} rc={iOut.exitCode}"
-          if !iOut.stdout.isEmpty then logs := logs.push iOut.stdout
-          if !iOut.stderr.isEmpty then logs := logs.push iOut.stderr
-      else if g.mode == .reach && !violated && !qTo && !qOom then
-        logs := logs.push s!"[ADVERSARIAL-GOAL-UNREACHABLE] target={e.name} goal={g.name} samples={g.maxSamples} pred={g.predicate}"
-      else if g.mode == .refute && violated && itfExists then
-        let iOut ← runGuardedProcess policy e.implCmd (resolvedImplArgs.push itfFile.toString)
-        if iOut.peakRssMb > peak then peak := iOut.peakRssMb
-        logs := logs.push s!"[ADVERSARIAL-REFUTATION-FOUND] target={e.name} goal={g.name} impl_rc={iOut.exitCode} pred={g.predicate}"
-      let verdict : AdversarialGoalVerdict :=
-        { goalName := g.name, mode := g.mode, quintViolated := violated,
-          itfProduced := itfExists, implExitZero := implOk,
-          timedOut := qTo || implTo, oomKilled := qOom || implOom }
-      let ok := verdict.passed
-      let probe : AdversarialProbe :=
-        { probeId := s!"{e.name}:goal:{g.name}"
-          kind := .goalDirectedAttack
-          expectedRejection := false }
-      if ok then
-        attested := attested ++ [probe]
-      obs := obs ++ [{ probe := probe, executed := true,
-                       targetDigestObserved := targetDigest,
-                       observedRejected := !ok,
-                       timedOut := verdict.timedOut,
-                       oomKilled := verdict.oomKilled }]
-      gIdx := gIdx + 1
-  finally
-    try IO.FS.removeDirAll tmpDir catch _ => pure ()
-  pure (obs, attested, peak, logs)
-
 /-- Per-target outcome returned by `runRefuteSuiteCliWithOutcomes`, including
 live-attested `[REFUTE-PROBE]` observations captured from oracle stdout or cache. -/
 structure RefuteSuiteOutcome where
@@ -665,6 +588,7 @@ def runRefuteSuiteCliWithOutcomes (args : List String) :
       [ "refute-suite-v2", e.name, targetDigest, impHash, e.mainMod,
         toString e.traces, toString e.maxSteps, e.implCmd,
         String.intercalate "," e.implArgs, e.faultAnchor, e.faultMutant ] ++
+      (if e.kind == .nativeTest then ["kind:native-test"] else []) ++
       (if e.batchTraces then ["batch"] else []) ++
       (if e.adversarialGoals.isEmpty then []
        else ["goals:" ++ String.intercalate ";" (e.adversarialGoals.map AdversarialGoalSpec.canonicalString)])
@@ -685,7 +609,29 @@ def runRefuteSuiteCliWithOutcomes (args : List String) :
       continue
     let specFull := (resolveUnderRoot root e.specPath).toString
     let mainMod? := if e.mainMod.isEmpty then none else some e.mainMod
-    let resolvedImplArgs := (e.implArgs.map fun a => (resolveUnderRoot root a).toString).toArray
+    let resolvedImplArgs ← resolveOracleArgs root e.implArgs
+    if e.kind == .nativeTest then
+      -- Language-agnostic direct native-test execution (pytest/cargo/go/ctest/gxtest/...).
+      -- Active non-vacuity refutation kill is enforced immediately via isolated-overlay
+      -- whole-file stratified source mutation in `runRefuteSuiteBridgeCli`.
+      let iOut ← runGuardedProcess policy e.implCmd resolvedImplArgs (some root)
+      if iOut.peakRssMb > peakRssMb then peakRssMb := iOut.peakRssMb
+      let ok := iOut.exitCode == 0 && !iOut.timedOut && !iOut.oomKilled
+      let attestedProbes := if ok then parseAttestedProbes iOut.stdout else []
+      if ok then
+        passedTargets := passedTargets + 1
+        outcomes := outcomes ++
+          [{ entry := e, subject := subject, targetDigest := targetDigest,
+             attestedProbes := attestedProbes }]
+        if let some cd := cacheDir? then
+          writeRefutationSuiteReceipt (System.FilePath.mk cd) suiteKey e targetDigest 1 0 attestedProbes
+        IO.println s!"[REFUTE-NATIVE-PASS] target={e.name} cmd={e.implCmd} probes={attestedProbes.length} digest={targetDigest.take 12}"
+      else
+        failedTargets := failedTargets + 1
+        IO.eprintln s!"[REFUTE-NATIVE-FAIL] target={e.name} cmd={e.implCmd} rc={iOut.exitCode} digest={targetDigest.take 12}"
+        if !iOut.stdout.isEmpty then IO.eprintln iOut.stdout
+        if !iOut.stderr.isEmpty then IO.eprintln iOut.stderr
+      continue
     let tmpDir ← runTempDirPath s!"leanpoo-refute-{e.name}"
     let mut obs : List ProbeObservation := []
     let mut rawAttested : List AdversarialProbe := []
@@ -760,7 +706,8 @@ def runRefuteSuiteCliWithOutcomes (args : List String) :
     finally
       try IO.FS.removeDirAll tmpDir catch _ => pure ()
     -- Goal-directed adversarial counterexample search (corner reachability + safety refutation)
-    let (goalObs, goalProbes, goalRss, goalLogs) ← runAdversarialGoals policy root e targetDigest
+    let (goalObs, goalProbes, goalRss, goalLogs) ←
+      runAdversarialGoals policy e.name specFull mainMod? e.implCmd resolvedImplArgs e.adversarialGoals targetDigest
     if goalRss > peakRssMb then peakRssMb := goalRss
     for ln in goalLogs do IO.eprintln ln
     obs := obs ++ goalObs

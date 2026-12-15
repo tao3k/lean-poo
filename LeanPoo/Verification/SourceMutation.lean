@@ -325,12 +325,40 @@ def buildShadowOverlayTree (repoRoot shadowRoot mutantFile : System.FilePath)
         descend (curRepo / dir) nextShadow rest
   descend repoRoot shadowRoot parts
 
-/-- Run one real Gerbil Scheme production-source mutant inside an isolated `/tmp`
-overlay directory: compiles ONLY the mutated `.ss` file into `<overlay>/lib` via
-`gxc -d`, prepends `<overlay>/lib` to `GERBIL_LOADPATH`, and executes the EXISTING
-native oracle command (`oracleCmd oracleArgs`) under `ProcessGuard`. -/
-def runGerbilSourceMutant (policy : GuardPolicy) (repoRoot tmpRoot : System.FilePath)
-    (idx : Nat) (m : SourceMutantSpec) (oracleCmd : String) (oracleArgs : Array String) :
+/-- Return the file extension including leading dot (e.g. `".rs"`, `".py"`,
+`".ss"`), or `""` when the filename has no dot. -/
+private def fileExtensionOf (path : String) : String :=
+  let base := (path.splitOn "/").getLastD path
+  let parts := base.splitOn "."
+  if parts.length <= 1 then "" else "." ++ parts.getLastD ""
+
+/-- Build a declarative Gerbil Scheme `OverlayAdapter` (convenience preset used
+by legacy `--verify-mutations` discovery; downstream manifests may declare ANY
+language adapter via `"overlayAdapters"` / `"overlay"` in JSON). -/
+def gerbilOverlayAdapter (oracleCmd : String) : OverlayAdapter :=
+  let gxPrefix :=
+    if oracleCmd == "gxtest" || oracleCmd.endsWith "/gxtest" then
+      ["--cache-dir", "{case}/gxtest-cache", "--cas-dir", "{case}/gxtest-cas",
+       "--no-daemon", "--no-zygote"]
+    else []
+  { buildCmd := some "gxc"
+    buildArgs := ["-d", "{lib}", "{shadow}"]
+    runInOverlay := false
+    envPrepend := [("GERBIL_LOADPATH", "{lib}")]
+    oraclePrefixArgs := gxPrefix }
+
+/-- Run one language-agnostic production-source mutant inside an isolated `/tmp`
+shadow-symlink overlay directory using the caller's declarative `OverlayAdapter`:
+1. Replaces strictly ONE source file `{source}` (preserving its extension) in
+   the ephemeral shadow tree `{overlay}` (NEVER touching `repoRoot`).
+2. Expands `{overlay}`, `{lib}`, `{source}`, `{shadow}`, `{root}`, `{case}`
+   placeholders across optional `buildArgs`, `envPrepend`, `envSet`, and
+   `oraclePrefixArgs`.
+3. Runs optional `buildCmd` (a compiler/typechecker error counts as killed).
+4. Runs `oracleCmd` with `oraclePrefixArgs ++ oracleArgs` under `ProcessGuard`. -/
+def runOverlaySourceMutant (policy : GuardPolicy) (repoRoot tmpRoot : System.FilePath)
+    (idx : Nat) (m : SourceMutantSpec) (adapter : OverlayAdapter)
+    (oracleCmd : String) (oracleArgs : Array String) :
     IO (SourceMutantVerdict × Nat × Array String) := do
   let origFp := repoRoot / m.sourcePath
   if !(← origFp.pathExists) then
@@ -344,37 +372,44 @@ def runGerbilSourceMutant (policy : GuardPolicy) (repoRoot tmpRoot : System.File
               0, #[s!"[SRC-MUTANT-ANCHOR] mutant={m.name} file={m.sourcePath} occurrences={occ}"])
   | some mutatedBody =>
       let caseDir := tmpRoot / s!"src-mut-{idx}"
-      let mutFile := caseDir / "mutated.ss"
+      let ext := fileExtensionOf m.sourcePath
+      let mutFile := caseDir / s!"mutated{ext}"
       let srcRoot := caseDir / "src"
       let libRoot := caseDir / "lib"
       IO.FS.createDirAll libRoot
       IO.FS.writeFile mutFile mutatedBody
       let shadowTarget ← buildShadowOverlayTree repoRoot srcRoot mutFile m.sourcePath
-      let curLp := (← IO.getEnv "GERBIL_LOADPATH").getD ""
-      let overlayLp := if curLp.isEmpty then libRoot.toString else s!"{libRoot}:{curLp}"
-      let extraEnv : Array (String × Option String) := #[("GERBIL_LOADPATH", some overlayLp)]
-      let cOut ← runGuardedProcess policy "gxc" #["-d", libRoot.toString, shadowTarget.toString]
-        (some repoRoot) extraEnv
-      let mut peak := cOut.peakRssMb
-      if cOut.timedOut || cOut.oomKilled then
-        return ({ name := m.name, sourcePath := m.sourcePath, uniqueAnchor := true,
-                  killed := false, timedOut := cOut.timedOut, oomKilled := cOut.oomKilled },
-                peak, #[s!"[SRC-MUTANT-COMPILE-GUARD] mutant={m.name} file={m.sourcePath} timedOut={cOut.timedOut} oom={cOut.oomKilled}"])
-      if cOut.exitCode != 0 then
-        -- Mutation rejected by compiler/typechecker counts as killed!
-        return ({ name := m.name, sourcePath := m.sourcePath, uniqueAnchor := true, killed := true },
-                peak, #[])
-      let effectiveOracleArgs : Array String :=
-        if oracleCmd == "gxtest" || oracleCmd.endsWith "/gxtest" then
-          let mCache := caseDir / "gxtest-cache"
-          let mCas := caseDir / "gxtest-cas"
-          #[ "--cache-dir", mCache.toString,
-             "--cas-dir", mCas.toString,
-             "--no-daemon",
-             "--no-zygote" ] ++ oracleArgs
-        else
-          oracleArgs
-      let rOut ← runGuardedProcess policy oracleCmd effectiveOracleArgs (some repoRoot) extraEnv
+      let vars : List (String × String) :=
+        [ ("{overlay}", srcRoot.toString),
+          ("{lib}", libRoot.toString),
+          ("{source}", m.sourcePath),
+          ("{shadow}", shadowTarget.toString),
+          ("{root}", repoRoot.toString),
+          ("{case}", caseDir.toString) ]
+      let mut extraEnv : Array (String × Option String) := #[]
+      for (k, rawVal) in adapter.envPrepend do
+        let val := expandOverlayTemplate vars rawVal
+        let cur := (← IO.getEnv k).getD ""
+        let merged := if cur.isEmpty then val else s!"{val}:{cur}"
+        extraEnv := extraEnv.push (k, some merged)
+      for (k, rawVal) in adapter.envSet do
+        extraEnv := extraEnv.push (k, some (expandOverlayTemplate vars rawVal))
+      let workDir := if adapter.runInOverlay then srcRoot else repoRoot
+      let mut peak : Nat := 0
+      if let some bCmd := adapter.buildCmd then
+        let bArgs := (adapter.buildArgs.map (expandOverlayTemplate vars)).toArray
+        let cOut ← runGuardedProcess policy bCmd bArgs (some workDir) extraEnv
+        peak := cOut.peakRssMb
+        if cOut.timedOut || cOut.oomKilled then
+          return ({ name := m.name, sourcePath := m.sourcePath, uniqueAnchor := true,
+                    killed := false, timedOut := cOut.timedOut, oomKilled := cOut.oomKilled },
+                  peak, #[s!"[SRC-MUTANT-COMPILE-GUARD] mutant={m.name} file={m.sourcePath} timedOut={cOut.timedOut} oom={cOut.oomKilled}"])
+        if cOut.exitCode != 0 then
+          return ({ name := m.name, sourcePath := m.sourcePath, uniqueAnchor := true, killed := true },
+                  peak, #[])
+      let prefixArgs := (adapter.oraclePrefixArgs.map (expandOverlayTemplate vars)).toArray
+      let effectiveOracleArgs := prefixArgs ++ oracleArgs
+      let rOut ← runGuardedProcess policy oracleCmd effectiveOracleArgs (some workDir) extraEnv
       if rOut.peakRssMb > peak then peak := rOut.peakRssMb
       let killed := rOut.exitCode != 0 && !rOut.timedOut && !rOut.oomKilled
       let logs :=
@@ -382,6 +417,12 @@ def runGerbilSourceMutant (policy : GuardPolicy) (repoRoot tmpRoot : System.File
         else #[s!"[SRC-MUTANT-SURVIVED] mutant={m.name} file={m.sourcePath} original={m.original.trimAscii.toString} => {m.mutant.trimAscii.toString}"]
       pure ({ name := m.name, sourcePath := m.sourcePath, uniqueAnchor := true, killed := killed,
               timedOut := rOut.timedOut, oomKilled := rOut.oomKilled }, peak, logs)
+
+/-- Backwards-compatible Gerbil overlay preset delegating to `runOverlaySourceMutant`. -/
+def runGerbilSourceMutant (policy : GuardPolicy) (repoRoot tmpRoot : System.FilePath)
+    (idx : Nat) (m : SourceMutantSpec) (oracleCmd : String) (oracleArgs : Array String) :
+    IO (SourceMutantVerdict × Nat × Array String) :=
+  runOverlaySourceMutant policy repoRoot tmpRoot idx m (gerbilOverlayAdapter oracleCmd) oracleCmd oracleArgs
 
 private def makeSuiteMutTempDir (tag : String) : IO System.FilePath := do
   let now ← IO.monoNanosNow
@@ -404,8 +445,8 @@ private def runOneSuiteTargetMutations (policy : GuardPolicy) (root : System.Fil
     (o : RefuteSuiteOutcome) (mutantsPerFile taskIdx : Nat)
     (cacheDir? : Option System.FilePath) : IO SuiteTargetMutationResult := do
   let e := o.entry
-  let ssSources := e.sourceFiles.filter (fun s => s.endsWith ".ss")
-  if ssSources.isEmpty then
+  let allSources := e.sourceFiles
+  if allSources.isEmpty then
     return { verdicts := [], totalKilled := 0, totalMutants := 0, cachedSources := 0,
              failedSources := 0, peakRssMb := 0, stdoutLines := #[], stderrLines := #[] }
   let specFp := resolveUnderRoot root e.specPath
@@ -414,7 +455,7 @@ private def runOneSuiteTargetMutations (policy : GuardPolicy) (root : System.Fil
       pure (hashString128 (← IO.FS.readFile specFp))
     else
       pure "missing"
-  let resolvedImplArgs := (e.implArgs.map fun a => (resolveUnderRoot root a).toString).toArray
+  let resolvedImplArgs ← resolveOracleArgs root e.implArgs
   let mut verdicts : List VerificationVerdict := []
   let mut totalKilled : Nat := 0
   let mut totalMutants : Nat := 0
@@ -423,8 +464,8 @@ private def runOneSuiteTargetMutations (policy : GuardPolicy) (root : System.Fil
   let mut peakRssMb : Nat := 0
   let mut stdoutLines : Array String := #[]
   let mut stderrLines : Array String := #[]
-  let mut uncached : List (String × String × List SourceMutantSpec × String × SourceMutationCacheIdentity) := []
-  for src in ssSources do
+  let mut uncached : List (String × OverlayAdapter × List SourceMutantSpec × String × SourceMutationCacheIdentity) := []
+  for src in allSources do
     let srcFp := resolveUnderRoot root src
     if !(← srcFp.pathExists) then
       failedSources := failedSources + 1
@@ -433,10 +474,21 @@ private def runOneSuiteTargetMutations (policy : GuardPolicy) (root : System.Fil
     let srcBody ← IO.FS.readFile srcFp
     let muts := discoverUniqueSourceMutants src srcBody mutantsPerFile
     if muts.isEmpty then continue
+    let hasDeclaredAdapter :=
+      e.overlay.isSome || e.overlayAdapters.any (fun (ext, _) => !ext.isEmpty && src.endsWith ext)
+    let adapter : OverlayAdapter :=
+      if hasDeclaredAdapter then
+        resolveOverlayAdapter e.overlay e.overlayAdapters src
+      else if src.endsWith ".ss" then
+        gerbilOverlayAdapter e.implCmd
+      else
+        OverlayAdapter.defaultInOverlay
+    let adapterTag :=
+      if hasDeclaredAdapter then s!"|ad:{adapter.canonicalString}" else ""
     let cid : SourceMutationCacheIdentity :=
       { sourcePath := src
         sourceHash := hashString128 srcBody
-        oracleHash := hashString128 s!"{o.targetDigest}|{specHash}|{e.mainMod}|{e.maxSteps}"
+        oracleHash := hashString128 s!"{o.targetDigest}|{specHash}|{e.kind.tag}|{e.mainMod}|{e.maxSteps}{adapterTag}"
         oracleCmd := e.implCmd
         oracleArgs := e.implArgs
         mutantsPerFile := mutantsPerFile }
@@ -454,52 +506,55 @@ private def runOneSuiteTargetMutations (policy : GuardPolicy) (root : System.Fil
       verdicts := verdicts ++ [toSourceMutationVerdict s!"{e.name}:{src}" true cachedVerdicts]
       stdoutLines := stdoutLines.push s!"  [SUITE-MUTATE-CACHED] target={e.name} src={src} mutants={muts.length}/{muts.length}"
     else
-      uncached := uncached ++ [(src, srcBody, muts, key, cid)]
+      uncached := uncached ++ [(src, adapter, muts, key, cid)]
   if !uncached.isEmpty then
     let tmpDir ← makeSuiteMutTempDir s!"leanpoo-suite-mut-{taskIdx}-{e.name}"
     try
       let mut traceFiles : Array String := #[]
       let mut traceReady := true
-      let seeds : List Nat := if e.batchTraces then [1, 2] else [1]
-      for sd in seeds do
-        if traceReady then
-          let traceFile := tmpDir / s!"baseline-trace-{sd}.itf.json"
-          let mut qArgs : Array String :=
-            #["run", s!"--max-steps={e.maxSteps}", "--max-samples=1", s!"--seed={sd}",
-              s!"--out-itf={traceFile}"]
-          if !e.mainMod.isEmpty then
-            qArgs := qArgs.push s!"--main={e.mainMod}"
-          qArgs := qArgs.push specFp.toString
-          let qOut ← runGuardedProcess policy "quint" qArgs
-          if qOut.peakRssMb > peakRssMb then peakRssMb := qOut.peakRssMb
-          let ok := qOut.exitCode == 0 && !qOut.timedOut && !qOut.oomKilled && (← traceFile.pathExists)
-          if ok then
-            traceFiles := traceFiles.push traceFile.toString
-          else
-            traceReady := false
-            stderrLines := stderrLines.push s!"[SUITE-MUTATE-TRACE-FAIL] target={e.name} seed={sd} rc={qOut.exitCode}"
-      if traceReady && e.batchTraces then
-        let mainMod? := if e.mainMod.isEmpty then none else some e.mainMod
-        let reachGoals := (e.adversarialGoals.filter fun g => g.mode == .reach).take 2
-        let mut gIdx : Nat := 0
-        for g in reachGoals do
-          let (violated, itfExists, gFile, _, _, gRss, _) ←
-            synthesizeAdversarialGoalTrace policy tmpDir specFp.toString mainMod? g gIdx
-          if gRss > peakRssMb then peakRssMb := gRss
-          if violated && itfExists then
-            traceFiles := traceFiles.push gFile.toString
-          gIdx := gIdx + 1
+      if e.kind == .quintItf then
+        let seeds : List Nat := if e.batchTraces then [1, 2] else [1]
+        for sd in seeds do
+          if traceReady then
+            let traceFile := tmpDir / s!"baseline-trace-{sd}.itf.json"
+            let mut qArgs : Array String :=
+              #["run", s!"--max-steps={e.maxSteps}", "--max-samples=1", s!"--seed={sd}",
+                s!"--out-itf={traceFile}"]
+            if !e.mainMod.isEmpty then
+              qArgs := qArgs.push s!"--main={e.mainMod}"
+            qArgs := qArgs.push specFp.toString
+            let qOut ← runGuardedProcess policy "quint" qArgs
+            if qOut.peakRssMb > peakRssMb then peakRssMb := qOut.peakRssMb
+            let ok := qOut.exitCode == 0 && !qOut.timedOut && !qOut.oomKilled && (← traceFile.pathExists)
+            if ok then
+              traceFiles := traceFiles.push traceFile.toString
+            else
+              traceReady := false
+              stderrLines := stderrLines.push s!"[SUITE-MUTATE-TRACE-FAIL] target={e.name} seed={sd} rc={qOut.exitCode}"
+        if traceReady && e.batchTraces then
+          let mainMod? := if e.mainMod.isEmpty then none else some e.mainMod
+          let reachGoals := (e.adversarialGoals.filter fun g => g.mode == .reach).take 2
+          let mut gIdx : Nat := 0
+          for g in reachGoals do
+            let (violated, itfExists, gFile, _, _, gRss, _) ←
+              synthesizeAdversarialGoalTrace policy tmpDir specFp.toString mainMod? g gIdx
+            if gRss > peakRssMb then peakRssMb := gRss
+            if violated && itfExists then
+              traceFiles := traceFiles.push gFile.toString
+            gIdx := gIdx + 1
       if !traceReady then
         failedSources := failedSources + uncached.length
       else
-        let oracleArgs := resolvedImplArgs ++ traceFiles
         let mut srcIdx : Nat := 0
-        for (src, _, muts, key, cid) in uncached do
+        for (src, adapter, muts, key, cid) in uncached do
           let srcTmp := tmpDir / s!"s-{srcIdx}"
+          let baseOracleArgs :=
+            if adapter.runInOverlay then e.implArgs.toArray else resolvedImplArgs
+          let oracleArgs := baseOracleArgs ++ traceFiles
           let mut mVerdicts : Array SourceMutantVerdict := #[]
           let mut mIdx : Nat := 0
           for m in muts do
-            let (mv, rss, mLogs) ← runGerbilSourceMutant policy root srcTmp mIdx m e.implCmd oracleArgs
+            let (mv, rss, mLogs) ← runOverlaySourceMutant policy root srcTmp mIdx m adapter e.implCmd oracleArgs
             if rss > peakRssMb then peakRssMb := rss
             stderrLines := stderrLines ++ mLogs
             mVerdicts := mVerdicts.push mv

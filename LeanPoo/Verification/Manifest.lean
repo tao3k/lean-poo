@@ -40,18 +40,31 @@ namespace LeanPoo.Verification
 /-- One declarative target in a `--refute-suite` JSON manifest. -/
 structure RefuteSuiteEntry where
   name : String
+  kind : SuiteTargetKind := .quintItf
   specPath : String
-  mainMod : String
-  traces : Nat
-  maxSteps : Nat
+  mainMod : String := ""
+  traces : Nat := 1
+  maxSteps : Nat := 1
   sourceFiles : List String
   implCmd : String
   implArgs : List String
-  faultAnchor : String
-  faultMutant : String
+  oracleFile : Option String := none
+  faultAnchor : String := ""
+  faultMutant : String := ""
   batchTraces : Bool := false
   adversarialGoals : List AdversarialGoalSpec := []
+  overlay : Option OverlayAdapter := none
+  overlayAdapters : List (String × OverlayAdapter) := []
   deriving DecidableEq, Repr
+
+/-- Canonical relative path of the oracle/test file hashed into `CodeSubject`:
+uses explicit `oracleFile` if declared (e.g., for `cargo test` or `go test`),
+otherwise the first non-flag argument in `implArgs` (e.g., `pytest -q tests/foo.py`),
+falling back to `implCmd`. -/
+def RefuteSuiteEntry.oracleRelPath (e : RefuteSuiteEntry) : String :=
+  match e.oracleFile with
+  | some p => p
+  | none => (e.implArgs.find? fun a => !a.startsWith "-").getD e.implCmd
 
 private def jsonReqTrimmedStr (j : Lean.Json) (key ctx : String) : Except String String := do
   let s ← (j.getObjValAs? String key).mapError fun e => s!"{ctx}: invalid or missing '{key}' ({e})"
@@ -87,31 +100,41 @@ private def extractJsonArrayField (root : Lean.Json) (fieldName kind : String) :
       | .error e => throw s!"{kind}: missing top-level '{fieldName}' array ({e})"
   | _ => throw s!"{kind}: expected JSON object with '{fieldName}' array or top-level JSON array"
 
-/-- Validate semantic invariants of one parsed `RefuteSuiteEntry`. -/
+/-- Validate semantic invariants of one parsed `RefuteSuiteEntry`.
+Universal invariants (non-empty name, spec, real production sources, test/oracle
+command, and valid adversarial goals) apply to EVERY kind; Quint-specific fields
+(`main`, `traces`, `maxSteps`, non-identity `fault`) apply strictly to `.quintItf`. -/
 def validateRefuteSuiteEntry (e : RefuteSuiteEntry) : Except String RefuteSuiteEntry :=
   if e.name.isEmpty then .error "target name must be non-empty"
   else if e.specPath.isEmpty then .error s!"target '{e.name}': spec must be non-empty"
-  else if e.mainMod.isEmpty then .error s!"target '{e.name}': main must be non-empty"
-  else if e.traces == 0 then .error s!"target '{e.name}': traces must be >= 1"
-  else if e.maxSteps == 0 then .error s!"target '{e.name}': maxSteps must be >= 1"
   else if e.sourceFiles.isEmpty then .error s!"target '{e.name}': sources must be non-empty"
   else if e.implCmd.isEmpty then .error s!"target '{e.name}': implCmd must be non-empty"
-  else if e.faultAnchor.isEmpty || e.faultMutant.isEmpty then
-    .error s!"target '{e.name}': fault anchor and mutant must be non-empty"
-  else if e.faultAnchor == e.faultMutant then
-    .error s!"target '{e.name}': fault mutant must differ from anchor"
   else if !(e.adversarialGoals.all AdversarialGoalSpec.valid) then
     .error s!"target '{e.name}': invalid adversarialGoal (empty name/predicate or zero samples/steps)"
-  else .ok e
+  else
+    match e.kind with
+    | .nativeTest => .ok e
+    | .quintItf =>
+        if e.mainMod.isEmpty then .error s!"target '{e.name}': main must be non-empty"
+        else if e.traces == 0 then .error s!"target '{e.name}': traces must be >= 1"
+        else if e.maxSteps == 0 then .error s!"target '{e.name}': maxSteps must be >= 1"
+        else if e.faultAnchor.isEmpty || e.faultMutant.isEmpty then
+          .error s!"target '{e.name}': fault anchor and mutant must be non-empty"
+        else if e.faultAnchor == e.faultMutant then
+          .error s!"target '{e.name}': fault mutant must differ from anchor"
+        else .ok e
 
 theorem validateRefuteSuiteEntry_rejects_identity_fault (e : RefuteSuiteEntry)
-    (hEq : e.faultAnchor = e.faultMutant) :
+    (hKind : e.kind = .quintItf) (hEq : e.faultAnchor = e.faultMutant) :
     (validateRefuteSuiteEntry e).isOk = false := by
   unfold validateRefuteSuiteEntry
   split <;> try rfl
   split <;> try rfl
   split <;> try rfl
   split <;> try rfl
+  split <;> try rfl
+  rw [hKind]
+  dsimp only
   split <;> try rfl
   split <;> try rfl
   split <;> try rfl
@@ -122,9 +145,6 @@ theorem validateRefuteSuiteEntry_rejects_empty_sources (e : RefuteSuiteEntry)
     (hEmpty : e.sourceFiles = []) :
     (validateRefuteSuiteEntry e).isOk = false := by
   unfold validateRefuteSuiteEntry
-  split <;> try rfl
-  split <;> try rfl
-  split <;> try rfl
   split <;> try rfl
   split <;> try rfl
   simp [hEmpty, Except.isOk, Except.toBool]
@@ -140,12 +160,79 @@ theorem validateRefuteSuiteEntry_rejects_invalid_goal (e : RefuteSuiteEntry)
   split <;> try rfl
   split <;> try rfl
   split <;> try rfl
-  split <;> try rfl
-  split <;> try rfl
-  split <;> try rfl
-  split <;> try rfl
-  split <;> try rfl
   simp [hAllFalse, Except.isOk, Except.toBool]
+
+/-- A `.nativeTest` entry requires ZERO Quint/fault boilerplate once bound to
+non-empty real production sources, spec/proof path, and native test command. -/
+theorem validateRefuteSuiteEntry_nativeTest_admits_without_quint (e : RefuteSuiteEntry)
+    (hKind : e.kind = .nativeTest)
+    (hName : e.name.isEmpty = false)
+    (hSpec : e.specPath.isEmpty = false)
+    (hSrc : e.sourceFiles.isEmpty = false)
+    (hCmd : e.implCmd.isEmpty = false)
+    (hGoals : e.adversarialGoals.all AdversarialGoalSpec.valid = true) :
+    (validateRefuteSuiteEntry e).isOk = true := by
+  unfold validateRefuteSuiteEntry
+  simp [hName, hSpec, hSrc, hCmd, hGoals, hKind, Except.isOk, Except.toBool]
+
+private def parseStringKvMapE (j : Lean.Json) (fieldName ctx : String) :
+    Except String (List (String × String)) := do
+  match j.getObjVal? fieldName with
+  | .error _ => pure []
+  | .ok (.obj kvs) =>
+      let mut out : List (String × String) := []
+      for (k, v) in kvs.toList do
+        match v with
+        | .str s =>
+            if k.trimAscii.toString.isEmpty then
+              throw s!"{ctx}.{fieldName}: key must be non-empty"
+            out := out ++ [(k, s)]
+        | _ => throw s!"{ctx}.{fieldName}.{k}: value must be a JSON string"
+      pure out
+  | .ok _ => throw s!"{ctx}: field '{fieldName}' must be a JSON object"
+
+private def parseOverlayAdapterObjE (obj : Lean.Json) (ctx : String) :
+    Except String OverlayAdapter := do
+  let buildCmd ←
+    match obj.getObjVal? "buildCmd" with
+    | .error _ => pure none
+    | .ok (.str s) =>
+        let t := s.trimAscii.toString
+        if t.isEmpty then throw s!"{ctx}: field 'buildCmd' must be non-empty" else pure (some t)
+    | .ok _ => throw s!"{ctx}: field 'buildCmd' must be a JSON string"
+  let buildArgs ←
+    match obj.getObjVal? "buildArgs" with
+    | .error _ => pure []
+    | .ok _ => jsonReqStrList obj "buildArgs" ctx true
+  let runInOverlay ←
+    match obj.getObjVal? "runInOverlay" with
+    | .error _ => pure false
+    | .ok (.bool b) => pure b
+    | .ok _ => throw s!"{ctx}: field 'runInOverlay' must be a JSON boolean"
+  let envPrepend ← parseStringKvMapE obj "envPrepend" ctx
+  let envSet ← parseStringKvMapE obj "envSet" ctx
+  let oraclePrefixArgs ←
+    match obj.getObjVal? "oraclePrefixArgs" with
+    | .error _ => pure []
+    | .ok _ => jsonReqStrList obj "oraclePrefixArgs" ctx true
+  pure { buildCmd, buildArgs, runInOverlay, envPrepend, envSet, oraclePrefixArgs }
+
+private def parseTopOverlayAdaptersE (root : Lean.Json) :
+    Except String (List (String × OverlayAdapter)) := do
+  match root with
+  | .obj _ =>
+      match root.getObjVal? "overlayAdapters" with
+      | .error _ => pure []
+      | .ok (.obj kvs) =>
+          let mut out : List (String × OverlayAdapter) := []
+          for (ext, v) in kvs.toList do
+            if ext.trimAscii.toString.isEmpty then
+              throw "refute-suite.overlayAdapters: extension key must be non-empty"
+            let ad ← parseOverlayAdapterObjE v s!"refute-suite.overlayAdapters.{ext}"
+            out := out ++ [(ext, ad)]
+          pure out
+      | .ok _ => throw "refute-suite: field 'overlayAdapters' must be a JSON object"
+  | _ => pure []
 
 private def parseAdversarialGoalsE (item : Lean.Json) (defaultMaxSteps : Nat) (ctx : String) :
     Except String (List AdversarialGoalSpec) := do
@@ -190,6 +277,7 @@ def parseRefuteSuiteManifestE (content : String) : Except String (List RefuteSui
   let items ← extractJsonArrayField root "targets" "refute-suite"
   if items.isEmpty then
     throw "refute-suite: 'targets' array must be non-empty"
+  let topOverlayAdapters ← parseTopOverlayAdaptersE root
   let mut out : List RefuteSuiteEntry := []
   let mut seenNames : List String := []
   let mut idx : Nat := 0
@@ -198,29 +286,54 @@ def parseRefuteSuiteManifestE (content : String) : Except String (List RefuteSui
     let name ← jsonReqTrimmedStr item "name" ctx
     if seenNames.contains name then
       throw s!"{ctx}: duplicate target name '{name}'"
+    let kind ←
+      match item.getObjVal? "kind" with
+      | .error _ => pure SuiteTargetKind.quintItf
+      | .ok (.str "quint-itf") => pure SuiteTargetKind.quintItf
+      | .ok (.str "native-test") => pure SuiteTargetKind.nativeTest
+      | .ok _ => throw s!"{ctx}: field 'kind' must be \"quint-itf\" or \"native-test\""
     let specPath ← jsonReqTrimmedStr item "spec" ctx
-    let mainMod ← jsonReqTrimmedStr item "main" ctx
-    let traces ← jsonReqPosNat item "traces" ctx
-    let maxSteps ← jsonReqPosNat item "maxSteps" ctx
     let sourceFiles ← jsonReqStrList item "sources" ctx false
     let implCmd ← jsonReqTrimmedStr item "implCmd" ctx
     let implArgs ← jsonReqStrList item "implArgs" ctx true
+    let oracleFile ←
+      match item.getObjVal? "oracleFile" with
+      | .error _ => pure none
+      | .ok (.str s) =>
+          let t := s.trimAscii.toString
+          if t.isEmpty then throw s!"{ctx}: field 'oracleFile' must be non-empty" else pure (some t)
+      | .ok _ => throw s!"{ctx}: field 'oracleFile' must be a JSON string"
+    let overlay ←
+      match item.getObjVal? "overlay" with
+      | .error _ => pure none
+      | .ok obj => some <$> parseOverlayAdapterObjE obj s!"{ctx}.overlay"
     let batchTraces ←
       match item.getObjVal? "batchTraces" with
       | .ok (.bool b) => pure b
       | .ok _ => throw s!"{ctx}: field 'batchTraces' must be a JSON boolean"
       | .error _ => pure false
-    let faultObj ← (item.getObjVal? "fault").mapError fun e => s!"{ctx}: missing 'fault' object ({e})"
-    let faultAnchor ← jsonReqRawStr faultObj "anchor" s!"{ctx}.fault"
-    let faultMutant ← jsonReqRawStr faultObj "mutant" s!"{ctx}.fault"
+    let (mainMod, traces, maxSteps, faultAnchor, faultMutant) ←
+      match kind with
+      | .nativeTest => pure ("", 1, 1, "", "")
+      | .quintItf => do
+          let m ← jsonReqTrimmedStr item "main" ctx
+          let t ← jsonReqPosNat item "traces" ctx
+          let ms ← jsonReqPosNat item "maxSteps" ctx
+          let fObj ← (item.getObjVal? "fault").mapError fun e => s!"{ctx}: missing 'fault' object ({e})"
+          let fa ← jsonReqRawStr fObj "anchor" s!"{ctx}.fault"
+          let fm ← jsonReqRawStr fObj "mutant" s!"{ctx}.fault"
+          pure (m, t, ms, fa, fm)
     let adversarialGoals ← parseAdversarialGoalsE item maxSteps ctx
     let entry ← validateRefuteSuiteEntry
-      { name := name, specPath := specPath, mainMod := mainMod,
+      { name := name, kind := kind, specPath := specPath, mainMod := mainMod,
         traces := traces, maxSteps := maxSteps, sourceFiles := sourceFiles,
         implCmd := implCmd, implArgs := implArgs,
+        oracleFile := oracleFile,
         faultAnchor := faultAnchor, faultMutant := faultMutant,
         batchTraces := batchTraces,
-        adversarialGoals := adversarialGoals }
+        adversarialGoals := adversarialGoals,
+        overlay := overlay,
+        overlayAdapters := topOverlayAdapters }
     seenNames := name :: seenNames
     out := out ++ [entry]
     idx := idx + 1

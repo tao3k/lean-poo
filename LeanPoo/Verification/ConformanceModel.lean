@@ -313,4 +313,86 @@ theorem adversarialGoal_refute_rejects_counterexample (v : AdversarialGoalVerdic
   · rfl
   · simp [hMode, hViol]
 
+/-! ## Language-Agnostic Suite Target Kinds & Declarative Overlay Adapters -/
+
+/-- Verification mode for one declarative suite target:
+- `quintItf`: Quint ITF differential trace replay + active fault kill + optional
+  goal-directed adversarial counterexample search + overlay source mutations.
+- `nativeTest`: Direct language-agnostic binding to any existing native test
+  runner (`pytest`, `cargo test`, `go test`, `ctest`, `npm test`, `gxtest`, ...)
+  paired with whole-file stratified isolated-overlay source-mutation killing
+  (zero separate conformance glue script required). -/
+inductive SuiteTargetKind where
+  | quintItf
+  | nativeTest
+  deriving DecidableEq, Repr
+
+/-- Canonical wire tag for a `SuiteTargetKind`. -/
+def SuiteTargetKind.tag : SuiteTargetKind → String
+  | .quintItf => "quint-itf"
+  | .nativeTest => "native-test"
+
+/-- Language-agnostic declarative isolated-overlay adapter for source-mutation
+refutation. Downstream repositories declare how their language builds and runs
+one mutated source file inside an ephemeral shadow overlay directory using
+template placeholders `{overlay}`, `{lib}`, `{source}`, `{shadow}`, `{root}`,
+`{case}` — zero language hardcoding inside `LeanPoo`. -/
+structure OverlayAdapter where
+  buildCmd : Option String := none
+  buildArgs : List String := []
+  runInOverlay : Bool := false
+  envPrepend : List (String × String) := []
+  envSet : List (String × String) := []
+  oraclePrefixArgs : List String := []
+  deriving DecidableEq, Repr
+
+/-- Default language-agnostic overlay adapter: executes the user's test command
+directly inside `{overlay}` where the mutated shadow file replaces the original. -/
+def OverlayAdapter.defaultInOverlay : OverlayAdapter :=
+  { runInOverlay := true }
+
+/-- Merge a base extension adapter with per-target overrides (non-empty override
+fields win; `oraclePrefixArgs` / env bindings append cleanly). -/
+def OverlayAdapter.merge (base override : OverlayAdapter) : OverlayAdapter :=
+  { buildCmd := override.buildCmd.orElse (fun _ => base.buildCmd)
+    buildArgs := if override.buildArgs.isEmpty then base.buildArgs else override.buildArgs
+    runInOverlay := base.runInOverlay || override.runInOverlay
+    envPrepend := base.envPrepend ++ override.envPrepend
+    envSet := base.envSet ++ override.envSet
+    oraclePrefixArgs := base.oraclePrefixArgs ++ override.oraclePrefixArgs }
+
+/-- Expand deterministic template placeholders (`{overlay}`, `{lib}`, `{source}`,
+`{shadow}`, `{root}`, `{case}`) in an adapter argument or environment value. -/
+def expandOverlayTemplate (vars : List (String × String)) (s : String) : String :=
+  vars.foldl (fun acc (k, v) => acc.replace k v) s
+
+/-- Resolve the effective `OverlayAdapter` for `sourcePath` from registered
+extension adapters (`byExt`, matched via `sourcePath.endsWith ext`) and an
+optional per-target override (`perTarget?`). Falls back to `defaultInOverlay`
+when no language adapter is declared. -/
+def resolveOverlayAdapter (perTarget? : Option OverlayAdapter)
+    (byExt : List (String × OverlayAdapter)) (sourcePath : String) : OverlayAdapter :=
+  let base? := (byExt.find? fun (ext, _) => !ext.isEmpty && sourcePath.endsWith ext).map (·.2)
+  match base?, perTarget? with
+  | none, none => OverlayAdapter.defaultInOverlay
+  | some b, none => b
+  | none, some ov => ov
+  | some b, some ov => OverlayAdapter.merge b ov
+
+/-- Canonical cache-key serialization of an `OverlayAdapter`. -/
+def OverlayAdapter.canonicalString (a : OverlayAdapter) : String :=
+  let bCmd := a.buildCmd.getD ""
+  let ep := String.intercalate "," (a.envPrepend.map fun (k, v) => s!"{k}={v}")
+  let es := String.intercalate "," (a.envSet.map fun (k, v) => s!"{k}={v}")
+  String.intercalate ";"
+    [ bCmd, String.intercalate "," a.buildArgs, toString a.runInOverlay,
+      ep, es, String.intercalate "," a.oraclePrefixArgs ]
+
+/-- Soundness of language-agnostic fallback: when no language-specific adapter
+is configured, `resolveOverlayAdapter` defaults to executing directly inside the
+isolated shadow overlay directory (`runInOverlay = true`). -/
+theorem resolveOverlayAdapter_default_runs_in_overlay (sourcePath : String) :
+    (resolveOverlayAdapter none [] sourcePath).runInOverlay = true :=
+  rfl
+
 end LeanPoo.Verification

@@ -1,3 +1,4 @@
+import Lean.Data.Json
 import LeanPoo.Functional.EmpiricalRefutation
 
 /-!
@@ -320,5 +321,24 @@ theorem backwardSearch_budgetExceeded_fails_closed {S A : Type}
     ((BackwardRefuteResult.budgetExceeded n : BackwardRefuteResult S A).toProbeObservation
       probeId targetDigest expectRefuted).satisfied targetDigest = false := by
   simp [BackwardRefuteResult.toProbeObservation, ProbeObservation.satisfied]
+
+/-- Serialize a synthesized `AttackTrace` into language-agnostic JSON
+(`{"initial": ..., "length": N, "steps": [{"action": ..., "state": ...}, ...]}`)
+consumable by any downstream language runtime (Rust, Go, Python, C/C++, TS, Scheme, ...). -/
+def AttackTrace.toJson {S A : Type}
+    (encodeState : S → Lean.Json) (encodeAction : A → Lean.Json)
+    (tr : AttackTrace S A) : Lean.Json :=
+  Lean.Json.mkObj
+    [ ("initial", encodeState tr.initial)
+    , ("length", Lean.Json.num tr.steps.length)
+    , ("steps", Lean.Json.arr <| (tr.steps.map fun (a, s) =>
+        Lean.Json.mkObj [("action", encodeAction a), ("state", encodeState s)]).toArray) ]
+
+/-- Compact single-line JSON string for piping a synthesized `AttackTrace` to
+any external language runner. -/
+def AttackTrace.toJsonString {S A : Type}
+    (encodeState : S → Lean.Json) (encodeAction : A → Lean.Json)
+    (tr : AttackTrace S A) : String :=
+  (tr.toJson encodeState encodeAction).compress
 
 end LeanPoo.Verification
