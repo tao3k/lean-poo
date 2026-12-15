@@ -291,15 +291,22 @@ def runPremiseSuiteIO (repoRoot : System.FilePath) (rules : List PremiseRuleSpec
         results := results ++ [evalPremiseRuleOnFiles rule snapshots]
   pure (.ok { results := results })
 
-/-- Print canonical `[PREMISE PASS/FAIL]` diagnostics for a `PremiseSuiteReport`. -/
+/-- Print signal-only diagnostics for a `PremiseSuiteReport`: one compact
+rollup line on pass, plus exact per-rule / `file:line` details ONLY for failing
+rules (zero passing-rule log spam). -/
 def printPremiseReportIO (report : PremiseSuiteReport) : IO Unit := do
+  let totalRules := report.results.length
+  let passedRules := (report.results.filter PremiseRuleResult.passed).length
+  let totalFiles : Nat := report.results.foldl (fun acc rr => acc + rr.filesScanned) 0
+  let totalViolations : Nat := report.results.foldl (fun acc rr => acc + rr.violations.length) 0
   for rr in report.results do
-    let status := if rr.passed then "PASS" else "FAIL"
-    IO.println s!"[PREMISE {status}] {rr.rule.name} ({rr.rule.domain}, {rr.rule.kind.tag}, {rr.rule.tier.tag}): files={rr.filesScanned} violations={rr.violations.length}"
-    if rr.filesScanned == 0 then
-      IO.eprintln s!"  VACUOUS: {rr.rule.name}: matched 0 files (fail-closed)"
-    for v in rr.violations do
-      IO.eprintln s!"  {v.filePath}:{v.lineNumber}: [{v.ruleName}] {v.detail}"
+    if !rr.passed then
+      IO.eprintln s!"[PREMISE FAIL] {rr.rule.name} ({rr.rule.domain}, {rr.rule.kind.tag}, {rr.rule.tier.tag}): files={rr.filesScanned} violations={rr.violations.length}"
+      if rr.filesScanned == 0 then
+        IO.eprintln s!"  VACUOUS: {rr.rule.name}: matched 0 files (fail-closed)"
+      for v in rr.violations do
+        IO.eprintln s!"  {v.filePath}:{v.lineNumber}: [{v.ruleName}] {v.detail}"
+  IO.println s!"[PREMISE-SUMMARY] ok={report.blockingPassed} rules={passedRules}/{totalRules} files={totalFiles} violations={totalViolations}"
 
 /-- Unified suite hook invoked directly by `--refute-suite` (and custom drivers)
 so whole-codebase refinement premises are enforced inside ONE single contract

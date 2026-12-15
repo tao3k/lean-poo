@@ -752,8 +752,9 @@ def runRefuteSuiteCliFull (args : List String) : IO RefuteSuiteRunResult := do
   let mut allFindings : List ExploratoryFinding := []
   for r? in preResults do
     if let some r := r? then
-      for ln in r.stderrLines do IO.eprintln ln
-      for ln in r.stdoutLines do IO.println ln
+      if !r.passed || !r.findings.isEmpty then
+        for ln in r.stderrLines do IO.eprintln ln
+        for ln in r.stdoutLines do IO.println ln
       if r.timing.peakRssMb > peakRssMb then peakRssMb := r.timing.peakRssMb
       timings := timings ++ [r.timing]
       allFindings := allFindings ++ r.findings
