@@ -53,6 +53,7 @@ structure RefuteSuiteEntry where
   faultMutant : String := ""
   batchTraces : Bool := false
   adversarialGoals : List AdversarialGoalSpec := []
+  attackReplays : List AttackReplaySpec := []
   overlay : Option OverlayAdapter := none
   overlayAdapters : List (String × OverlayAdapter) := []
   commandAdapters : List (String × OverlayAdapter) := []
@@ -112,6 +113,8 @@ def validateRefuteSuiteEntry (e : RefuteSuiteEntry) : Except String RefuteSuiteE
   else if e.implCmd.isEmpty then .error s!"target '{e.name}': implCmd must be non-empty"
   else if !(e.adversarialGoals.all AdversarialGoalSpec.valid) then
     .error s!"target '{e.name}': invalid adversarialGoal (empty name/predicate or zero samples/steps)"
+  else if !(e.attackReplays.all AttackReplaySpec.valid) then
+    .error s!"target '{e.name}': invalid attackReplay (empty name, traceFile, or cmd)"
   else
     match e.kind with
     | .nativeTest => .ok e
@@ -129,6 +132,7 @@ theorem validateRefuteSuiteEntry_rejects_identity_fault (e : RefuteSuiteEntry)
     (hKind : e.kind = .quintItf) (hEq : e.faultAnchor = e.faultMutant) :
     (validateRefuteSuiteEntry e).isOk = false := by
   unfold validateRefuteSuiteEntry
+  split <;> try rfl
   split <;> try rfl
   split <;> try rfl
   split <;> try rfl
@@ -163,6 +167,20 @@ theorem validateRefuteSuiteEntry_rejects_invalid_goal (e : RefuteSuiteEntry)
   split <;> try rfl
   simp [hAllFalse, Except.isOk, Except.toBool]
 
+theorem validateRefuteSuiteEntry_rejects_invalid_attack_replay (e : RefuteSuiteEntry)
+    (a : AttackReplaySpec) (hMem : a ∈ e.attackReplays) (hBad : a.valid = false) :
+    (validateRefuteSuiteEntry e).isOk = false := by
+  have hAllFalse : e.attackReplays.all AttackReplaySpec.valid = false := by
+    rw [List.all_eq_false]
+    exact ⟨a, hMem, by simp [hBad]⟩
+  unfold validateRefuteSuiteEntry
+  split <;> try rfl
+  split <;> try rfl
+  split <;> try rfl
+  split <;> try rfl
+  split <;> try rfl
+  simp [hAllFalse, Except.isOk, Except.toBool]
+
 /-- A `.nativeTest` entry requires ZERO Quint/fault boilerplate once bound to
 non-empty real production sources, spec/proof path, and native test command. -/
 theorem validateRefuteSuiteEntry_nativeTest_admits_without_quint (e : RefuteSuiteEntry)
@@ -171,10 +189,11 @@ theorem validateRefuteSuiteEntry_nativeTest_admits_without_quint (e : RefuteSuit
     (hSpec : e.specPath.isEmpty = false)
     (hSrc : e.sourceFiles.isEmpty = false)
     (hCmd : e.implCmd.isEmpty = false)
-    (hGoals : e.adversarialGoals.all AdversarialGoalSpec.valid = true) :
+    (hGoals : e.adversarialGoals.all AdversarialGoalSpec.valid = true)
+    (hAttacks : e.attackReplays.all AttackReplaySpec.valid = true) :
     (validateRefuteSuiteEntry e).isOk = true := by
   unfold validateRefuteSuiteEntry
-  simp [hName, hSpec, hSrc, hCmd, hGoals, hKind, Except.isOk, Except.toBool]
+  simp [hName, hSpec, hSrc, hCmd, hGoals, hAttacks, hKind, Except.isOk, Except.toBool]
 
 private def parseStringKvMapE (j : Lean.Json) (fieldName ctx : String) :
     Except String (List (String × String)) := do
@@ -271,6 +290,43 @@ private def parseAdversarialGoalsE (item : Lean.Json) (defaultMaxSteps : Nat) (c
       pure goals
   | .ok _ => throw s!"{ctx}: field 'adversarialGoals' must be a JSON array"
 
+private def parseAttackReplaysE (item : Lean.Json) (ctx : String) :
+    Except String (List AttackReplaySpec) := do
+  match item.getObjVal? "attackReplays" with
+  | .error _ => pure []
+  | .ok (.arr arr) =>
+      let mut out : List AttackReplaySpec := []
+      let mut seen : List String := []
+      let mut aIdx : Nat := 0
+      for aObj in arr do
+        let aCtx := s!"{ctx}.attackReplays[{aIdx}]"
+        let aName ← jsonReqTrimmedStr aObj "name" aCtx
+        if seen.contains aName then
+          throw s!"{aCtx}: duplicate attackReplay name '{aName}'"
+        let traceFile ← jsonReqTrimmedStr aObj "traceFile" aCtx
+        let cmd ←
+          match aObj.getObjVal? "cmd" with
+          | .error _ => pure none
+          | .ok (.str s) =>
+              let t := s.trimAscii.toString
+              if t.isEmpty then throw s!"{aCtx}: field 'cmd' must be non-empty" else pure (some t)
+          | .ok _ => throw s!"{aCtx}: field 'cmd' must be a JSON string"
+        let args ←
+          match aObj.getObjVal? "args" with
+          | .error _ => pure []
+          | .ok _ => jsonReqStrList aObj "args" aCtx true
+        let expectRejected ←
+          match aObj.getObjVal? "expectRejected" with
+          | .error _ => pure true
+          | .ok (.bool b) => pure b
+          | .ok _ => throw s!"{aCtx}: field 'expectRejected' must be a JSON boolean"
+        seen := aName :: seen
+        out := out ++ [{ name := aName, traceFile := traceFile, cmd := cmd,
+                         args := args, expectRejected := expectRejected }]
+        aIdx := aIdx + 1
+      pure out
+  | .ok _ => throw s!"{ctx}: field 'attackReplays' must be a JSON array"
+
 /-- Strictly parse a `--refute-suite` JSON manifest, failing closed on any
 syntax error, missing/invalid field, identity fault, or duplicate target name. -/
 def parseRefuteSuiteManifestE (content : String) : Except String (List RefuteSuiteEntry) := do
@@ -326,6 +382,7 @@ def parseRefuteSuiteManifestE (content : String) : Except String (List RefuteSui
           let fm ← jsonReqRawStr fObj "mutant" s!"{ctx}.fault"
           pure (m, t, ms, fa, fm)
     let adversarialGoals ← parseAdversarialGoalsE item maxSteps ctx
+    let attackReplays ← parseAttackReplaysE item ctx
     let entry ← validateRefuteSuiteEntry
       { name := name, kind := kind, specPath := specPath, mainMod := mainMod,
         traces := traces, maxSteps := maxSteps, sourceFiles := sourceFiles,
@@ -334,6 +391,7 @@ def parseRefuteSuiteManifestE (content : String) : Except String (List RefuteSui
         faultAnchor := faultAnchor, faultMutant := faultMutant,
         batchTraces := batchTraces,
         adversarialGoals := adversarialGoals,
+        attackReplays := attackReplays,
         overlay := overlay,
         overlayAdapters := topOverlayAdapters,
         commandAdapters := topCommandAdapters }

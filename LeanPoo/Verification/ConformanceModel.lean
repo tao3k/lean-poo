@@ -439,4 +439,74 @@ theorem resolveOverlayAdapterForCommand_uses_command_override
     resolveOverlayAdapterForCommand none [] [(cmd, ad)] src cmd = ad := by
   simp [resolveOverlayAdapterForCommand, mergeOptAdapter, hNonEmpty]
 
+/-! ## Declarative Live Attack-Trace Replay Model (100% Language-Agnostic) -/
+
+/-- Declarative live attack-trace replay specification attached to any suite
+target (`native-test` or `quint-itf`). Replays a universal JSON attack trace
+(e.g., synthesized by `LeanPoo.Verification.BackwardSearch` via
+`AttackTrace.toJsonString`) against ANY external language binary under
+`ProcessGuard`. When `cmd` is omitted, reuses the enclosing target's `implCmd`
+and `implArgs`. -/
+structure AttackReplaySpec where
+  name : String
+  traceFile : String
+  cmd : Option String := none
+  args : List String := []
+  expectRejected : Bool := true
+  deriving DecidableEq, Repr
+
+/-- Well-formedness of an `AttackReplaySpec`: non-empty name, non-empty trace
+path, and (when provided) non-empty override command. -/
+def AttackReplaySpec.valid (a : AttackReplaySpec) : Bool :=
+  !a.name.isEmpty && !a.traceFile.isEmpty &&
+  match a.cmd with
+  | some c => !c.isEmpty
+  | none => true
+
+/-- Deterministic canonical serialization for content-addressed suite caching. -/
+def AttackReplaySpec.canonicalString (a : AttackReplaySpec) : String :=
+  let c := a.cmd.getD ""
+  s!"{a.name}|{a.traceFile}|{c}|{String.intercalate "," a.args}|{a.expectRejected}"
+
+/-- Verdict of replaying one language-agnostic JSON attack trace live against
+real production code under `ProcessGuard`. -/
+structure AttackReplayVerdict where
+  attackName : String
+  traceParsed : Bool
+  expectRejected : Bool
+  observedRejected : Bool
+  timedOut : Bool := false
+  oomKilled : Bool := false
+  deriving DecidableEq, Repr
+
+/-- An attack replay passes iff the trace JSON parsed cleanly, the real code's
+rejection behavior matched `expectRejected`, and neither resource guard tripped. -/
+def AttackReplayVerdict.passed (v : AttackReplayVerdict) : Bool :=
+  v.traceParsed && (v.observedRejected == v.expectRejected) && !v.timedOut && !v.oomKilled
+
+/-- Fail-closed theorem: an unparseable or missing attack trace JSON can never
+produce a passing verdict. -/
+theorem attackReplayVerdict_rejects_unparsed (v : AttackReplayVerdict)
+    (hBad : v.traceParsed = false) :
+    v.passed = false := by
+  simp [AttackReplayVerdict.passed, hBad]
+
+/-- Fail-closed theorem: if the real implementation fails to reject an expected
+attack (or crashes on a defensive reachability trace), the replay fails. -/
+theorem attackReplayVerdict_rejects_mismatch (v : AttackReplayVerdict)
+    (hNe : v.observedRejected ≠ v.expectRejected) :
+    v.passed = false := by
+  unfold AttackReplayVerdict.passed
+  have hF : (v.observedRejected == v.expectRejected) = false := by
+    simp [beq_eq_false_iff_ne, hNe]
+  simp [hF]
+
+/-- Fail-closed theorem: any `ProcessGuard` timeout or OOM kill forces the
+attack replay verdict to fail. -/
+theorem attackReplayVerdict_rejects_guard_trip (v : AttackReplayVerdict)
+    (hTrip : v.timedOut = true ∨ v.oomKilled = true) :
+    v.passed = false := by
+  unfold AttackReplayVerdict.passed
+  rcases hTrip with h | h <;> simp [h]
+
 end LeanPoo.Verification

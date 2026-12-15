@@ -584,6 +584,7 @@ def runRefuteSuiteCliWithOutcomes (args : List String) :
       IO.eprintln s!"[REFUTATION-UNBOUND-CODE] target={e.name} sources={e.sourceFiles}"
       failedTargets := failedTargets + 1
       continue
+    let attackHash ← hashAttackReplayInputs root e.attackReplays
     let suiteKeyParts :=
       [ "refute-suite-v2", e.name, targetDigest, impHash, e.mainMod,
         toString e.traces, toString e.maxSteps, e.implCmd,
@@ -591,7 +592,8 @@ def runRefuteSuiteCliWithOutcomes (args : List String) :
       (if e.kind == .nativeTest then ["kind:native-test"] else []) ++
       (if e.batchTraces then ["batch"] else []) ++
       (if e.adversarialGoals.isEmpty then []
-       else ["goals:" ++ String.intercalate ";" (e.adversarialGoals.map AdversarialGoalSpec.canonicalString)])
+       else ["goals:" ++ String.intercalate ";" (e.adversarialGoals.map AdversarialGoalSpec.canonicalString)]) ++
+      (if e.attackReplays.isEmpty then [] else [s!"attacks:{attackHash}"])
     let suiteKey := hashString128 <| String.intercalate "|" suiteKeyParts
     let mut hitCache := false
     let mut cachedProbes : List AdversarialProbe := []
@@ -616,8 +618,18 @@ def runRefuteSuiteCliWithOutcomes (args : List String) :
       -- whole-file stratified source mutation in `runRefuteSuiteBridgeCli`.
       let iOut ← runGuardedProcess policy e.implCmd resolvedImplArgs (some root)
       if iOut.peakRssMb > peakRssMb then peakRssMb := iOut.peakRssMb
-      let ok := iOut.exitCode == 0 && !iOut.timedOut && !iOut.oomKilled
-      let attestedProbes := if ok then parseAttestedProbes iOut.stdout else []
+      let baseOk := iOut.exitCode == 0 && !iOut.timedOut && !iOut.oomKilled
+      let (attackObs, attackProbes, attackRss, attackLogs) ←
+        if baseOk then
+          runAttackReplays policy root e.name e.implCmd resolvedImplArgs e.attackReplays targetDigest
+        else
+          pure ([], [], 0, #[])
+      if attackRss > peakRssMb then peakRssMb := attackRss
+      for ln in attackLogs do IO.eprintln ln
+      let attacksOk := attackObs.all (ProbeObservation.satisfied targetDigest)
+      let ok := baseOk && attacksOk
+      let attestedProbes :=
+        if ok then normalizeAttestedProbes (parseAttestedProbes iOut.stdout ++ attackProbes) else []
       if ok then
         passedTargets := passedTargets + 1
         outcomes := outcomes ++
@@ -711,7 +723,13 @@ def runRefuteSuiteCliWithOutcomes (args : List String) :
     if goalRss > peakRssMb then peakRssMb := goalRss
     for ln in goalLogs do IO.eprintln ln
     obs := obs ++ goalObs
-    let attestedProbes := normalizeAttestedProbes (rawAttested ++ goalProbes)
+    -- Declarative language-agnostic attack-trace replays (e.g., Lean BackwardSearch JSON exports)
+    let (attackObs, attackProbes, attackRss, attackLogs) ←
+      runAttackReplays policy root e.name e.implCmd resolvedImplArgs e.attackReplays targetDigest
+    if attackRss > peakRssMb then peakRssMb := attackRss
+    for ln in attackLogs do IO.eprintln ln
+    obs := obs ++ attackObs
+    let attestedProbes := normalizeAttestedProbes (rawAttested ++ goalProbes ++ attackProbes)
     -- Active non-vacuity refutation kill: prove the real oracle rejects an injected fault!
     let (killObs, killRss, killLogs) ← runActiveOracleRefutation policy root e targetDigest
     if killRss > peakRssMb then peakRssMb := killRss

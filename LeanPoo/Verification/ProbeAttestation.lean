@@ -60,6 +60,7 @@ def parseProbeKindTag : String → Option (AdversarialProbeKind × Bool)
   | "concurrency" | "concurrency-kill" | "concurrentInterleaving" => some (.concurrentInterleaving, true)
   | "goal-attack" | "goalDirectedAttack" => some (.goalDirectedAttack, false)
   | "backward-refute" | "backwardRefutation" => some (.backwardRefutation, true)
+  | "backward-reach" | "backwardReach" => some (.backwardRefutation, false)
   | _ => none
 
 /-- Canonical short wire tag for an `AdversarialProbeKind`. -/
@@ -115,7 +116,11 @@ def parseAttestedProbes (stdout : String) : List AdversarialProbe :=
 /-- Serialize an `AdversarialProbe` into a single cache-receipt line
 `probe=<kindTag>|<probeId>`. -/
 def serializeCachedProbeLine (p : AdversarialProbe) : String :=
-  s!"probe={probeKindTag p.kind}|{p.probeId}"
+  let kTag :=
+    match p.kind, p.expectedRejection with
+    | .backwardRefutation, false => "backward-reach"
+    | k, _ => probeKindTag k
+  s!"probe={kTag}|{p.probeId}"
 
 /-- Parse a `probe=<kindTag>|<probeId>` line from a cached `.ok` receipt file. -/
 def parseCachedProbeLine (line : String) : Option AdversarialProbe :=

@@ -188,4 +188,151 @@ def runBackwardRefutationCheck {S A : Type} [DecidableEq S]
           targetDigestObserved := targetDigest, observedRejected := false },
         0, #[s!"[BACKWARD-SEARCH-BUDGET-EXCEEDED] target={targetName} probe={probeId} visited={visited}"])
 
+/-! ## Declarative Language-Agnostic Attack-Trace Replay Suite & CLI (`--replay-attack`) -/
+
+private def resolveAttackPath (root : System.FilePath) (rel : String) : System.FilePath :=
+  let fp := System.FilePath.mk rel
+  if fp.isAbsolute then fp else root / fp
+
+private def resolveAttackArgs (root : System.FilePath) (args : List String) : IO (Array String) := do
+  let mut out : Array String := #[]
+  for a in args do
+    if a.startsWith "-" then
+      out := out.push a
+    else
+      let cand := resolveAttackPath root a
+      if ← cand.pathExists then out := out.push cand.toString else out := out.push a
+  pure out
+
+/-- Compute a deterministic content-addressed digest over all declared
+`AttackReplaySpec` specs AND their on-disk JSON attack trace files. Modifying
+even one byte of an attack trace file invalidates cached receipts. -/
+def hashAttackReplayInputs (root : System.FilePath) (attacks : List AttackReplaySpec) :
+    IO String := do
+  if attacks.isEmpty then
+    return ""
+  let mut parts : List String := []
+  for a in attacks do
+    let fp := resolveAttackPath root a.traceFile
+    let contentHash ←
+      if ← fp.pathExists then
+        let txt ← IO.FS.readFile fp
+        pure (LeanPoo.Quint.hashString128 txt)
+      else
+        pure "MISSING"
+    parts := parts ++ [s!"{a.canonicalString}@{contentHash}"]
+  pure (LeanPoo.Quint.hashString128 (String.intercalate ";" parts))
+
+/-- Execute one declarative `AttackReplaySpec` against ANY external language
+command under `ProcessGuard`. Validates the JSON trace file exists and parses
+cleanly via `Lean.Json.parse` before invoking the real implementation. -/
+def runOneAttackReplay (policy : GuardPolicy) (root : System.FilePath)
+    (targetName defaultCmd : String) (defaultArgs : Array String)
+    (a : AttackReplaySpec) (targetDigest : String) :
+    IO (AttackReplayVerdict × ProbeObservation × Option AdversarialProbe × Nat × Array String) := do
+  let probeId := s!"{targetName}:attack:{a.name}"
+  let probe : AdversarialProbe :=
+    { probeId := probeId, kind := .backwardRefutation, expectedRejection := a.expectRejected }
+  let traceFp := resolveAttackPath root a.traceFile
+  let mut logs : Array String := #[]
+  if !(← traceFp.pathExists) then
+    logs := logs.push s!"[ATTACK-REPLAY-MISSING-TRACE] target={targetName} attack={a.name} file={traceFp}"
+    let v : AttackReplayVerdict :=
+      { attackName := a.name, traceParsed := false, expectRejected := a.expectRejected,
+        observedRejected := !a.expectRejected }
+    let obs : ProbeObservation :=
+      { probe := probe, executed := false, targetDigestObserved := targetDigest,
+        observedRejected := !a.expectRejected }
+    return (v, obs, none, 0, logs)
+  let rawJson ← IO.FS.readFile traceFp
+  match Lean.Json.parse rawJson with
+  | .error err =>
+      logs := logs.push s!"[ATTACK-REPLAY-INVALID-JSON] target={targetName} attack={a.name} file={traceFp} err={err}"
+      let v : AttackReplayVerdict :=
+        { attackName := a.name, traceParsed := false, expectRejected := a.expectRejected,
+          observedRejected := !a.expectRejected }
+      let obs : ProbeObservation :=
+        { probe := probe, executed := false, targetDigestObserved := targetDigest,
+          observedRejected := !a.expectRejected }
+      return (v, obs, none, 0, logs)
+  | .ok _ =>
+      let effCmd := a.cmd.getD defaultCmd
+      let effArgs ←
+        if a.cmd.isSome || !a.args.isEmpty then
+          resolveAttackArgs root a.args
+        else
+          pure defaultArgs
+      let rOut ← runGuardedProcess policy effCmd (effArgs.push traceFp.toString) (some root)
+      let rejected := rOut.exitCode != 0 && !rOut.timedOut && !rOut.oomKilled
+      let v : AttackReplayVerdict :=
+        { attackName := a.name, traceParsed := true, expectRejected := a.expectRejected,
+          observedRejected := rejected, timedOut := rOut.timedOut, oomKilled := rOut.oomKilled }
+      let ok := v.passed
+      if !ok then
+        logs := logs.push s!"[ATTACK-REPLAY-FAIL] target={targetName} attack={a.name} expectRejected={a.expectRejected} observedRejected={rejected} rc={rOut.exitCode} timedOut={rOut.timedOut} oom={rOut.oomKilled}"
+        if !rOut.stdout.isEmpty then logs := logs.push rOut.stdout
+        if !rOut.stderr.isEmpty then logs := logs.push rOut.stderr
+      let obs : ProbeObservation :=
+        { probe := probe, executed := true, targetDigestObserved := targetDigest,
+          observedRejected := rejected, timedOut := rOut.timedOut, oomKilled := rOut.oomKilled }
+      pure (v, obs, (if ok then some probe else none), rOut.peakRssMb, logs)
+
+/-- Execute all declared `attackReplays` for a suite target (`native-test` or
+`quint-itf`) against real production code under `ProcessGuard`. -/
+def runAttackReplays (policy : GuardPolicy) (root : System.FilePath)
+    (targetName defaultCmd : String) (defaultArgs : Array String)
+    (attacks : List AttackReplaySpec) (targetDigest : String) :
+    IO (List ProbeObservation × List AdversarialProbe × Nat × Array String) := do
+  if attacks.isEmpty then
+    return ([], [], 0, #[])
+  let mut obs : List ProbeObservation := []
+  let mut attested : List AdversarialProbe := []
+  let mut peak : Nat := 0
+  let mut logs : Array String := #[]
+  for a in attacks do
+    let (_, o, p?, rss, aLogs) ←
+      runOneAttackReplay policy root targetName defaultCmd defaultArgs a targetDigest
+    if rss > peak then peak := rss
+    logs := logs ++ aLogs
+    obs := obs ++ [o]
+    if let some p := p? then
+      attested := attested ++ [p]
+  pure (obs, attested, peak, logs)
+
+/-- Standalone CLI mode `--replay-attack`: replays a universal JSON attack
+trace live against ANY language binary under `ProcessGuard`. -/
+def runReplayAttackCli (args : List String) : IO UInt32 := do
+  let rec parse (traceFile cmd rootStr name : String) (cmdArgs : Array String)
+      (expectRejected : Bool) (timeoutMs maxRssMb : Nat) :
+      List String → IO (String × String × String × String × Array String × Bool × Nat × Nat)
+    | [] => pure (traceFile, cmd, rootStr, name, cmdArgs, expectRejected, timeoutMs, maxRssMb)
+    | "--replay-attack" :: v :: rest => parse v cmd rootStr name cmdArgs expectRejected timeoutMs maxRssMb rest
+    | "--cmd" :: v :: rest => parse traceFile v rootStr name cmdArgs expectRejected timeoutMs maxRssMb rest
+    | "--arg" :: v :: rest => parse traceFile cmd rootStr name (cmdArgs.push v) expectRejected timeoutMs maxRssMb rest
+    | "--root" :: v :: rest => parse traceFile cmd v name cmdArgs expectRejected timeoutMs maxRssMb rest
+    | "--name" :: v :: rest => parse traceFile cmd rootStr v cmdArgs expectRejected timeoutMs maxRssMb rest
+    | "--expect-reject" :: rest => parse traceFile cmd rootStr name cmdArgs true timeoutMs maxRssMb rest
+    | "--expect-pass" :: rest => parse traceFile cmd rootStr name cmdArgs false timeoutMs maxRssMb rest
+    | "--timeout-ms" :: v :: rest =>
+        parse traceFile cmd rootStr name cmdArgs expectRejected (v.toNat?.getD timeoutMs) maxRssMb rest
+    | "--max-rss-mb" :: v :: rest =>
+        parse traceFile cmd rootStr name cmdArgs expectRejected timeoutMs (v.toNat?.getD maxRssMb) rest
+    | other :: _ => throw (IO.userError s!"Unknown --replay-attack CLI flag: {other}")
+  let (traceFile, cmd, rootStr, name, cmdArgs, expectRejected, timeoutMs, maxRssMb) ←
+    parse "" "" "." "attack" #[] true 45000 1024 args
+  if traceFile.isEmpty || cmd.isEmpty then
+    IO.eprintln "Usage: leanpoo-verify --replay-attack <attack.json> --cmd <exe> [--arg <arg>...] [--root <dir>] [--name <label>] [--expect-reject | --expect-pass] [--timeout-ms N] [--max-rss-mb N]"
+    return 2
+  let t0 ← IO.monoMsNow
+  let policy : GuardPolicy := { timeoutMs := timeoutMs, maxRssMb := maxRssMb, rayonThreads := 1 }
+  let root := System.FilePath.mk rootStr
+  let spec : AttackReplaySpec :=
+    { name := name, traceFile := traceFile, cmd := some cmd,
+      args := cmdArgs.toList, expectRejected := expectRejected }
+  let (v, _, _, rss, logs) ← runOneAttackReplay policy root name cmd #[] spec "cli"
+  for ln in logs do IO.eprintln ln
+  let elapsed := (← IO.monoMsNow) - t0
+  IO.println s!"LEANPOO_REPLAY_ATTACK_SUMMARY name={name} trace={traceFile} parsed={v.traceParsed} expect_rejected={v.expectRejected} observed_rejected={v.observedRejected} passed={v.passed} peak_rss_mb={rss} elapsed_ms={elapsed}"
+  pure (if v.passed then 0 else 1)
+
 end LeanPoo.Verification

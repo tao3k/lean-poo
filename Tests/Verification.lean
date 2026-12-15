@@ -250,6 +250,36 @@ private def sampleMultiLangNativeManifestJson : String :=
   | _ => false
 #guard expandOverlayTemplate [("{overlay}", "/tmp/ov"), ("{source}", "a.py")] "{overlay}/{source}" == "/tmp/ov/a.py"
 
+-- Declarative language-agnostic `attackReplays` manifest parsing, fail-closed validation, & cache probe round-trip
+private def sampleAttackReplayManifestJson : String :=
+  "{\"targets\":[" ++
+  "{\"name\":\"py-limiter\",\"kind\":\"native-test\",\"spec\":\"proofs/Limiter.lean\"," ++
+   "\"sources\":[\"src/limiter.py\"],\"implCmd\":\"pytest\",\"implArgs\":[\"-q\",\"tests/test_limiter.py\"]," ++
+   "\"attackReplays\":[" ++
+    "{\"name\":\"lease-spike\",\"traceFile\":\"attacks/lease-spike.json\",\"cmd\":\"python3\",\"args\":[\"scripts/replay.py\"],\"expectRejected\":true}," ++
+    "{\"name\":\"safe-edge\",\"traceFile\":\"attacks/safe-edge.json\",\"expectRejected\":false}]}]}"
+
+#guard (parseRefuteSuiteManifestE sampleAttackReplayManifestJson).isOk == true
+#guard
+  match parseRefuteSuiteManifest sampleAttackReplayManifestJson with
+  | [e] =>
+      e.attackReplays.length == 2 &&
+      e.attackReplays.all AttackReplaySpec.valid &&
+      (match e.attackReplays with
+       | [a1, a2] =>
+           a1.cmd == some "python3" && a1.expectRejected == true &&
+           a2.cmd == none && a2.expectRejected == false
+       | _ => false)
+  | _ => false
+#guard (parseRefuteSuiteManifestE "{\"targets\":[{\"name\":\"t\",\"kind\":\"native-test\",\"spec\":\"s\",\"sources\":[\"a.py\"],\"implCmd\":\"pytest\",\"implArgs\":[],\"attackReplays\":[{\"name\":\"dup\",\"traceFile\":\"a.json\"},{\"name\":\"dup\",\"traceFile\":\"b.json\"}]}]}").isOk == false
+#guard (AttackReplayVerdict.passed { attackName := "a", traceParsed := true, expectRejected := true, observedRejected := true }) == true
+#guard (AttackReplayVerdict.passed { attackName := "a", traceParsed := true, expectRejected := true, observedRejected := false }) == false
+#guard (AttackReplayVerdict.passed { attackName := "a", traceParsed := false, expectRejected := true, observedRejected := true }) == false
+#guard parseCachedProbeLine (serializeCachedProbeLine { probeId := "t:attack:a", kind := .backwardRefutation, expectedRejection := true }) ==
+  some { probeId := "t:attack:a", kind := .backwardRefutation, expectedRejection := true }
+#guard parseCachedProbeLine (serializeCachedProbeLine { probeId := "t:attack:b", kind := .backwardRefutation, expectedRejection := false }) ==
+  some { probeId := "t:attack:b", kind := .backwardRefutation, expectedRejection := false }
+
 -- Axiom cleanliness checks across all top-level `LeanPoo.Verification` theorems.
 #print axioms LeanPoo.Verification.verificationVerdict_rejects_finding
 #print axioms LeanPoo.Verification.verificationVerdict_rejects_failure
@@ -267,11 +297,15 @@ private def sampleMultiLangNativeManifestJson : String :=
 #print axioms LeanPoo.Verification.validateRefuteSuiteEntry_rejects_identity_fault
 #print axioms LeanPoo.Verification.validateRefuteSuiteEntry_rejects_empty_sources
 #print axioms LeanPoo.Verification.validateRefuteSuiteEntry_rejects_invalid_goal
+#print axioms LeanPoo.Verification.validateRefuteSuiteEntry_rejects_invalid_attack_replay
 #print axioms LeanPoo.Verification.validateRefuteSuiteEntry_nativeTest_admits_without_quint
 #print axioms LeanPoo.Verification.resolveOverlayAdapterForCommand_default_runs_in_overlay
 #print axioms LeanPoo.Verification.resolveOverlayAdapter_default_runs_in_overlay
 #print axioms LeanPoo.Verification.OverlayAdapter.merge_preserves_runInOverlay_left
 #print axioms LeanPoo.Verification.resolveOverlayAdapterForCommand_uses_command_override
+#print axioms LeanPoo.Verification.attackReplayVerdict_rejects_unparsed
+#print axioms LeanPoo.Verification.attackReplayVerdict_rejects_mismatch
+#print axioms LeanPoo.Verification.attackReplayVerdict_rejects_guard_trip
 #print axioms LeanPoo.Verification.adversarialGoal_reach_rejects_unreachable
 #print axioms LeanPoo.Verification.adversarialGoal_reach_rejects_impl_divergence
 #print axioms LeanPoo.Verification.adversarialGoal_refute_rejects_counterexample

@@ -391,6 +391,7 @@ private def renderProbeExpr (p : AdversarialProbe) : String :=
   | .concurrentInterleaving, true => s!"concurrencyKillProbe \"{idEsc}\""
   | .goalDirectedAttack, false => s!"goalAttackProbe \"{idEsc}\""
   | .backwardRefutation, true => s!"backwardRefuteProbe \"{idEsc}\""
+  | .backwardRefutation, false => s!"backwardReachProbe \"{idEsc}\""
   | k, r => s!"\{ probeId := \"{idEsc}\", kind := .{reprStr k}, expectedRejection := {r} }"
 
 private def renderOneReceiptBlock (r : LiveReceiptRecord) : String :=

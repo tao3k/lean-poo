@@ -56,9 +56,13 @@ corner state and replayed live against real production code. -/
 abbrev goalAttackProbe (probeId : String) : AdversarialProbe :=
   { probeId := probeId, kind := .goalDirectedAttack, expectedRejection := false }
 
-/-- Backward state-space search refutation / counterexample check. -/
+/-- Backward state-space search refutation / counterexample check (real code must reject). -/
 abbrev backwardRefuteProbe (probeId : String) : AdversarialProbe :=
   { probeId := probeId, kind := .backwardRefutation, expectedRejection := true }
+
+/-- Backward state-space search defensive reachability check (real code must survive cleanly). -/
+abbrev backwardReachProbe (probeId : String) : AdversarialProbe :=
+  { probeId := probeId, kind := .backwardRefutation, expectedRejection := false }
 
 /-- Build a satisfied positive or negative `ProbeObservation` on `digest`. -/
 abbrev observedPass (probe : AdversarialProbe) (digest : String) : ProbeObservation :=

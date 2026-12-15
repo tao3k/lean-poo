@@ -28,7 +28,9 @@ private def hasAnyFlag (args : List String) (flags : List String) : Bool :=
   args.any (fun a => flags.contains a)
 
 def main (args : List String) : IO UInt32 :=
-  if hasAnyFlag args ["--verify-mutations"] then
+  if hasAnyFlag args ["--replay-attack"] then
+    LeanPoo.Verification.runReplayAttackCli args
+  else if hasAnyFlag args ["--verify-mutations"] then
     LeanPoo.Verification.runVerifyMutationsCli args
   else if hasAnyFlag args ["--audit-code-contracts"] then
     LeanPoo.Verification.runAuditCodeContractsCli args
