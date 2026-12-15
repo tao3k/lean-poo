@@ -149,7 +149,9 @@ private def interpolateJsonFuel : Nat → String → Lean.Json → List (String 
           | some targetVal => targetVal
           | none => .obj m
       | none =>
-          Lean.Json.mkObj (m.toList.map fun (k, v) => (k, interpolateJsonFuel fuel ns envObj slots v))
+          Lean.Json.mkObj (m.toList.map fun (k, v) =>
+            if ns == "self" && k == "$each" then (k, v)
+            else (k, interpolateJsonFuel fuel ns envObj slots v))
 
 /-- Interpolate BOTH `${<ns>.<dotted.path>}` string templates AND structured
 `{"$ref": "<ns>.<dotted.path>"}` value splices across `target` against `envObj`. -/
