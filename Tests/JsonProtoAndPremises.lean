@@ -126,12 +126,64 @@ private def sampleUnifiedSuiteJson : String :=
   (parseRefuteSuiteManifestProtoE
     "{\"requirePremises\":true,\"targets\":[{\"name\":\"t\",\"kind\":\"native-test\",\"spec\":\"s.qnt\",\"sources\":[\"a.c\"],\"implCmd\":\"/bin/sh\",\"implArgs\":[]}]}").isOk == false
 
--- 6. Axiom hygiene audit for all JsonProto v2 kernel theorems (0 sorryAx, 0 native_decide)
+-- 6. Cross-file `$import` projection + `<slot>+` accumulation onto `$import` + fail-closed missing path
+#guard
+  let doc := Lean.Json.mkObj
+    [ ("scan_files", Lean.Json.arr #[Lean.Json.str "lib/a.c", Lean.Json.str "lib/b.c"])
+    , ("symbol_patterns", Lean.Json.arr #[Lean.Json.str "sym_a", Lean.Json.str "sym_b"])
+    ]
+  let base := Lean.Json.mkObj
+    [ ("$appendOnly", Lean.Json.arr #[Lean.Json.str "sources"])
+    , ("sources", Lean.Json.mkObj
+        [ ("$import", Lean.Json.str "domain/manifest.json#scan_files")
+        , ("prefix", Lean.Json.str "src/")
+        , ("dedup", Lean.Json.bool true)
+        ])
+    ]
+  let childAdd := Lean.Json.mkObj
+    [ ("sources+", Lean.Json.arr #[Lean.Json.str "src/lib/c.c", Lean.Json.str "src/lib/a.c"]) ]
+  let childBad := Lean.Json.mkObj
+    [ ("sources", Lean.Json.arr #[Lean.Json.str "src/only.c"]) ]
+  let addOk :=
+    match jsonCheckedMergeE base childAdd "test" with
+    | .ok merged =>
+        match merged.getObjVal? "sources" with
+        | .ok srcObj =>
+            match parseJsonImportSpec? srcObj "test.sources" with
+            | some (.ok spec) =>
+                match applyJsonImportProjectionE spec doc "test.sources" with
+                | .ok (.arr xs) =>
+                    xs.toList == [Lean.Json.str "src/lib/a.c", Lean.Json.str "src/lib/b.c", Lean.Json.str "src/lib/c.c"]
+                | _ => false
+            | _ => false
+        | _ => false
+    | .error _ => false
+  let replaceBlocked := (jsonCheckedMergeE base childBad "test").isOk == false
+  let missingBlocked :=
+    (applyJsonImportProjectionE { filePath := "m.json", dottedPath? := some "nope" } doc "test").isOk == false
+  addOk && replaceBlocked && missingBlocked
+
+-- 7. Multi-file `requireAllTokens` with `"scope": "acrossFiles"` passes when split across files, fails when absent
+#guard
+  let rule : PremiseRuleSpec :=
+    { name := "across-binding", domain := "io", roots := ["lib"],
+      suffixes := [".c"], tier := .blocking,
+      kind := .requireAllTokens "" "" ["sym_one", "sym_two"] true }
+  let rrPass := evalPremiseRuleOnFiles rule
+    [("lib/a.c", "void sym_one(void) {}"), ("lib/b.c", "void sym_two(void) {}")]
+  let rrFail := evalPremiseRuleOnFiles rule
+    [("lib/a.c", "void sym_one(void) {}"), ("lib/b.c", "void other(void) {}")]
+  rrPass.passed && !rrFail.passed
+
+-- 8. Axiom hygiene audit for all JsonProto & RefinementPremises kernel theorems (0 sorryAx, 0 native_decide)
 #print axioms LeanPoo.Verification.jsonCheckedMergeE_rejects_sealed_override
 #print axioms LeanPoo.Verification.jsonCheckedMergeE_rejects_appendOnly_replace
 #print axioms LeanPoo.Verification.jsonCheckedMergeE_rejects_below_min
 #print axioms LeanPoo.Verification.validateRequiredSlotsListE_rejects_missing
 #print axioms LeanPoo.Verification.linearizeProtoOrderE_rejects_cycle
 #print axioms LeanPoo.Verification.linearizeProtoOrderE_rejects_unknown
+#print axioms LeanPoo.Verification.applyJsonImportProjectionE_rejects_missing_path
+#print axioms LeanPoo.Verification.applyJsonImportProjectionE_preserves_prefix_str
+#print axioms LeanPoo.Verification.checkRequiredTokensAcrossRegions_rejects_missing
 
 end Tests.JsonProtoAndPremises

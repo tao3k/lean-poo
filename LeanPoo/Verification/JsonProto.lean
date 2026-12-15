@@ -3,45 +3,13 @@ import Lean.Data.Json
 
 /-!
   POO Prototype JSON Engine (`LeanPoo.Verification.JsonProto`).
-
-  Lifts declarative verification manifests, code-binding registries, and
-  AI-agent overlays into a true Prototype-Oriented (POO + C3/C4) JSON language
-  that goes strictly beyond Jsonnet while staying total, deterministic, and
-  kernel-verified (`0 sorryAx`, `0 native_decide`):
-
-  1. **Diamond-Deduplicated C3 Linearization (`linearizeProtoOrderE`)**:
-     Multi-parent `"extends": ["base", "mixinA", "mixinB"]` deduplicates shared
-     diamond ancestors so base `<field>+` array slots are applied ONCE in
-     canonical parent-before-child precedence order (fail-closed on cycles and
-     unknown prototypes).
-  2. **Nested Late-Bound `${self.<a.b>}` & `${super.<a.b>}` + Structured `$ref`**:
-     Interpolates dotted scalar paths across strings AND splices full
-     structured JSON arrays/objects via `{"$ref": "self.a.b"}` or
-     `{"$ref": "super.a.b"}`.
-  3. **Declarative Prototype Matrix (`$variants`) & Array Broadcast (`$each`)**:
-     - `"$variants": [{...}, ...]` expands one concise prototype into N
-       concrete targets/rules via `LeanPoo.Prototype.compose`.
-     - `"$each": {"adversarialGoals": {...elementProto...}}` broadcasts a
-       shared prototype (including C4 `$sealed`/`$min`/`$required` constraints!)
-       onto every element of an array slot — eliminating repeated per-element
-       boilerplate across suites.
-  4. **C4 Non-Bypassable Prototype Contracts (`$sealed`, `$appendOnly`, `$min`, `$required`)**:
-     - `"$sealed": ["tier", "requirePremises"]`: forbids any child/overlay from
-       overwriting or mutating sealed slots.
-     - `"$appendOnly": ["requiredTokens", "sources"]`: permits only additive
-       `"<field>+"` extensions, never destructive replacement.
-     - `"$min": {"maxSamples": 200, "blockingMutantsPerFile": 1}`: monotonic
-       numeric floor (propagates via `max`; child/overlay cannot drop below it).
-     - `"$required": ["name", "sources", "spec"]`: monotonic non-empty slot
-       obligations verified fail-closed after materialization.
-
-  Kernel-proved soundness theorems (`0 sorryAx`, `0 native_decide`):
-  - `jsonCheckedMergeE_rejects_sealed_override`
-  - `jsonCheckedMergeE_rejects_appendOnly_replace`
-  - `jsonCheckedMergeE_rejects_below_min`
-  - `validateRequiredSlotsE_rejects_missing`
-  - `linearizeProtoOrderE_rejects_cycle`
-  - `linearizeProtoOrderE_rejects_unknown`
+  Total, deterministic, kernel-verified (`0 sorryAx`, `0 native_decide`)
+  Prototype-Oriented JSON engine strictly beyond Jsonnet:
+  1. C3 diamond-deduplicated `extends` linearization (`linearizeProtoOrderE`).
+  2. Late-bound `${self.<a.b>}` / `${super.<a.b>}` + structured `{"$ref": "..."}`.
+  3. Prototype matrix `$variants` + array element broadcast `$each`.
+  4. C4 non-bypassable contracts: `$sealed`, `$appendOnly`, `$min`, `$required`.
+  5. Cross-file structured `{"$import": "path#dotted.path", "prefix": ..., "append": ...}`.
 -/
 
 namespace LeanPoo.Verification
@@ -262,6 +230,16 @@ private def rawJsonMergeFuel : Nat → Lean.Json → Lean.Json → Lean.Json
             | some baseKey, .arr ovs =>
                 match jLookup? acc baseKey with
                 | some (.arr bvs) => jSetKey acc baseKey (.arr (bvs ++ ovs))
+                | some (.obj bm) =>
+                    if (jLookup? bm.toList "$import").isSome then
+                      let prevApp :=
+                        match jLookup? bm.toList "append" with
+                        | some (.arr avs) => avs
+                        | _ => #[]
+                      let nextBm := jSetKey bm.toList "append" (.arr (prevApp ++ ovs))
+                      jSetKey acc baseKey (Lean.Json.mkObj nextBm)
+                    else
+                      jSetKey acc baseKey (.arr ovs)
                 | _ => jSetKey acc baseKey (.arr ovs)
             | _, _ =>
                 match jLookup? acc k, v with
@@ -476,11 +454,14 @@ private def protoNameOfJson (j : Lean.Json) : Option String :=
 
 /-- Apply declarative POO overlay patches (`ruleOverrides` / `targetOverrides`)
 by object `"name"`, enforcing fail-closed unknown-name rejection AND C4
-`"$sealed"` / `"$appendOnly"` / `"$min"` / `"$required"` non-bypassability. -/
+`"$sealed"` / `"$appendOnly"` / `"$min"` / `"$required"` non-bypassability.
+When `stripMeta = false`, leaves meta-slots intact so IO loaders can resolve
+cross-file `$import` nodes before final `$each`/`$required` validation. -/
 def applyCheckedOverridesE (overrides : List (String × Lean.Json))
-    (items : List Lean.Json) (ctx : String) : Except String (List Lean.Json) := do
+    (items : List Lean.Json) (ctx : String) (stripMeta : Bool := true) :
+    Except String (List Lean.Json) := do
   if overrides.isEmpty then
-    items.mapM fun item => finalizeProtoInstanceE item ctx true
+    items.mapM fun item => finalizeProtoInstanceE item ctx stripMeta
   else
     let knownNames := items.filterMap protoNameOfJson
     let unknown := (overrides.map Prod.fst).filter fun n => !knownNames.contains n
@@ -493,9 +474,123 @@ def applyCheckedOverridesE (overrides : List (String × Lean.Json))
             match jLookup? overrides nm with
             | some patch => do
                 let merged ← jsonCheckedMergeE item patch s!"{ctx}.{nm}"
-                finalizeProtoInstanceE merged s!"{ctx}.{nm}" true
-            | none => finalizeProtoInstanceE item s!"{ctx}.{nm}" true
-        | none => finalizeProtoInstanceE item ctx true
+                finalizeProtoInstanceE merged s!"{ctx}.{nm}" stripMeta
+            | none => finalizeProtoInstanceE item s!"{ctx}.{nm}" stripMeta
+        | none => finalizeProtoInstanceE item ctx stripMeta
+
+/-! ## 5b. Pure Cross-File `$import` Specification & Projection -/
+
+/-- Parsed specification of a declarative cross-file POO import node:
+`{"$import": "path/to/doc.json#dotted.path", "prefix": "...", "suffix": "...",
+  "append": [...], "dedup": true}`. -/
+structure JsonImportSpec where
+  filePath : String
+  dottedPath? : Option String := none
+  prefixStr : String := ""
+  suffixStr : String := ""
+  appendItems : List Lean.Json := []
+  dedup : Bool := false
+
+/-- Recognize and parse a `{"$import": ...}` JSON object. Returns `none` for
+ordinary JSON values/objects that do not carry `"$import"`, or `some (Except ...)`
+failing closed on malformed import specifications. -/
+def parseJsonImportSpec? (j : Lean.Json) (ctx : String) :
+    Option (Except String JsonImportSpec) :=
+  match j with
+  | .obj m =>
+      match jLookup? m.toList "$import" with
+      | none => none
+      | some (.str rawSpec) =>
+          some <| do
+            let trimmed := rawSpec.trimAscii.toString
+            if trimmed.isEmpty then
+              throw s!"{ctx}: '$import' path must be non-empty"
+            let (filePath, dottedPath?) ←
+              match trimmed.splitOn "#" with
+              | [fp] => pure (fp.trimAscii.toString, none)
+              | [fp, dp] =>
+                  let fpT := fp.trimAscii.toString
+                  let dpT := dp.trimAscii.toString
+                  if fpT.isEmpty || dpT.isEmpty then
+                    throw s!"{ctx}: invalid '$import' reference '{trimmed}'"
+                  pure (fpT, some dpT)
+              | _ => throw s!"{ctx}: '$import' may contain at most one '#' fragment: '{trimmed}'"
+            let pfx ←
+              match jLookup? m.toList "prefix" with
+              | none => pure ""
+              | some (.str s) => pure s
+              | some _ => throw s!"{ctx}: '$import' 'prefix' must be a JSON string"
+            let sfx ←
+              match jLookup? m.toList "suffix" with
+              | none => pure ""
+              | some (.str s) => pure s
+              | some _ => throw s!"{ctx}: '$import' 'suffix' must be a JSON string"
+            let app ←
+              match jLookup? m.toList "append" with
+              | none => pure []
+              | some (.arr xs) => pure xs.toList
+              | some _ => throw s!"{ctx}: '$import' 'append' must be a JSON array"
+            let dedup ←
+              match jLookup? m.toList "dedup" with
+              | none => pure false
+              | some (.bool b) => pure b
+              | some _ => throw s!"{ctx}: '$import' 'dedup' must be a JSON boolean"
+            pure { filePath := filePath, dottedPath? := dottedPath?,
+                   prefixStr := pfx, suffixStr := sfx,
+                   appendItems := app, dedup := dedup }
+      | some _ => some (.error s!"{ctx}: '$import' must be a JSON string")
+  | _ => none
+
+private def dedupJsonList (xs : List Lean.Json) : List Lean.Json :=
+  xs.foldl (fun acc x => if acc.contains x then acc else acc ++ [x]) []
+
+/-- Apply a parsed `JsonImportSpec` projection (`#dotted.path`, `prefix`/`suffix`,
+`append`, `dedup`) to an already-loaded JSON document. Fails closed on missing
+fragment paths or type mismatches. -/
+def applyJsonImportProjectionE (spec : JsonImportSpec) (importedDoc : Lean.Json)
+    (ctx : String) : Except String Lean.Json :=
+  let selectedE : Except String Lean.Json :=
+    match spec.dottedPath? with
+    | none => .ok importedDoc
+    | some dp =>
+        match jGetDottedPath? importedDoc dp with
+        | some v => .ok v
+        | none => .error s!"{ctx}: imported path '{spec.filePath}#{dp}' not found"
+  match selectedE with
+  | .error err => .error err
+  | .ok selected =>
+      let transformedE : Except String Lean.Json :=
+        if spec.prefixStr.isEmpty && spec.suffixStr.isEmpty then
+          .ok selected
+        else
+          match selected with
+          | .str s => .ok (.str (spec.prefixStr ++ s ++ spec.suffixStr))
+          | .arr xs => do
+              let mapped ← xs.toList.mapM fun el =>
+                match el with
+                | .str s => pure (.str (spec.prefixStr ++ s ++ spec.suffixStr))
+                | _ => throw s!"{ctx}: '$import' prefix/suffix requires string array elements"
+              pure (.arr mapped.toArray)
+          | _ => .error s!"{ctx}: '$import' prefix/suffix requires a string or string array"
+      match transformedE with
+      | .error err => .error err
+      | .ok transformed =>
+          let combinedE : Except String Lean.Json :=
+            if spec.appendItems.isEmpty then
+              .ok transformed
+            else
+              match transformed with
+              | .arr xs => .ok (.arr (xs.toList ++ spec.appendItems).toArray)
+              | _ => .error s!"{ctx}: '$import' 'append' requires an imported JSON array"
+          match combinedE with
+          | .error err => .error err
+          | .ok combined =>
+              if spec.dedup then
+                match combined with
+                | .arr xs => .ok (.arr (dedupJsonList xs.toList).toArray)
+                | other => .ok other
+              else
+                .ok combined
 
 /-! ## 6. Kernel-Proved Soundness Theorems (`0 sorryAx`, `0 native_decide`) -/
 
@@ -635,5 +730,34 @@ theorem linearizeProtoOrderE_rejects_unknown (env : List (String × Lean.Json))
   unfold linearizeProtoOrderE
   rw [hNotVis, hNone]
   rfl
+
+/-- Cross-File `$import` Fail-Closed Theorem: importing a `#dotted.path` that
+does not exist in the target document ALWAYS fails closed. -/
+theorem applyJsonImportProjectionE_rejects_missing_path (spec : JsonImportSpec)
+    (doc : Lean.Json) (ctx dp : String)
+    (hPath : spec.dottedPath? = some dp)
+    (hMiss : jGetDottedPath? doc dp = none) :
+    (applyJsonImportProjectionE spec doc ctx).isOk = false := by
+  unfold applyJsonImportProjectionE
+  simp [hPath, hMiss, Except.isOk, Except.toBool]
+
+/-- Cross-File `$import` Prefix Preservation Theorem: importing a string slot
+with `prefix`/`suffix` and empty `append` returns the exact prefixed string. -/
+theorem applyJsonImportProjectionE_preserves_prefix_str (spec : JsonImportSpec)
+    (doc : Lean.Json) (ctx dp val : String)
+    (hPath : spec.dottedPath? = some dp)
+    (hFound : jGetDottedPath? doc dp = some (.str val))
+    (hApp : spec.appendItems = [])
+    (hNoDedup : spec.dedup = false) :
+    applyJsonImportProjectionE spec doc ctx =
+      .ok (.str (spec.prefixStr ++ val ++ spec.suffixStr)) := by
+  unfold applyJsonImportProjectionE
+  by_cases hEmp : (spec.prefixStr.isEmpty && spec.suffixStr.isEmpty) = true
+  · have hP : spec.prefixStr = "" :=
+      String.isEmpty_iff.mp ((Bool.and_eq_true _ _).mp hEmp).1
+    have hS : spec.suffixStr = "" :=
+      String.isEmpty_iff.mp ((Bool.and_eq_true _ _).mp hEmp).2
+    simp [hPath, hFound, hApp, hNoDedup, hP, hS]
+  · simp [hPath, hFound, hApp, hNoDedup, hEmp]
 
 end LeanPoo.Verification

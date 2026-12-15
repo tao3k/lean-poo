@@ -1,5 +1,6 @@
 import LeanPoo.Verification.RefinementPremisesModel
 import LeanPoo.Verification.JsonProto
+import LeanPoo.Verification.JsonProtoIO
 import LeanPoo.Verification.ManifestProto
 
 /-!
@@ -49,12 +50,8 @@ private def parsePremiseSelectE (root : Lean.Json) : Except String PremiseSelect
       pure { rules := rules, domains := domains }
   | .ok _ => .error "premise-manifest: 'select' must be a JSON object"
 
-/-- Materialize a POO prototype premise manifest JSON object:
-resolves `ruleTemplates` with diamond-deduplicated C3 linearization + C4
-`$sealed`/`$appendOnly`/`$min`/`$required` + `${super.<path>}`, expands each
-rule's `extends` + `$variants` + `$each` + `$ref` + nested `${self.<path>}`,
-applies declarative `ruleOverrides`, and parses `select`/`strictAdvisory`/`reportPath`. -/
-def materializePremiseManifestJsonE (root : Lean.Json) : Except String PremiseManifest := do
+private def expandPremiseManifestRulesE (root : Lean.Json) (stripMeta : Bool) :
+    Except String (List Lean.Json) := do
   let rawTemplates ←
     match root.getObjVal? "ruleTemplates" with
     | .error _ => pure []
@@ -79,8 +76,11 @@ def materializePremiseManifestJsonE (root : Lean.Json) : Except String PremiseMa
     | .error _ => pure []
     | .ok (.obj m) => pure m.toList
     | .ok _ => throw "premise-manifest: 'ruleOverrides' must be a JSON object"
-  let patched ← applyCheckedOverridesE overrides expanded "premise-manifest.ruleOverrides"
-  let parsed ← parsePremiseRuleListJsonE patched
+  applyCheckedOverridesE overrides expanded "premise-manifest.ruleOverrides" stripMeta
+
+private def decodePremiseManifestFromRulesE (root : Lean.Json) (rulesJson : List Lean.Json) :
+    Except String PremiseManifest := do
+  let parsed ← parsePremiseRuleListJsonE rulesJson
   let sel ← parsePremiseSelectE root
   let strictAdv ← getOptBoolE root "strictAdvisory" false "premise-manifest"
   let reportPath? ←
@@ -95,51 +95,21 @@ def materializePremiseManifestJsonE (root : Lean.Json) : Except String PremiseMa
          strictAdvisory := strictAdv
          reportPath? := reportPath? }
 
+/-- Materialize a POO prototype premise manifest JSON object:
+resolves `ruleTemplates` with diamond-deduplicated C3 linearization + C4
+`$sealed`/`$appendOnly`/`$min`/`$required` + `${super.<path>}`, expands each
+rule's `extends` + `$variants` + `$each` + `$ref` + nested `${self.<path>}`,
+applies declarative `ruleOverrides`, and parses `select`/`strictAdvisory`/`reportPath`. -/
+def materializePremiseManifestJsonE (root : Lean.Json) : Except String PremiseManifest := do
+  let patched ← expandPremiseManifestRulesE root true
+  decodePremiseManifestFromRulesE root patched
+
 /-- Pure string entrypoint parsing a POO prototype premise manifest. -/
 def parsePremiseManifestProtoE (content : String) : Except String PremiseManifest := do
   let root ← (Lean.Json.parse content).mapError fun e => s!"premise-manifest JSON parse error: {e}"
   materializePremiseManifestJsonE root
 
-/-! ## 2. Modular Disk Loader (`includes` + file-level `extends` Overlays) -/
-
-private def resolvePremisePath (root currentDir : System.FilePath) (spec : String) :
-    System.FilePath :=
-  if spec.startsWith "/" then
-    System.FilePath.mk spec
-  else if spec.startsWith "./" || spec.startsWith "../" then
-    currentDir / System.FilePath.mk spec
-  else
-    root / System.FilePath.mk spec
-
-private partial def collectPremiseJsonSorted (dir : System.FilePath) (skipPath : String) :
-    IO (List System.FilePath) := do
-  let entries ← dir.readDir
-  let sorted := entries.toList.mergeSort fun a b => a.fileName <= b.fileName
-  let mut out : List System.FilePath := []
-  for entry in sorted do
-    if entry.fileName.startsWith "." then
-      continue
-    let p := entry.path
-    if ← p.isDir then
-      out := out ++ (← collectPremiseJsonSorted p skipPath)
-    else if entry.fileName.endsWith ".json" && p.toString != skipPath then
-      out := out ++ [p]
-  pure out
-
-private def extractPremiseIncludesE (j : Lean.Json) (ctx : String) : Except String (List String) :=
-  match j.getObjVal? "includes" with
-  | .error _ => .ok []
-  | .ok (.arr xs) => do
-      let mut out : List String := []
-      for x in xs do
-        match x with
-        | .str s =>
-            let t := s.trimAscii.toString
-            if t.isEmpty then throw s!"{ctx}: 'includes' entries must be non-empty"
-            out := out ++ [t]
-        | _ => throw s!"{ctx}: 'includes' must be an array of strings"
-      pure out
-  | .ok _ => .error s!"{ctx}: 'includes' must be a JSON array"
+/-! ## 2. Modular Disk Loader (`includes` + file-level `extends` + `$import`) -/
 
 private def mergePremiseSharedSlotsE (base frag : Lean.Json) (ctx : String) :
     Except String Lean.Json :=
@@ -173,7 +143,7 @@ private partial def loadPremiseManifestRec (root filePath : System.FilePath)
   let mut composedShared := Lean.Json.mkObj []
   let mut rulesJson : List Lean.Json := []
   for ep in extPaths do
-    let parentFp := resolvePremisePath root curDir ep
+    let parentFp := resolveProtoFilePath root curDir ep
     match ← loadPremiseManifestRec root parentFp nextVisiting with
     | .error err => return .error err
     | .ok (pShared, pRules) =>
@@ -189,15 +159,15 @@ private partial def loadPremiseManifestRec (root filePath : System.FilePath)
   | .ok _ => return .error s!"{key}: 'premiseRules' must be a JSON array"
   | .error _ => pure ()
   let incPaths ←
-    match extractPremiseIncludesE raw key with
+    match extractProtoIncludesE raw key with
     | .ok xs => pure xs
     | .error err => return .error err
   for ip in incPaths do
-    let incFp := resolvePremisePath root curDir ip
+    let incFp := resolveProtoFilePath root curDir ip
     if !(← incFp.pathExists) then
       return .error s!"{key}: included path not found: '{ip}' ({incFp})"
     let files ←
-      if ← incFp.isDir then collectPremiseJsonSorted incFp key else pure [incFp]
+      if ← incFp.isDir then collectProtoJsonFilesSorted incFp key else pure [incFp]
     for f in files do
       match ← loadPremiseManifestRec root f nextVisiting with
       | .error err => return .error err
@@ -210,18 +180,37 @@ private partial def loadPremiseManifestRec (root filePath : System.FilePath)
 
 /-- Load and materialize a modular POO premise manifest or AI-agent overlay
 from disk (`extends`, `includes`, `ruleTemplates`, `ruleOverrides`, `$variants`,
-`$each`, `$ref`, `$sealed`/`$appendOnly`/`$min`/`$required`, `select`). -/
+`$each`, `$ref`, cross-file `$import`, `$sealed`/`$appendOnly`/`$min`/`$required`,
+`select`). -/
 def loadPremiseManifestProtoIO (root : System.FilePath) (manifestPath : String) :
     IO (Except String PremiseManifest) := do
   let fp :=
     let p := System.FilePath.mk manifestPath
     if p.isAbsolute then p else root / p
+  let curDir := fp.parent.getD root
   match ← loadPremiseManifestRec root fp [] with
   | .error err => pure (.error err)
   | .ok (sharedObj, rulesArr) =>
       let merged := jsonDeepMerge sharedObj
         (Lean.Json.mkObj [("premiseRules", Lean.Json.arr rulesArr.toArray)])
-      pure (materializePremiseManifestJsonE merged)
+      match expandPremiseManifestRulesE merged false with
+      | .error err => pure (.error err)
+      | .ok preRules =>
+          match ← resolveJsonImportsIO root curDir [] (.arr preRules.toArray) "premise-manifest" with
+          | .error err => pure (.error err)
+          | .ok (.arr resolvedArr) =>
+              let finalized : Except String (List Lean.Json) := do
+                let mut out : List Lean.Json := []
+                let mut idx : Nat := 0
+                for r in resolvedArr.toList do
+                  let fr ← finalizeProtoInstanceE r s!"premiseRules[{idx}]" true
+                  out := out ++ [fr]
+                  idx := idx + 1
+                pure out
+              match finalized with
+              | .error err => pure (.error err)
+              | .ok finRules => pure (decodePremiseManifestFromRulesE merged finRules)
+          | .ok _ => pure (.error "premise-manifest: internal invalid resolved rules array")
 
 /-! ## 3. Deterministic Whole-Codebase File Scanner & Suite Evaluator -/
 

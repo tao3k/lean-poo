@@ -5,32 +5,11 @@ import Lean.Data.Json
 /-!
   Whole-Codebase Refinement Premise Verification Model
   (`LeanPoo.Verification.RefinementPremisesModel`).
-
-  Pure, zero-IO formal core for verifying the architectural refinement premises
-  connecting abstract Lean/Quint models to 100% of a real codebase (eliminating
-  the "formal model proved `Premises -> Safety`, but an uninspected file violated
-  `Premises`" gap across any programming language).
-
-  Supported language-agnostic declarative premise rules:
-  1. `forbidPattern`: forbid a token/call pattern across all matched files outside
-     an explicit audited allowlist (skipping configurable comment lines).
-  2. `closedRegistry`: extract every identifier following a prefix (e.g.
-     `(set! ##`, `global `, `unsafe `) and require 100% membership in a closed
-     classified registry (fail-closed on any newly introduced unclassified symbol).
-  3. `requireAllTokens`: verify every matched file (or delimited section such as
-     `#ifdef USE_kqueue` .. `#endif`) contains all required safety tokens.
-  4. `forbidSequenceAfter`: verify no forbidden token appears within `windowLines`
-     non-comment lines after a trigger token before a reset token.
-
-  Kernel-proved soundness & anti-vacuity theorems (`0 sorryAx`, `0 native_decide`):
-  - `premiseRuleResult_rejects_zero_files`
-  - `premiseRuleResult_rejects_violation`
-  - `forbidPatternLines_rejects_hit`
-  - `closedRegistryLines_rejects_unclassified`
-  - `requireAllTokens_rejects_missing`
-  - `forbidSequenceAfter_rejects_window_hit`
-  - `premiseSuite_blocking_rejects_any_violation`
-  - `premiseSuite_verdict_rejects_blocking_failure`
+  Pure, zero-IO, kernel-proved (`0 sorryAx`, `0 native_decide`) premise engine:
+  1. `forbidPattern`: forbid a token/call outside an audited allowlist.
+  2. `closedRegistry`: require 100% membership in a closed classified registry.
+  3. `requireAllTokens`: verify required safety tokens per-file or `acrossFiles`.
+  4. `forbidSequenceAfter`: forbid tokens within `windowLines` after a trigger.
 -/
 
 namespace LeanPoo.Verification
@@ -65,6 +44,7 @@ inductive PremiseRuleKind where
       (startMarker : String)
       (endMarker : String)
       (requiredTokens : List String)
+      (acrossFiles : Bool := false)
   | forbidSequenceAfter
       (trigger : String)
       (resetTrigger : String)
@@ -321,18 +301,41 @@ def evalPremiseRuleOnFile (rule : PremiseRuleSpec) (relPath content : String) :
   | .closedRegistry extractPrefix stopChars registry commentPrefixes =>
       closedRegistryLines rule.name relPath extractPrefix stopChars registry commentPrefixes
         (numberedLines content)
-  | .requireAllTokens startMarker endMarker requiredTokens =>
+  | .requireAllTokens startMarker endMarker requiredTokens _ =>
       evalRequireAllTokens rule.name relPath startMarker endMarker requiredTokens content
   | .forbidSequenceAfter trigger resetTrigger forbiddenTokens windowLines commentPrefixes =>
       forbidSequenceAfterGo rule.name relPath trigger resetTrigger forbiddenTokens
         windowLines commentPrefixes 0 (numberedLines content)
+
+/-- Check that every token in `requiredTokens` occurs in AT LEAST ONE region
+extracted across `files` (used by `requireAllTokens` with `"scope": "acrossFiles"`
+to enforce domain code-binding `symbol_patterns` over multi-file `scan_files`). -/
+def checkRequiredTokensAcrossRegions (ruleName : String) (fileCount : Nat)
+    (regions : List String) : List String → List PremiseViolation
+  | [] => []
+  | tok :: rest =>
+      let tail := checkRequiredTokensAcrossRegions ruleName fileCount regions rest
+      if regions.any (fun r => premiseHasSubstr r tok) then
+        tail
+      else
+        { ruleName := ruleName
+          filePath := ruleName
+          lineNumber := 0
+          detail := s!"missing required token '{tok}' across {fileCount} scanned file(s)" } :: tail
 
 /-- Evaluate one `PremiseRuleSpec` across a list of `(relPath, content)` snapshots
 (filtering by `suffixes` and `excludeSubstrings`). -/
 def evalPremiseRuleOnFiles (rule : PremiseRuleSpec) (files : List (String × String)) :
     PremiseRuleResult :=
   let matched := files.filter fun (p, _) => pathMatchesRuleFilter rule p
-  let violations := matched.flatMap fun (p, content) => evalPremiseRuleOnFile rule p content
+  let violations :=
+    match rule.kind with
+    | .requireAllTokens startMarker endMarker requiredTokens true =>
+        let regions := matched.filterMap fun (_, c) =>
+          extractDelimitedRegion startMarker endMarker c
+        checkRequiredTokensAcrossRegions rule.name matched.length regions requiredTokens
+    | _ =>
+        matched.flatMap fun (p, content) => evalPremiseRuleOnFile rule p content
   { rule := rule
     filesScanned := matched.length
     violations := violations }
@@ -515,7 +518,13 @@ def parsePremiseRuleJsonE (obj : Lean.Json) (idx : Nat) : Except String PremiseR
         let startM ← pOptStrE obj "startMarker" "" rctx
         let endM ← pOptStrE obj "endMarker" "" rctx
         let req ← pStrArrE obj "requiredTokens" rctx true false
-        pure (.requireAllTokens startM endM req)
+        let scopeStr ← pOptStrE obj "scope" "perFile" rctx
+        let across ←
+          match scopeStr with
+          | "perFile" => pure false
+          | "acrossFiles" => pure true
+          | other => throw s!"{rctx}: invalid 'scope' '{other}' (expected 'perFile' or 'acrossFiles')"
+        pure (.requireAllTokens startM endM req across)
     | "forbidSequenceAfter" =>
         let trig ← pReqStrE obj "trigger" rctx
         let rst ← pOptStrE obj "resetTrigger" "" rctx
@@ -748,5 +757,23 @@ theorem selectPremiseRulesE_rejects_unknown_name (ruleFilters domainFilters : Li
   cases h : selectTargetsByNames PremiseRuleSpec.name ruleFilters rules with
   | ok _ => rw [h] at hSel; cases hSel
   | error _ => rfl
+
+/-- Across-files symbol-binding soundness: any required token absent from all
+extracted regions produces a non-empty violation list. -/
+theorem checkRequiredTokensAcrossRegions_rejects_missing (ruleName : String)
+    (fileCount : Nat) (regions requiredTokens : List String) (tok : String)
+    (hMem : tok ∈ requiredTokens)
+    (hAbsent : regions.any (fun r => premiseHasSubstr r tok) = false) :
+    (checkRequiredTokensAcrossRegions ruleName fileCount regions requiredTokens).isEmpty = false := by
+  induction requiredTokens with
+  | nil => cases hMem
+  | cons hd tl ih =>
+      unfold checkRequiredTokensAcrossRegions
+      simp only [List.mem_cons] at hMem
+      rcases hMem with rfl | hTail
+      · simp [hAbsent]
+      · cases regions.any (fun r => premiseHasSubstr r hd) with
+        | true => exact ih hTail
+        | false => rfl
 
 end LeanPoo.Verification
