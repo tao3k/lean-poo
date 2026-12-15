@@ -279,7 +279,10 @@ macro_rules
         toProtocol := $proto
         codeSubject := $subj
         adversarialProbes := $ps
-        boundToCode := by decide
+        boundToCode := by
+          first
+          | simp [LeanPoo.Functional.EmpiricalRefutation.CodeSubject.boundToRealCode]
+          | decide
         hasConformanceProbe := by decide
         hasRefutationProbe := by decide)
 
@@ -609,7 +612,10 @@ macro_rules
       theorem $entryAdmId : ($entryId).admitted = true :=
         LeanPoo.Object.CodeBoundEntry.admitted_of_observedPass_map
           $modTerm ["CodeBoundRoot"] $subjId $probesId $digId []
-          (by decide) (by decide) (by decide) (by decide)
+          (by simp [$subjId:term, LeanPoo.Functional.EmpiricalRefutation.CodeSubject.boundToRealCode])
+          (by simp [$digId:term])
+          (by decide)
+          (by decide)
       instance : LeanPoo.Object.AdmittedCodeBoundEntry $entryId := ⟨$entryAdmId⟩
       theorem $recAdmId : ($recId).admitted $subjId $digId = true :=
         LeanPoo.Object.CodeBoundEntry.admitted_implies_receipt_admitted $entryId $entryAdmId

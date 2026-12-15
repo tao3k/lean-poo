@@ -337,6 +337,18 @@ def_live_receipt inlineLiveDram "emmu-kv-tier-dram-bank"
 #guard inlineLiveDramEntry.admitted == true
 #guard inlineLiveDramSubject.boundToRealCode == true
 
+-- Regression: long (>160-char) spec/source paths MUST discharge in O(1) kernel depth without maxRecDepth overflow
+def_live_receipt inlineLiveLongPath "long-path-regression-target"
+  sources: ["deep/nested/domain/module/path/implementation_artifact_source_file.ext" @@ "sha256:long-src-v1"]
+  spec:    ("specs/formal/nested/very_long_directory_name_for_adversarial_governance_and_oracle_hardening/very_long_specification_filename_exceeding_one_hundred_sixty_characters_cleanly.qnt" @@ "sha256:long-spec-v1")
+  oracle:  ("tests/conformance/nested/long_path_regression_oracle_test_harness.ext" @@ "sha256:long-oracle-v1")
+  digest:  "sha256:long-bundle-v1"
+  probes:  [conformanceProbe "long-path-regression-target:conformance",
+            faultKillProbe "long-path-regression-target:fault-kill"]
+
+#guard inlineLiveLongPathEntry.admitted == true
+#guard inlineLiveLongPathSubject.boundToRealCode == true
+
 -- Exercise `def_code_protocol_suite` (shared default protocol + per-item overrides)
 def_code_protocol_suite (Nat, Bool)
   default_protocol: sampleUnitSpec {
