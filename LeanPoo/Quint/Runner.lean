@@ -902,7 +902,7 @@ def runVerifyWithDirsCli (targets : List LazyVerifyTarget)
     if matchesFilter filt p p then
       pathMatchedDirect := pathMatchedDirect.push p
   for p in pathMatchedDirect do
-    let analysis ← loadQuintFile finalCfg.rootDir p
+    let analysis ← loadQuintFileResolved finalCfg.rootDir p
     for j in analysis.toCheckJobs discProf do
       jobs := jobs.push j
   if jobs.isEmpty then
@@ -913,7 +913,7 @@ def runVerifyWithDirsCli (targets : List LazyVerifyTarget)
           if (j.label.splitOn needle).length > 1 then
             jobs := jobs.push j
       for p in directPaths do
-        let analysis ← loadQuintFile finalCfg.rootDir p
+        let analysis ← loadQuintFileResolved finalCfg.rootDir p
         for j in analysis.toCheckJobs discProf do
           if (j.label.splitOn needle).length > 1 then
             jobs := jobs.push j

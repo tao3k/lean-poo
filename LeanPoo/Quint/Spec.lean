@@ -335,6 +335,11 @@ precedence) onto a base prototype using `MOP.stackProto`. -/
 @[instance_reducible] def stack (mixins : List Mixin) (base : QntSpec) : QntSpec :=
   MOP.stackProto mixins base
 
+/-- Compose an ordered list of `QntSpec` mixins (most-specific first) into a
+single reusable `QntSpec.Mixin`. -/
+@[instance_reducible] def composeMixins (mixins : List Mixin) : Mixin :=
+  mixins.foldr compose identity
+
 theorem stack_nil (base : QntSpec) : stack [] base = base := rfl
 
 /-- Rename the emitted Quint module. -/
@@ -446,6 +451,49 @@ named action (or append it if absent). -/
 modifying the parent's variables or invariant oracle. -/
 @[instance_reducible] def injectAction (buggy : QntAction) : Mixin :=
   addActions [buggy]
+
+/-- First-class `.extension` red-team mixin: injects `faultAct` (`includeInStep := false`,
+automatically framed over all imported `baseVars ++ spec.vars`) and emits an inline
+mutant step `action <stepNegName> = any { <baseStepName>, <faultAct.name> }` for
+randomized `[NEG-SIM]`/`[NEG-TLC]`/`[NEG-BMC]` exploration against the inherited
+on-disk `.qnt` specification. -/
+@[instance_reducible] def addExtensionStepMutant (faultAct : QntAction)
+    (stepNegName : String) (baseStepName : String := "step") : Mixin :=
+  composeMixins
+    [ addActions [{ faultAct with includeInStep := false }],
+      addHelpers [s!"action {stepNegName} = any \{ {baseStepName}, {faultAct.name} }"] ]
+
+/-- First-class `.extension` fault-refutation mixin: injects `faultAct`, optionally
+emits an inline `stepNeg_*` mutant action, and adds a deterministic `run <testName>`
+verifying `<invName>` catches the injected fault. -/
+@[instance_reducible] def addFaultRefutation (faultAct : QntAction)
+    (invName : String) (setupSteps : List QntRunStep) (testName : String)
+    (stepNegName? : Option String := none) (baseStepName : String := "step") : Mixin :=
+  let faultClean : QntAction := { faultAct with includeInStep := false }
+  let helperDecls : List String :=
+    match stepNegName? with
+    | some sn => [s!"action {sn} = any \{ {baseStepName}, {faultClean.name} }"]
+    | none => []
+  let refutRun : QntRun :=
+    { name := testName
+      steps := setupSteps ++
+        [ .call faultClean.name [],
+          .expect (.un .not (.var invName)) ] }
+  composeMixins
+    [ addActions [faultClean],
+      addHelpers helperDecls,
+      addRuns [refutRun] ]
+
+/-- First-class `.extension` positive lifecycle run mixin asserting `<invName>`
+(and optional postcondition `postCond?`) after executing `steps`. -/
+@[instance_reducible] def addLifecycleRun (testName : String)
+    (steps : List QntRunStep) (invName : String)
+    (postCond? : Option QntExpr := none) : Mixin :=
+  let finalCond :=
+    match postCond? with
+    | some c => QntExpr.and (.var invName) c
+    | none => .var invName
+  addRuns [{ name := testName, steps := steps ++ [.expect finalCond] }]
 
 /-- Derive a standalone negative-mutant child prototype from `base` by applying
 `mutations` and renaming the module. -/
@@ -572,6 +620,65 @@ theorem injectAction_oraclePreserving (buggy : QntAction) :
 theorem addStepCalls_oraclePreserving (calls : List QntExpr) :
     OraclePreserving (addStepCalls calls) :=
   fun _ _ => ⟨rfl, rfl⟩
+
+theorem addHelpers_oraclePreserving (hs : List String) :
+    OraclePreserving (addHelpers hs) :=
+  fun _ _ => ⟨rfl, rfl⟩
+
+theorem composeMixins_oraclePreserving (mixins : List Mixin)
+    (hAll : ∀ m ∈ mixins, OraclePreserving m) :
+    OraclePreserving (composeMixins mixins) := by
+  induction mixins with
+  | nil => exact fun _ _ => ⟨rfl, rfl⟩
+  | cons m ms ih =>
+      have hm : OraclePreserving m := hAll m (by simp)
+      have hms : OraclePreserving (composeMixins ms) :=
+        ih (fun x hx => hAll x (by simp [hx]))
+      exact fun self inh =>
+        let h1 := hms self inh
+        let h2 := hm self (composeMixins ms self inh)
+        ⟨h2.1.trans h1.1, h2.2.trans h1.2⟩
+
+theorem addExtensionStepMutant_oraclePreserving (faultAct : QntAction)
+    (stepNegName : String) (baseStepName : String := "step") :
+    OraclePreserving (addExtensionStepMutant faultAct stepNegName baseStepName) := by
+  apply composeMixins_oraclePreserving
+  intro m hm
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
+  rcases hm with rfl | rfl
+  · exact fun _ _ => ⟨rfl, rfl⟩
+  · exact addHelpers_oraclePreserving _
+
+theorem addFaultRefutation_oraclePreserving (faultAct : QntAction)
+    (invName : String) (setupSteps : List QntRunStep) (testName : String)
+    (stepNegName? : Option String := none) (baseStepName : String := "step") :
+    OraclePreserving (addFaultRefutation faultAct invName setupSteps testName stepNegName? baseStepName) := by
+  apply composeMixins_oraclePreserving
+  intro m hm
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
+  rcases hm with rfl | rfl | rfl
+  · exact fun _ _ => ⟨rfl, rfl⟩
+  · exact addHelpers_oraclePreserving _
+  · exact addRuns_oraclePreserving _
+
+theorem addLifecycleRun_oraclePreserving (testName : String)
+    (steps : List QntRunStep) (invName : String)
+    (postCond? : Option QntExpr := none) :
+    OraclePreserving (addLifecycleRun testName steps invName postCond?) :=
+  addRuns_oraclePreserving _
+
+/-- Automatic framing soundness for `.extension` prototypes: every imported
+`v ∈ baseVars` not updated by `act` is provably included in `spec.emittedFrameVars act`. -/
+theorem emittedFrameVars_extension_covers_baseVars (spec : QntSpec) (baseVars : List String)
+    (act : QntAction) (v : String)
+    (hExt : spec.moduleKind = .extension baseVars)
+    (hv : v ∈ baseVars)
+    (hDisj : v ∉ act.updatedVars) :
+    v ∈ spec.emittedFrameVars act := by
+  have hFalse : act.updatedVars.contains v = false :=
+    Bool.eq_false_iff.mpr fun hT => hDisj (List.contains_iff_mem.mp hT)
+  simp only [QntSpec.emittedFrameVars, hExt, List.mem_filter, Bool.not_eq_true']
+  exact ⟨List.mem_append_left _ hv, hFalse⟩
 
 theorem compose_oraclePreserving {m1 m2 : Mixin}
     (h1 : OraclePreserving m1) (h2 : OraclePreserving m2) :

@@ -1,4 +1,5 @@
 import LeanPoo.Quint.Runner
+import LeanPoo.Quint.Policy
 import LeanPoo.Verification.Feature
 import LeanPoo.Verification.LeanDag
 import LeanPoo.Verification.Conformance
@@ -31,7 +32,9 @@ private def hasAnyFlag (args : List String) (flags : List String) : Bool :=
   args.any (fun a => flags.contains a)
 
 def main (args : List String) : IO UInt32 :=
-  if hasAnyFlag args ["--check-premises"] then
+  if hasAnyFlag args ["--quint-policy", "--policy"] then
+    LeanPoo.Quint.runPolicyVerifyCli [] none args
+  else if hasAnyFlag args ["--check-premises"] then
     LeanPoo.Verification.runCheckPremisesCli args
   else if hasAnyFlag args ["--inspect-suite"] then
     LeanPoo.Verification.runInspectSuiteCli args
@@ -52,4 +55,4 @@ def main (args : List String) : IO UInt32 :=
   else if hasAnyFlag args ["--lean-scan", "--lean-file"] then
     LeanPoo.Verification.runLeanDagCli args
   else
-    LeanPoo.Quint.runVerifyCli [] args
+    LeanPoo.Quint.runPolicyVerifyCli [] none args

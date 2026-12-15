@@ -20,6 +20,151 @@ import LeanPoo.Verification.JsonProto
 
 namespace LeanPoo.Verification
 
+/-! ## 1. Pure Cross-File `$import` Specification & Projection -/
+
+/-- Parsed specification of a declarative cross-file POO import node:
+`{"$import": "path/to/doc.json#dotted.path", "prefix": "...", "suffix": "...",
+  "append": [...], "dedup": true}`. -/
+structure JsonImportSpec where
+  filePath : String
+  dottedPath? : Option String := none
+  prefixStr : String := ""
+  suffixStr : String := ""
+  appendItems : List Lean.Json := []
+  dedup : Bool := false
+
+/-- Recognize and parse a `{"$import": ...}` JSON object. Returns `none` for
+ordinary JSON values/objects that do not carry `"$import"`, or `some (Except ...)`
+failing closed on malformed import specifications. -/
+def parseJsonImportSpec? (j : Lean.Json) (ctx : String) :
+    Option (Except String JsonImportSpec) :=
+  match j with
+  | .obj m =>
+      match jLookup? m.toList "$import" with
+      | none => none
+      | some (.str rawSpec) =>
+          some <| do
+            let trimmed := rawSpec.trimAscii.toString
+            if trimmed.isEmpty then
+              throw s!"{ctx}: '$import' path must be non-empty"
+            let (filePath, dottedPath?) ←
+              match trimmed.splitOn "#" with
+              | [fp] => pure (fp.trimAscii.toString, none)
+              | [fp, dp] =>
+                  let fpT := fp.trimAscii.toString
+                  let dpT := dp.trimAscii.toString
+                  if fpT.isEmpty || dpT.isEmpty then
+                    throw s!"{ctx}: invalid '$import' reference '{trimmed}'"
+                  pure (fpT, some dpT)
+              | _ => throw s!"{ctx}: '$import' may contain at most one '#' fragment: '{trimmed}'"
+            let pfx ←
+              match jLookup? m.toList "prefix" with
+              | none => pure ""
+              | some (.str s) => pure s
+              | some _ => throw s!"{ctx}: '$import' 'prefix' must be a JSON string"
+            let sfx ←
+              match jLookup? m.toList "suffix" with
+              | none => pure ""
+              | some (.str s) => pure s
+              | some _ => throw s!"{ctx}: '$import' 'suffix' must be a JSON string"
+            let app ←
+              match jLookup? m.toList "append" with
+              | none => pure []
+              | some (.arr xs) => pure xs.toList
+              | some _ => throw s!"{ctx}: '$import' 'append' must be a JSON array"
+            let dedup ←
+              match jLookup? m.toList "dedup" with
+              | none => pure false
+              | some (.bool b) => pure b
+              | some _ => throw s!"{ctx}: '$import' 'dedup' must be a JSON boolean"
+            pure { filePath := filePath, dottedPath? := dottedPath?,
+                   prefixStr := pfx, suffixStr := sfx,
+                   appendItems := app, dedup := dedup }
+      | some _ => some (.error s!"{ctx}: '$import' must be a JSON string")
+  | _ => none
+
+private def dedupJsonList (xs : List Lean.Json) : List Lean.Json :=
+  xs.foldl (fun acc x => if acc.contains x then acc else acc ++ [x]) []
+
+/-- Apply a parsed `JsonImportSpec` projection (`#dotted.path`, `prefix`/`suffix`,
+`append`, `dedup`) to an already-loaded JSON document. Fails closed on missing
+fragment paths or type mismatches. -/
+def applyJsonImportProjectionE (spec : JsonImportSpec) (importedDoc : Lean.Json)
+    (ctx : String) : Except String Lean.Json :=
+  let selectedE : Except String Lean.Json :=
+    match spec.dottedPath? with
+    | none => .ok importedDoc
+    | some dp =>
+        match jGetDottedPath? importedDoc dp with
+        | some v => .ok v
+        | none => .error s!"{ctx}: imported path '{spec.filePath}#{dp}' not found"
+  match selectedE with
+  | .error err => .error err
+  | .ok selected =>
+      let transformedE : Except String Lean.Json :=
+        if spec.prefixStr.isEmpty && spec.suffixStr.isEmpty then
+          .ok selected
+        else
+          match selected with
+          | .str s => .ok (.str (spec.prefixStr ++ s ++ spec.suffixStr))
+          | .arr xs => do
+              let mapped ← xs.toList.mapM fun el =>
+                match el with
+                | .str s => pure (.str (spec.prefixStr ++ s ++ spec.suffixStr))
+                | _ => throw s!"{ctx}: '$import' prefix/suffix requires string array elements"
+              pure (.arr mapped.toArray)
+          | _ => .error s!"{ctx}: '$import' prefix/suffix requires a string or string array"
+      match transformedE with
+      | .error err => .error err
+      | .ok transformed =>
+          let combinedE : Except String Lean.Json :=
+            if spec.appendItems.isEmpty then
+              .ok transformed
+            else
+              match transformed with
+              | .arr xs => .ok (.arr (xs.toList ++ spec.appendItems).toArray)
+              | _ => .error s!"{ctx}: '$import' 'append' requires an imported JSON array"
+          match combinedE with
+          | .error err => .error err
+          | .ok combined =>
+              if spec.dedup then
+                match combined with
+                | .arr xs => .ok (.arr (dedupJsonList xs.toList).toArray)
+                | other => .ok other
+              else
+                .ok combined
+
+/-- Cross-File `$import` Fail-Closed Theorem: importing a `#dotted.path` that
+does not exist in the target document ALWAYS fails closed. -/
+theorem applyJsonImportProjectionE_rejects_missing_path (spec : JsonImportSpec)
+    (doc : Lean.Json) (ctx dp : String)
+    (hPath : spec.dottedPath? = some dp)
+    (hMiss : jGetDottedPath? doc dp = none) :
+    (applyJsonImportProjectionE spec doc ctx).isOk = false := by
+  unfold applyJsonImportProjectionE
+  simp [hPath, hMiss, Except.isOk, Except.toBool]
+
+/-- Cross-File `$import` Prefix Preservation Theorem: importing a string slot
+with `prefix`/`suffix` and empty `append` returns the exact prefixed string. -/
+theorem applyJsonImportProjectionE_preserves_prefix_str (spec : JsonImportSpec)
+    (doc : Lean.Json) (ctx dp val : String)
+    (hPath : spec.dottedPath? = some dp)
+    (hFound : jGetDottedPath? doc dp = some (.str val))
+    (hApp : spec.appendItems = [])
+    (hNoDedup : spec.dedup = false) :
+    applyJsonImportProjectionE spec doc ctx =
+      .ok (.str (spec.prefixStr ++ val ++ spec.suffixStr)) := by
+  unfold applyJsonImportProjectionE
+  by_cases hEmp : (spec.prefixStr.isEmpty && spec.suffixStr.isEmpty) = true
+  · have hP : spec.prefixStr = "" :=
+      String.isEmpty_iff.mp ((Bool.and_eq_true _ _).mp hEmp).1
+    have hS : spec.suffixStr = "" :=
+      String.isEmpty_iff.mp ((Bool.and_eq_true _ _).mp hEmp).2
+    simp [hPath, hFound, hApp, hNoDedup, hP, hS]
+  · simp [hPath, hFound, hApp, hNoDedup, hEmp]
+
+/-! ## 2. Disk Loader, Recursive `$import`, and C4-Checked Overlay Engine -/
+
 /-- Resolve a relative (`./`, `../`), absolute (`/`), or root-relative path
 against `root` and the current fragment's directory `currentDir`. -/
 def resolveProtoFilePath (root currentDir : System.FilePath) (spec : String) :
@@ -196,19 +341,22 @@ partial def loadProtoJsonRawRec (root filePath : System.FilePath)
         match parseProtoExtendsE raw key with
         | .ok xs => pure xs
         | .error err => return .error err
-      let mut composed := Lean.Json.mkObj []
-      for ep in extPaths do
-        let parentFp := resolveProtoFilePath root curDir ep
-        match ← loadProtoJsonRawRec root parentFp nextVisiting with
-        | .error err => return .error err
-        | .ok parentObj =>
-            match jsonCheckedMergeE composed parentObj key with
-            | .error err => return .error err
-            | .ok m => composed := m
       let own := jDropKeys raw ["extends", "includes"]
-      match jsonCheckedMergeE composed own key with
-      | .error err => return .error err
-      | .ok m => composed := m
+      let mut composed :=
+        if extPaths.isEmpty then own
+        else Lean.Json.mkObj []
+      if !extPaths.isEmpty then
+        for ep in extPaths do
+          let parentFp := resolveProtoFilePath root curDir ep
+          match ← loadProtoJsonRawRec root parentFp nextVisiting with
+          | .error err => return .error err
+          | .ok parentObj =>
+              match jsonCheckedMergeE composed parentObj key with
+              | .error err => return .error err
+              | .ok m => composed := m
+        match jsonCheckedMergeE composed own key with
+        | .error err => return .error err
+        | .ok m => composed := m
       let incPaths ←
         match extractProtoIncludesE raw key with
         | .ok xs => pure xs
@@ -236,7 +384,7 @@ end
 
 /-- Universal POO Prototype JSON loader for ANY JSON file (domain code-binding
 manifests, registries, verification configs, or overlays). Enforces file-level
-`extends`/`includes`, C4 `$sealed`/`$appendOnly`/`$min`/`$required`, `${super.*}`,
+`extends`/`includes`, C4 `$sealed`/`$appendOnly`/`$min`/`$max`/`$required`, `${super.*}`,
 `${self.*}`, `$ref`, `$each`, and cross-file `$import` fail-closed. -/
 def loadProtoJsonFileIO (root : System.FilePath) (path : String) :
     IO (Except String Lean.Json) := do
@@ -244,5 +392,50 @@ def loadProtoJsonFileIO (root : System.FilePath) (path : String) :
     let p := System.FilePath.mk path
     if p.isAbsolute then p else root / p
   loadProtoJsonFileRec root fp []
+
+/-- Load a base POO Prototype JSON document and layer zero or more external
+overlay files (`overlayPaths`) and inline JSON fragments (`inlineOverlays`) on
+top of its RAW unstripped C4 contract state (`$sealed`/`$appendOnly`/`$min`/`$max`),
+then interpolate `${self.*}`, resolve cross-file `$import`s, and finalize.
+Guarantees AI-agent overlays can adaptively tune unlocked slots while NEVER
+bypassing parent C4 seals, append-only lists, `$min` floors, or `$max` ceilings. -/
+def loadProtoJsonWithOverlaysIO (root : System.FilePath) (basePath : String)
+    (overlayPaths : List String := []) (inlineOverlays : List String := [])
+    (stripMeta : Bool := true) :
+    IO (Except String Lean.Json) := do
+  let baseFp :=
+    let p := System.FilePath.mk basePath
+    if p.isAbsolute then p else root / p
+  let baseKey ← canonicalKeyIO baseFp
+  let baseDir := baseFp.parent.getD root
+  let mut composed ←
+    match ← loadProtoJsonRawRec root baseFp [] with
+    | .error err => return .error err
+    | .ok j => pure j
+  for ovPath in overlayPaths do
+    let ovFp :=
+      let p := System.FilePath.mk ovPath
+      if p.isAbsolute then p else root / p
+    match ← loadProtoJsonRawRec root ovFp [] with
+    | .error err => return .error err
+    | .ok ovRaw =>
+        match jsonCheckedMergeE composed ovRaw ovFp.toString with
+        | .error err => return .error err
+        | .ok m => composed := m
+  let mut idx : Nat := 0
+  for inlineJson in inlineOverlays do
+    match Lean.Json.parse inlineJson with
+    | .error err => return .error s!"proto-json: inline overlay[{idx}] JSON parse error: {err}"
+    | .ok ovRaw =>
+        match jsonCheckedMergeE composed ovRaw s!"inline-overlay[{idx}]" with
+        | .error err => return .error err
+        | .ok m => composed := m
+    idx := idx + 1
+  let preInterp := interpolateProtoPaths "self" composed composed
+  let resolved ←
+    match ← resolveJsonImportsIO root baseDir [baseKey] preInterp baseKey with
+    | .error err => return .error err
+    | .ok j => pure j
+  return finalizeProtoInstanceE resolved baseKey stripMeta
 
 end LeanPoo.Verification

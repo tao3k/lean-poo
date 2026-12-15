@@ -8,7 +8,8 @@ import Lean.Data.Json
   1. C3 diamond-deduplicated `extends` linearization (`linearizeProtoOrderE`).
   2. Late-bound `${self.<a.b>}` / `${super.<a.b>}` + structured `{"$ref": "..."}`.
   3. Prototype matrix `$variants` + array element broadcast `$each`.
-  4. C4 non-bypassable contracts: `$sealed`, `$appendOnly`, `$min`, `$required`.
+  4. C4 non-bypassable contracts: `$sealed`, `$appendOnly`, `$min`, `$max`, `$required`
+     (enforced recursively across nested objects).
   5. Cross-file structured `{"$import": "path#dotted.path", "prefix": ..., "append": ...}`.
 -/
 
@@ -102,6 +103,23 @@ private def mergeMinMaps (a b : List (String × Nat)) : List (String × Nat) :=
         acc.map fun (k', v') => if k' == k then (k', max old v) else (k', v')
     | none => acc ++ [(k, v)]) a
 
+/-- Extract the `"$max"` monotonic numeric-ceiling map `(slotName, maxNat)` from `obj`. -/
+def jMetaMaxMap (obj : Lean.Json) : List (String × Nat) :=
+  match obj.getObjVal? "$max" with
+  | .ok (.obj m) =>
+      m.toList.filterMap fun (k, v) =>
+        match jNatOfJson? v with
+        | some n => if k.isEmpty then none else some (k, n)
+        | none => none
+  | _ => []
+
+private def mergeMaxMaps (a b : List (String × Nat)) : List (String × Nat) :=
+  b.foldl (fun acc (k, v) =>
+    match lookupMin? acc k with
+    | some old =>
+        acc.map fun (k', v') => if k' == k then (k', min old v) else (k', v')
+    | none => acc ++ [(k, v)]) a
+
 /-- Flatten all scalar leaf paths of a JSON object into `(dottedPath, renderedValue)`
 pairs (e.g. `("backend", "kqueue")`, `("paths.io", "lib/_os_io")`) with bounded depth. -/
 def collectScalarPathsFuel : Nat → String → Lean.Json → List (String × String)
@@ -159,20 +177,15 @@ def interpolateProtoPaths (ns : String) (envObj target : Lean.Json) : Lean.Json 
   let slots := collectScalarPaths envObj
   interpolateJsonFuel 32 ns envObj slots target
 
-/-! ## 2. C4 Sealed, Append-Only, Monotonic `$min`, & `$required` POO Merge -/
+/-! ## 2. C4 Sealed, Append-Only, Monotonic `$min`/`$max`, & `$required` POO Merge -/
 
 private def isProtoPolicyMetaKey (k : String) : Bool :=
-  k == "$sealed" || k == "$appendOnly" || k == "$required" || k == "$min" || k == "$each"
+  k == "$sealed" || k == "$appendOnly" || k == "$required" || k == "$min" || k == "$max" || k == "$each"
 
 /-- Enforce C4 non-bypassable contract policies for a single child slot `(k, v)`
-against inherited `sealed`, `appendOnly`, `minFloors`, and the parent's existing
-entries `baseEntries`. For `$appendOnly` slots: once initialized on the parent
-(`jLookup? baseEntries k` is `some _`), any destructive replacement fails closed
-and only additive `"<k>+"` extensions are allowed; abstract base templates that
-declare `$appendOnly` before setting an initial value allow first initialization
-on the concrete child and lock all subsequent descendants and overlays. -/
+against inherited `sealed`, `appendOnly`, `minFloors`, `maxCeilings`, and `baseEntries`. -/
 def checkOneSlotPolicyE (baseEntries : List (String × Lean.Json))
-    (sealed appendOnly : List String) (minFloors : List (String × Nat))
+    (sealed appendOnly : List String) (minFloors maxCeilings : List (String × Nat))
     (k : String) (v : Lean.Json) (ctx : String) : Except String Unit :=
   if isProtoPolicyMetaKey k then
     .ok ()
@@ -189,84 +202,103 @@ def checkOneSlotPolicyE (baseEntries : List (String × Lean.Json))
         else if appendOnly.contains k && (jLookup? baseEntries k).isSome then
           .error s!"{ctx}: slot '{k}' is '$appendOnly'; use '{k}+' to extend instead of replacing"
         else
-          match lookupMin? minFloors k with
-          | none => .ok ()
-          | some floor =>
-              match jNatOfJson? v with
-              | some n =>
-                  if n < floor then
-                    .error s!"{ctx}: slot '{k}' value {n} violates '$min' floor {floor}"
-                  else
-                    .ok ()
-              | none =>
-                  .error s!"{ctx}: slot '{k}' has '$min' floor {floor} and must be a non-negative integer"
+          let minChk : Except String Unit :=
+            match lookupMin? minFloors k with
+            | none => .ok ()
+            | some floor =>
+                match jNatOfJson? v with
+                | some n =>
+                    if n < floor then
+                      .error s!"{ctx}: slot '{k}' value {n} violates '$min' floor {floor}"
+                    else .ok ()
+                | none =>
+                    .error s!"{ctx}: slot '{k}' has '$min' floor {floor} and must be a non-negative integer"
+          match minChk with
+          | .error err => .error err
+          | .ok () =>
+              match lookupMin? maxCeilings k with
+              | none => .ok ()
+              | some cap =>
+                  match jNatOfJson? v with
+                  | some n =>
+                      if n > cap then
+                        .error s!"{ctx}: slot '{k}' value {n} violates '$max' ceiling {cap}"
+                      else .ok ()
+                  | none =>
+                      .error s!"{ctx}: slot '{k}' has '$max' ceiling {cap} and must be a non-negative integer"
 
 /-- Check every entry of a child patch against inherited C4 slot policies. -/
 def checkSlotPoliciesE (baseEntries : List (String × Lean.Json))
-    (sealed appendOnly : List String) (minFloors : List (String × Nat))
+    (sealed appendOnly : List String) (minFloors maxCeilings : List (String × Nat))
     (childEntries : List (String × Lean.Json)) (ctx : String) : Except String Unit :=
   match childEntries with
   | [] => .ok ()
   | (k, v) :: rest =>
-      match checkOneSlotPolicyE baseEntries sealed appendOnly minFloors k v ctx with
+      match checkOneSlotPolicyE baseEntries sealed appendOnly minFloors maxCeilings k v ctx with
       | .error err => .error err
-      | .ok () => checkSlotPoliciesE baseEntries sealed appendOnly minFloors rest ctx
+      | .ok () => checkSlotPoliciesE baseEntries sealed appendOnly minFloors maxCeilings rest ctx
 
-private def rawJsonMergeFuel : Nat → Lean.Json → Lean.Json → Lean.Json
-  | 0, _, override => override
-  | fuel + 1, .obj b, .obj o =>
-      let merged :=
-        o.toList.foldl (fun acc (k, v) =>
-          if k == "$sealed" || k == "$appendOnly" || k == "$required" then
-            let prev := jMetaStringList (Lean.Json.mkObj acc) k
-            let next := jMetaStringList (.obj o) k
-            let unioned := dedupStr (prev ++ next)
-            jSetKey acc k (.arr (unioned.map Lean.Json.str).toArray)
-          else if k == "$min" then
-            let prev := jMetaMinMap (Lean.Json.mkObj acc)
-            let next := jMetaMinMap (.obj o)
-            let mergedMins := mergeMinMaps prev next
-            jSetKey acc k (Lean.Json.mkObj (mergedMins.map fun (mk, mv) => (mk, Lean.Json.num mv)))
-          else
-            match jStripTrailingPlus? k, v with
-            | some baseKey, .arr ovs =>
-                match jLookup? acc baseKey with
-                | some (.arr bvs) => jSetKey acc baseKey (.arr (bvs ++ ovs))
-                | some (.obj bm) =>
-                    if (jLookup? bm.toList "$import").isSome then
-                      let prevApp :=
-                        match jLookup? bm.toList "append" with
-                        | some (.arr avs) => avs
-                        | _ => #[]
-                      let nextBm := jSetKey bm.toList "append" (.arr (prevApp ++ ovs))
-                      jSetKey acc baseKey (Lean.Json.mkObj nextBm)
-                    else
-                      jSetKey acc baseKey (.arr ovs)
-                | _ => jSetKey acc baseKey (.arr ovs)
-            | _, _ =>
-                match jLookup? acc k, v with
-                | some (.obj bv), .obj ov =>
-                    jSetKey acc k (rawJsonMergeFuel fuel (.obj bv) (.obj ov))
-                | _, _ => jSetKey acc k v) b.toList
-      Lean.Json.mkObj merged
-  | _ + 1, _, override => override
-
-/-- C4-checked POO prototype merge:
-1. Enforces parent `"$sealed"`, `"$appendOnly"`, and `"$min"` numeric floors.
-2. Resolves `${super.<path>}` and `{"$ref": "super.<path>"}` in `override`
-   against `base` BEFORE merging.
-3. Propagates `"$sealed"`, `"$appendOnly"`, `"$required"` (set union) and
-   `"$min"` (pointwise `max`) monotonically down the prototype chain. -/
-def jsonCheckedMergeE (base override : Lean.Json) (ctx : String) : Except String Lean.Json :=
-  match base, override with
-  | .obj b, .obj o => do
+/-- Recursive C4-checked POO prototype merge:
+1. Enforces parent `"$sealed"`, `"$appendOnly"`, `"$min"`, and `"$max"` at every nesting depth.
+2. Resolves `${super.<path>}` and `{"$ref": "super.<path>"}` in `override` against `base`.
+3. Propagates `"$sealed"`, `"$appendOnly"`, `"$required"` (union), `"$min"` (pointwise `max`),
+   and `"$max"` (pointwise `min`) monotonically down the prototype chain. -/
+def jsonCheckedMergeFuelE : Nat → Lean.Json → Lean.Json → String → Except String Lean.Json
+  | 0, _, override, _ => .ok override
+  | fuel + 1, .obj b, .obj o, ctx => do
+      let base : Lean.Json := .obj b
       let sealed := jMetaStringList base "$sealed"
       let appendOnly := jMetaStringList base "$appendOnly"
       let minFloors := jMetaMinMap base
-      checkSlotPoliciesE b.toList sealed appendOnly minFloors o.toList ctx
+      let maxCeilings := jMetaMaxMap base
+      checkSlotPoliciesE b.toList sealed appendOnly minFloors maxCeilings o.toList ctx
       let resolvedOverride := interpolateProtoPaths "super" base (.obj o)
-      pure (rawJsonMergeFuel 64 base resolvedOverride)
-  | _, other => .ok other
+      match resolvedOverride with
+      | .obj ro =>
+          let merged ← ro.toList.foldlM (fun acc (k, v) =>
+            if k == "$sealed" || k == "$appendOnly" || k == "$required" then
+              let prev := jMetaStringList (Lean.Json.mkObj acc) k
+              let next := jMetaStringList (.obj ro) k
+              let unioned := dedupStr (prev ++ next)
+              .ok (jSetKey acc k (.arr (unioned.map Lean.Json.str).toArray))
+            else if k == "$min" then
+              let prev := jMetaMinMap (Lean.Json.mkObj acc)
+              let next := jMetaMinMap (.obj ro)
+              let mergedMins := mergeMinMaps prev next
+              .ok (jSetKey acc k (Lean.Json.mkObj (mergedMins.map fun (mk, mv) => (mk, Lean.Json.num mv))))
+            else if k == "$max" then
+              let prev := jMetaMaxMap (Lean.Json.mkObj acc)
+              let next := jMetaMaxMap (.obj ro)
+              let mergedMaxs := mergeMaxMaps prev next
+              .ok (jSetKey acc k (Lean.Json.mkObj (mergedMaxs.map fun (mk, mv) => (mk, Lean.Json.num mv))))
+            else
+              match jStripTrailingPlus? k, v with
+              | some baseKey, .arr ovs =>
+                  match jLookup? acc baseKey with
+                  | some (.arr bvs) => .ok (jSetKey acc baseKey (.arr (bvs ++ ovs)))
+                  | some (.obj bm) =>
+                      if (jLookup? bm.toList "$import").isSome then
+                        let prevApp :=
+                          match jLookup? bm.toList "append" with
+                          | some (.arr avs) => avs
+                          | _ => #[]
+                        let nextBm := jSetKey bm.toList "append" (.arr (prevApp ++ ovs))
+                        .ok (jSetKey acc baseKey (Lean.Json.mkObj nextBm))
+                      else .ok (jSetKey acc baseKey (.arr ovs))
+                  | _ => .ok (jSetKey acc baseKey (.arr ovs))
+              | _, _ =>
+                  match jLookup? acc k, v with
+                  | some (.obj bv), .obj ov => do
+                      let sub ← jsonCheckedMergeFuelE fuel (.obj bv) (.obj ov) s!"{ctx}.{k}"
+                      .ok (jSetKey acc k sub)
+                  | _, _ => .ok (jSetKey acc k v)) b.toList
+          .ok (Lean.Json.mkObj merged)
+      | other => .ok other
+  | _ + 1, _, override, _ => .ok override
+
+/-- C4-checked POO prototype merge (depth cap 64, recursive across nested objects). -/
+def jsonCheckedMergeE (base override : Lean.Json) (ctx : String) : Except String Lean.Json :=
+  jsonCheckedMergeFuelE 64 base override ctx
 
 /-- Compose a base-to-child list of JSON prototype layers under C4 contracts
 and `${super.<path>}` delegation. -/
@@ -301,13 +333,26 @@ def validateRequiredSlotsE (obj : Lean.Json) (ctx : String) : Except String Unit
   validateRequiredSlotsListE obj (jMetaStringList obj "$required") ctx
 
 private def protoMetaKeys : List String :=
-  ["extends", "$variants", "$sealed", "$appendOnly", "$required", "$min", "$each"]
+  ["extends", "$variants", "$sealed", "$appendOnly", "$required", "$min", "$max", "$each"]
 
-/-- Strip POO meta-slots (`extends`, `$variants`, `$sealed`, `$appendOnly`,
-`$required`, `$min`, `$each`) after all prototype layers and overrides have
-been checked and merged. -/
+private def stripProtoMetaFuel : Nat → Lean.Json → Lean.Json
+  | 0, j => j
+  | fuel + 1, .obj m =>
+      Lean.Json.mkObj (m.toList.filterMap fun (k, v) =>
+        if protoMetaKeys.contains k then none
+        else some (k, stripProtoMetaFuel fuel v))
+  | fuel + 1, .arr xs => .arr (xs.map (stripProtoMetaFuel fuel))
+  | _ + 1, scalar => scalar
+
+/-- Strip top-level POO meta-slots (`extends`, `$variants`, `$sealed`, `$appendOnly`,
+`$required`, `$min`, `$max`, `$each`) while preserving nested template registries. -/
 def stripProtoMeta (j : Lean.Json) : Lean.Json :=
   jDropKeys j protoMetaKeys
+
+/-- Recursively strip POO meta-slots from an entire materialized JSON tree
+(for clean human/machine inspection dumps after all template expansion completes). -/
+def stripProtoMetaDeep (j : Lean.Json) : Lean.Json :=
+  stripProtoMetaFuel 32 j
 
 /-- Apply `"$each": { "<arraySlot>": <elemProto> }` onto every element of each
 named array slot using full C4 `jsonCheckedMergeE` + `${self.*}` + `$required`
@@ -483,128 +528,14 @@ def applyCheckedOverridesE (overrides : List (String × Lean.Json))
             | none => finalizeProtoInstanceE item s!"{ctx}.{nm}" stripMeta
         | none => finalizeProtoInstanceE item ctx stripMeta
 
-/-! ## 5b. Pure Cross-File `$import` Specification & Projection -/
-
-/-- Parsed specification of a declarative cross-file POO import node:
-`{"$import": "path/to/doc.json#dotted.path", "prefix": "...", "suffix": "...",
-  "append": [...], "dedup": true}`. -/
-structure JsonImportSpec where
-  filePath : String
-  dottedPath? : Option String := none
-  prefixStr : String := ""
-  suffixStr : String := ""
-  appendItems : List Lean.Json := []
-  dedup : Bool := false
-
-/-- Recognize and parse a `{"$import": ...}` JSON object. Returns `none` for
-ordinary JSON values/objects that do not carry `"$import"`, or `some (Except ...)`
-failing closed on malformed import specifications. -/
-def parseJsonImportSpec? (j : Lean.Json) (ctx : String) :
-    Option (Except String JsonImportSpec) :=
-  match j with
-  | .obj m =>
-      match jLookup? m.toList "$import" with
-      | none => none
-      | some (.str rawSpec) =>
-          some <| do
-            let trimmed := rawSpec.trimAscii.toString
-            if trimmed.isEmpty then
-              throw s!"{ctx}: '$import' path must be non-empty"
-            let (filePath, dottedPath?) ←
-              match trimmed.splitOn "#" with
-              | [fp] => pure (fp.trimAscii.toString, none)
-              | [fp, dp] =>
-                  let fpT := fp.trimAscii.toString
-                  let dpT := dp.trimAscii.toString
-                  if fpT.isEmpty || dpT.isEmpty then
-                    throw s!"{ctx}: invalid '$import' reference '{trimmed}'"
-                  pure (fpT, some dpT)
-              | _ => throw s!"{ctx}: '$import' may contain at most one '#' fragment: '{trimmed}'"
-            let pfx ←
-              match jLookup? m.toList "prefix" with
-              | none => pure ""
-              | some (.str s) => pure s
-              | some _ => throw s!"{ctx}: '$import' 'prefix' must be a JSON string"
-            let sfx ←
-              match jLookup? m.toList "suffix" with
-              | none => pure ""
-              | some (.str s) => pure s
-              | some _ => throw s!"{ctx}: '$import' 'suffix' must be a JSON string"
-            let app ←
-              match jLookup? m.toList "append" with
-              | none => pure []
-              | some (.arr xs) => pure xs.toList
-              | some _ => throw s!"{ctx}: '$import' 'append' must be a JSON array"
-            let dedup ←
-              match jLookup? m.toList "dedup" with
-              | none => pure false
-              | some (.bool b) => pure b
-              | some _ => throw s!"{ctx}: '$import' 'dedup' must be a JSON boolean"
-            pure { filePath := filePath, dottedPath? := dottedPath?,
-                   prefixStr := pfx, suffixStr := sfx,
-                   appendItems := app, dedup := dedup }
-      | some _ => some (.error s!"{ctx}: '$import' must be a JSON string")
-  | _ => none
-
-private def dedupJsonList (xs : List Lean.Json) : List Lean.Json :=
-  xs.foldl (fun acc x => if acc.contains x then acc else acc ++ [x]) []
-
-/-- Apply a parsed `JsonImportSpec` projection (`#dotted.path`, `prefix`/`suffix`,
-`append`, `dedup`) to an already-loaded JSON document. Fails closed on missing
-fragment paths or type mismatches. -/
-def applyJsonImportProjectionE (spec : JsonImportSpec) (importedDoc : Lean.Json)
-    (ctx : String) : Except String Lean.Json :=
-  let selectedE : Except String Lean.Json :=
-    match spec.dottedPath? with
-    | none => .ok importedDoc
-    | some dp =>
-        match jGetDottedPath? importedDoc dp with
-        | some v => .ok v
-        | none => .error s!"{ctx}: imported path '{spec.filePath}#{dp}' not found"
-  match selectedE with
-  | .error err => .error err
-  | .ok selected =>
-      let transformedE : Except String Lean.Json :=
-        if spec.prefixStr.isEmpty && spec.suffixStr.isEmpty then
-          .ok selected
-        else
-          match selected with
-          | .str s => .ok (.str (spec.prefixStr ++ s ++ spec.suffixStr))
-          | .arr xs => do
-              let mapped ← xs.toList.mapM fun el =>
-                match el with
-                | .str s => pure (.str (spec.prefixStr ++ s ++ spec.suffixStr))
-                | _ => throw s!"{ctx}: '$import' prefix/suffix requires string array elements"
-              pure (.arr mapped.toArray)
-          | _ => .error s!"{ctx}: '$import' prefix/suffix requires a string or string array"
-      match transformedE with
-      | .error err => .error err
-      | .ok transformed =>
-          let combinedE : Except String Lean.Json :=
-            if spec.appendItems.isEmpty then
-              .ok transformed
-            else
-              match transformed with
-              | .arr xs => .ok (.arr (xs.toList ++ spec.appendItems).toArray)
-              | _ => .error s!"{ctx}: '$import' 'append' requires an imported JSON array"
-          match combinedE with
-          | .error err => .error err
-          | .ok combined =>
-              if spec.dedup then
-                match combined with
-                | .arr xs => .ok (.arr (dedupJsonList xs.toList).toArray)
-                | other => .ok other
-              else
-                .ok combined
-
 /-! ## 6. Kernel-Proved Soundness Theorems (`0 sorryAx`, `0 native_decide`) -/
 
 private theorem checkSlotPoliciesE_rejects_of_entry (baseEntries : List (String × Lean.Json))
-    (sealed appendOnly : List String) (minFloors : List (String × Nat))
+    (sealed appendOnly : List String) (minFloors maxCeilings : List (String × Nat))
     (entries : List (String × Lean.Json)) (ctx k : String) (v : Lean.Json)
     (hMem : (k, v) ∈ entries)
-    (hBad : (checkOneSlotPolicyE baseEntries sealed appendOnly minFloors k v ctx).isOk = false) :
-    (checkSlotPoliciesE baseEntries sealed appendOnly minFloors entries ctx).isOk = false := by
+    (hBad : (checkOneSlotPolicyE baseEntries sealed appendOnly minFloors maxCeilings k v ctx).isOk = false) :
+    (checkSlotPoliciesE baseEntries sealed appendOnly minFloors maxCeilings entries ctx).isOk = false := by
   induction entries with
   | nil => cases hMem
   | cons hd tl ih =>
@@ -613,10 +544,10 @@ private theorem checkSlotPoliciesE_rejects_of_entry (baseEntries : List (String 
       simp only [List.mem_cons] at hMem
       rcases hMem with hEq | hTail
       · cases hEq
-        cases hOne : checkOneSlotPolicyE baseEntries sealed appendOnly minFloors k v ctx with
+        cases hOne : checkOneSlotPolicyE baseEntries sealed appendOnly minFloors maxCeilings k v ctx with
         | error _ => rfl
         | ok _ => rw [hOne] at hBad; cases hBad
-      · cases checkOneSlotPolicyE baseEntries sealed appendOnly minFloors k' v' ctx with
+      · cases checkOneSlotPolicyE baseEntries sealed appendOnly minFloors maxCeilings k' v' ctx with
         | error _ => rfl
         | ok _ => exact ih hTail
 
@@ -630,17 +561,17 @@ theorem jsonCheckedMergeE_rejects_sealed_override
     (hSealed : (jMetaStringList (.obj b) "$sealed").contains k = true) :
     (jsonCheckedMergeE (.obj b) (.obj o) ctx).isOk = false := by
   have hOne : (checkOneSlotPolicyE b.toList (jMetaStringList (.obj b) "$sealed")
-      (jMetaStringList (.obj b) "$appendOnly") (jMetaMinMap (.obj b)) k v ctx).isOk = false := by
+      (jMetaStringList (.obj b) "$appendOnly") (jMetaMinMap (.obj b)) (jMetaMaxMap (.obj b)) k v ctx).isOk = false := by
     unfold checkOneSlotPolicyE
     rw [hNotMeta]
     simp only [Bool.false_eq_true, ↓reduceIte, hNoPlus, hSealed]
     rfl
-  unfold jsonCheckedMergeE
+  unfold jsonCheckedMergeE jsonCheckedMergeFuelE
   have hChk := checkSlotPoliciesE_rejects_of_entry b.toList
     (jMetaStringList (.obj b) "$sealed") (jMetaStringList (.obj b) "$appendOnly")
-    (jMetaMinMap (.obj b)) o.toList ctx k v hMem hOne
+    (jMetaMinMap (.obj b)) (jMetaMaxMap (.obj b)) o.toList ctx k v hMem hOne
   cases h : checkSlotPoliciesE b.toList (jMetaStringList (.obj b) "$sealed")
-      (jMetaStringList (.obj b) "$appendOnly") (jMetaMinMap (.obj b)) o.toList ctx with
+      (jMetaStringList (.obj b) "$appendOnly") (jMetaMinMap (.obj b)) (jMetaMaxMap (.obj b)) o.toList ctx with
   | ok _ => rw [h] at hChk; cases hChk
   | error _ => simp [h, bind, Except.bind, Except.isOk, Except.toBool]
 
@@ -655,17 +586,17 @@ theorem jsonCheckedMergeE_rejects_appendOnly_replace
     (hPresent : (jLookup? b.toList k).isSome = true) :
     (jsonCheckedMergeE (.obj b) (.obj o) ctx).isOk = false := by
   have hOne : (checkOneSlotPolicyE b.toList (jMetaStringList (.obj b) "$sealed")
-      (jMetaStringList (.obj b) "$appendOnly") (jMetaMinMap (.obj b)) k v ctx).isOk = false := by
+      (jMetaStringList (.obj b) "$appendOnly") (jMetaMinMap (.obj b)) (jMetaMaxMap (.obj b)) k v ctx).isOk = false := by
     unfold checkOneSlotPolicyE
     rw [hNotMeta]
     simp only [Bool.false_eq_true, ↓reduceIte, hNoPlus, hApp, hPresent, Bool.and_true]
     cases (jMetaStringList (.obj b) "$sealed").contains k <;> rfl
-  unfold jsonCheckedMergeE
+  unfold jsonCheckedMergeE jsonCheckedMergeFuelE
   have hChk := checkSlotPoliciesE_rejects_of_entry b.toList
     (jMetaStringList (.obj b) "$sealed") (jMetaStringList (.obj b) "$appendOnly")
-    (jMetaMinMap (.obj b)) o.toList ctx k v hMem hOne
+    (jMetaMinMap (.obj b)) (jMetaMaxMap (.obj b)) o.toList ctx k v hMem hOne
   cases h : checkSlotPoliciesE b.toList (jMetaStringList (.obj b) "$sealed")
-      (jMetaStringList (.obj b) "$appendOnly") (jMetaMinMap (.obj b)) o.toList ctx with
+      (jMetaStringList (.obj b) "$appendOnly") (jMetaMinMap (.obj b)) (jMetaMaxMap (.obj b)) o.toList ctx with
   | ok _ => rw [h] at hChk; cases hChk
   | error _ => simp [h, bind, Except.bind, Except.isOk, Except.toBool]
 
@@ -682,7 +613,7 @@ theorem jsonCheckedMergeE_rejects_below_min
     (hLt : n < floor) :
     (jsonCheckedMergeE (.obj b) (.obj o) ctx).isOk = false := by
   have hOne : (checkOneSlotPolicyE b.toList (jMetaStringList (.obj b) "$sealed")
-      (jMetaStringList (.obj b) "$appendOnly") (jMetaMinMap (.obj b)) k v ctx).isOk = false := by
+      (jMetaStringList (.obj b) "$appendOnly") (jMetaMinMap (.obj b)) (jMetaMaxMap (.obj b)) k v ctx).isOk = false := by
     unfold checkOneSlotPolicyE
     rw [hNotMeta]
     simp only [Bool.false_eq_true, ↓reduceIte, hNoPlus, hFloor, hVal, hLt]
@@ -690,12 +621,48 @@ theorem jsonCheckedMergeE_rejects_below_min
     | true => rfl
     | false =>
         cases ((jMetaStringList (.obj b) "$appendOnly").contains k && (jLookup? b.toList k).isSome) <;> rfl
-  unfold jsonCheckedMergeE
+  unfold jsonCheckedMergeE jsonCheckedMergeFuelE
   have hChk := checkSlotPoliciesE_rejects_of_entry b.toList
     (jMetaStringList (.obj b) "$sealed") (jMetaStringList (.obj b) "$appendOnly")
-    (jMetaMinMap (.obj b)) o.toList ctx k v hMem hOne
+    (jMetaMinMap (.obj b)) (jMetaMaxMap (.obj b)) o.toList ctx k v hMem hOne
   cases h : checkSlotPoliciesE b.toList (jMetaStringList (.obj b) "$sealed")
-      (jMetaStringList (.obj b) "$appendOnly") (jMetaMinMap (.obj b)) o.toList ctx with
+      (jMetaStringList (.obj b) "$appendOnly") (jMetaMinMap (.obj b)) (jMetaMaxMap (.obj b)) o.toList ctx with
+  | ok _ => rw [h] at hChk; cases hChk
+  | error _ => simp [h, bind, Except.bind, Except.isOk, Except.toBool]
+
+/-- C4 Monotonic Numeric Ceiling Theorem 3b: setting a slot above its parent
+`"$max"` ceiling in any child prototype or AI-agent overlay ALWAYS fails closed. -/
+theorem jsonCheckedMergeE_rejects_above_max
+    (b o : Std.TreeMap.Raw String Lean.Json compare) (ctx k : String) (v : Lean.Json)
+    (cap n : Nat)
+    (hMem : (k, v) ∈ o.toList)
+    (hNotMeta : isProtoPolicyMetaKey k = false)
+    (hNoPlus : jStripTrailingPlus? k = none)
+    (hCap : lookupMin? (jMetaMaxMap (.obj b)) k = some cap)
+    (hVal : jNatOfJson? v = some n)
+    (hGt : n > cap) :
+    (jsonCheckedMergeE (.obj b) (.obj o) ctx).isOk = false := by
+  have hOne : (checkOneSlotPolicyE b.toList (jMetaStringList (.obj b) "$sealed")
+      (jMetaStringList (.obj b) "$appendOnly") (jMetaMinMap (.obj b)) (jMetaMaxMap (.obj b)) k v ctx).isOk = false := by
+    unfold checkOneSlotPolicyE
+    rw [hNotMeta]
+    simp only [Bool.false_eq_true, ↓reduceIte, hNoPlus, hCap, hVal, hGt]
+    cases (jMetaStringList (.obj b) "$sealed").contains k with
+    | true => rfl
+    | false =>
+        cases ((jMetaStringList (.obj b) "$appendOnly").contains k && (jLookup? b.toList k).isSome) with
+        | true => rfl
+        | false =>
+            cases lookupMin? (jMetaMinMap (.obj b)) k with
+            | none => rfl
+            | some floor =>
+                by_cases hLt : n < floor <;> simp [hLt] <;> rfl
+  unfold jsonCheckedMergeE jsonCheckedMergeFuelE
+  have hChk := checkSlotPoliciesE_rejects_of_entry b.toList
+    (jMetaStringList (.obj b) "$sealed") (jMetaStringList (.obj b) "$appendOnly")
+    (jMetaMinMap (.obj b)) (jMetaMaxMap (.obj b)) o.toList ctx k v hMem hOne
+  cases h : checkSlotPoliciesE b.toList (jMetaStringList (.obj b) "$sealed")
+      (jMetaStringList (.obj b) "$appendOnly") (jMetaMinMap (.obj b)) (jMetaMaxMap (.obj b)) o.toList ctx with
   | ok _ => rw [h] at hChk; cases hChk
   | error _ => simp [h, bind, Except.bind, Except.isOk, Except.toBool]
 
@@ -735,34 +702,5 @@ theorem linearizeProtoOrderE_rejects_unknown (env : List (String × Lean.Json))
   unfold linearizeProtoOrderE
   rw [hNotVis, hNone]
   rfl
-
-/-- Cross-File `$import` Fail-Closed Theorem: importing a `#dotted.path` that
-does not exist in the target document ALWAYS fails closed. -/
-theorem applyJsonImportProjectionE_rejects_missing_path (spec : JsonImportSpec)
-    (doc : Lean.Json) (ctx dp : String)
-    (hPath : spec.dottedPath? = some dp)
-    (hMiss : jGetDottedPath? doc dp = none) :
-    (applyJsonImportProjectionE spec doc ctx).isOk = false := by
-  unfold applyJsonImportProjectionE
-  simp [hPath, hMiss, Except.isOk, Except.toBool]
-
-/-- Cross-File `$import` Prefix Preservation Theorem: importing a string slot
-with `prefix`/`suffix` and empty `append` returns the exact prefixed string. -/
-theorem applyJsonImportProjectionE_preserves_prefix_str (spec : JsonImportSpec)
-    (doc : Lean.Json) (ctx dp val : String)
-    (hPath : spec.dottedPath? = some dp)
-    (hFound : jGetDottedPath? doc dp = some (.str val))
-    (hApp : spec.appendItems = [])
-    (hNoDedup : spec.dedup = false) :
-    applyJsonImportProjectionE spec doc ctx =
-      .ok (.str (spec.prefixStr ++ val ++ spec.suffixStr)) := by
-  unfold applyJsonImportProjectionE
-  by_cases hEmp : (spec.prefixStr.isEmpty && spec.suffixStr.isEmpty) = true
-  · have hP : spec.prefixStr = "" :=
-      String.isEmpty_iff.mp ((Bool.and_eq_true _ _).mp hEmp).1
-    have hS : spec.suffixStr = "" :=
-      String.isEmpty_iff.mp ((Bool.and_eq_true _ _).mp hEmp).2
-    simp [hPath, hFound, hApp, hNoDedup, hP, hS]
-  · simp [hPath, hFound, hApp, hNoDedup, hEmp]
 
 end LeanPoo.Verification

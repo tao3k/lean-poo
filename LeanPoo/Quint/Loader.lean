@@ -175,6 +175,7 @@ structure QntModuleInfo where
   positiveStepAction? : Option String := none
   inlineMutantSteps : List String := []
   localImports : List String := []
+  externalImports : List (String × String) := []
   hasExternalImport : Bool := false
   vars : List String := []
   testRuns : List String := []
@@ -204,9 +205,10 @@ def isNegativeModuleName (name : String) : Bool :=
 candidate (excluding `invalid` and ALL_CAPS configuration constants). -/
 def isInvariantIdent (name : String) : Bool :=
   if name.isEmpty || name == "invalid" then false
-  else if name == "inv" || name == "safety" || name == "Safety" || name == "allSafe" then true
+  else if name == "inv" || name == "safety" || name == "Safety" || name == "allSafe" ||
+          name == "allInvs" || name == "AllInvs" || name == "all_invs" || name == "inv_all" then true
   else if name.startsWith "inv" || name.startsWith "Inv" then true
-  else if name.endsWith "Inv" || name.endsWith "Invariant" || name.endsWith "Invariants" then true
+  else if name.endsWith "Inv" || name.endsWith "Invs" || name.endsWith "Invariant" || name.endsWith "Invariants" then true
   else false
 
 /-- True iff `name` is an accepted positive step-action alias when `action step`
@@ -229,7 +231,7 @@ def isInlineMutantStepName (name : String) : Bool :=
 invariants. -/
 private def masterInvariantPriority : List String :=
   [ "invAll", "InvAll", "invAllSafety", "invMaster", "inv_all", "invAllSafe", "invSafeAll",
-    "allSafetyInvariants", "allInvariants", "AllInvariants",
+    "allInvs", "AllInvs", "all_invs", "allSafetyInvariants", "allInvariants", "AllInvariants",
     "noDeadlockOrRaceInv", "InvSafe", "Safety", "safetyInv", "safetyInvariant", "allSafe", "inv" ]
 
 /-- Select the canonical master invariant from a list of candidate names. -/
@@ -252,6 +254,7 @@ private def analyzeModuleBytes (modName : String) (bs : ByteArray) (lo hi : Nat)
     let mut positiveStepAction? : Option String := none
     let mut inlineMutantSteps : Array String := #[]
     let mut localImports : Array String := #[]
+    let mut externalImports : Array (String × String) := #[]
     let mut hasExternalImport := false
     let mut vars : Array String := #[]
     let mut testRuns : Array String := #[]
@@ -338,10 +341,14 @@ private def analyzeModuleBytes (modName : String) (bs : ByteArray) (lo hi : Nat)
           let mut p := afterImp
           let mut pDepth : Nat := 0
           let mut sawFrom := false
+          let mut fromPath : String := ""
           while p < n do
             let ch := bs.get! p
             if ch == 34 then
-              p := skipStringLitB bs p
+              let nextP := skipStringLitB bs p
+              if sawFrom && fromPath.isEmpty && nextP >= p + 2 then
+                fromPath := String.fromUTF8! (bs.extract (p + 1) (nextP - 1))
+              p := nextP
             else if ch == 40 then
               pDepth := pDepth + 1
               p := p + 1
@@ -359,6 +366,10 @@ private def analyzeModuleBytes (modName : String) (bs : ByteArray) (lo hi : Nat)
               p := p + 1
           if sawFrom then
             hasExternalImport := true
+            if !impMod.isEmpty && !fromPath.isEmpty then
+              let pair := (impMod, fromPath)
+              if !externalImports.contains pair then
+                externalImports := externalImports.push pair
           else if !impMod.isEmpty then
             localImports := pushUnique localImports impMod
           prevTok := ""
@@ -376,6 +387,7 @@ private def analyzeModuleBytes (modName : String) (bs : ByteArray) (lo hi : Nat)
       positiveStepAction? := positiveStepAction?
       inlineMutantSteps := inlineMutantSteps.toList
       localImports := localImports.toList
+      externalImports := externalImports.toList
       hasExternalImport := hasExternalImport
       vars := vars.toList
       testRuns := testRuns.toList
@@ -611,6 +623,80 @@ def loadQuintFile (rootDir relPath : String) : IO QntFileAnalysis := do
     else System.FilePath.mk rootDir / p
   let src ← IO.FS.readFile fullPath
   pure (scanQuintSource norm src)
+
+private def resolveRelativeQntPath (fromFileRel importSpec : String) : String :=
+  let withExt := if importSpec.endsWith ".qnt" then importSpec else importSpec ++ ".qnt"
+  let baseDir := (System.FilePath.mk fromFileRel).parent.getD (System.FilePath.mk ".")
+  let cleaned := if withExt.startsWith "./" then (withExt.drop 2).toString else withExt
+  let joined :=
+    if baseDir.toString.isEmpty || baseDir.toString == "." then cleaned
+    else s!"{baseDir}/{cleaned}"
+  normalizeRelPath joined
+
+/-- Read a `.qnt` file and resolve external `import <mod>.* from "<path>"` inheritance
+for `.extension` modules with `stepNeg_*` inline mutants. -/
+def loadQuintFileResolved (rootDir relPath : String) : IO QntFileAnalysis := do
+  let analysis ← loadQuintFile rootDir relPath
+  let mut resolvedMods : List QntModuleInfo := []
+  for m in analysis.modules do
+    if m.externalImports.isEmpty || m.inlineMutantSteps.isEmpty then
+      resolvedMods := resolvedMods ++ [m]
+    else
+      let mut effInit := m.hasInit
+      let mut effInvs := m.invariants
+      for (impMod, fromPath) in m.externalImports do
+        let targetRel := resolveRelativeQntPath analysis.relPath fromPath
+        try
+          let targetA ← loadQuintFile rootDir targetRel
+          if let some bm := targetA.modules.find? (fun x => x.name == impMod) then
+            let closure := resolveTransitiveClosure targetA.modules bm
+            if closure.any QntModuleInfo.hasInit then effInit := true
+            for c in closure do
+              for iv in c.invariants do
+                if !effInvs.contains iv then
+                  effInvs := effInvs ++ [iv]
+        catch _ => pure ()
+      resolvedMods := resolvedMods ++ [{ m with hasInit := effInit, invariants := effInvs }]
+  pure { analysis with modules := resolvedMods }
+
+/-- Declarative descriptor for fail-closed disk-parity verification of an
+`.extension` prototype against its on-disk base `.qnt` module. -/
+structure ExtensionParitySpec where
+  relPath        : String
+  moduleName     : String
+  baseRelPath    : String
+  baseModuleName : String
+  baseInvName    : String
+  baseVars       : List String
+  stepNegActions : List String := []
+  deriving DecidableEq, Repr
+
+/-- Fail-closed disk parity verifier for `.extension` specs against their base `.qnt` files. -/
+def checkExtensionDiskParityIO (rootDir : String) (specs : List ExtensionParitySpec) :
+    IO (Except String (Nat × Nat)) := do
+  let mut errors : List String := []
+  let mut totalVars : Nat := 0
+  let mut totalNegs : Nat := 0
+  for ext in specs do
+    let analysis ← loadQuintFile rootDir ext.baseRelPath
+    match analysis.modules.find? (fun m => m.name == ext.baseModuleName) with
+    | none =>
+        errors := errors ++ [s!"{ext.relPath}: base module '{ext.baseModuleName}' not found in {ext.baseRelPath}"]
+    | some bm =>
+        let missingVars := bm.vars.filter (fun v => !ext.baseVars.contains v)
+        if !missingVars.isEmpty then
+          errors := errors ++ [s!"{ext.relPath}: unframed base vars in {ext.baseRelPath}::{ext.baseModuleName}: {missingVars}"]
+        let extraVars := ext.baseVars.filter (fun v => !bm.vars.contains v)
+        if !extraVars.isEmpty then
+          errors := errors ++ [s!"{ext.relPath}: stale base vars no longer in {ext.baseRelPath}::{ext.baseModuleName}: {extraVars}"]
+        if !bm.invariants.contains ext.baseInvName then
+          errors := errors ++ [s!"{ext.relPath}: base invariant '{ext.baseInvName}' not found in {ext.baseRelPath}::{ext.baseModuleName} (found: {bm.invariants})"]
+        totalVars := totalVars + bm.vars.length
+        totalNegs := totalNegs + ext.stepNegActions.length
+  if errors.isEmpty then
+    pure (.ok (totalVars, totalNegs))
+  else
+    pure (.error (String.intercalate "\n" errors))
 
 /-- Recursively discover all `.qnt` files under `dirRelPath` (sorted
 deterministically, skipping hidden dot-directories). -/

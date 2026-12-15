@@ -814,6 +814,7 @@
   "LeanPoo/Quint/Cache.lean",
   "LeanPoo/Quint/Emit.lean",
   "LeanPoo/Quint/Loader.lean",
+  "LeanPoo/Quint/Policy.lean",
   "LeanPoo/Quint/Runner.lean",
   "LeanPoo/Quint/Spec.lean",
   "LeanPoo/Slots.lean",

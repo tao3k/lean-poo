@@ -1,4 +1,5 @@
 import LeanPoo.Verification.JsonProto
+import LeanPoo.Verification.JsonProtoIO
 import LeanPoo.Verification.ManifestProto
 import LeanPoo.Verification.RefinementPremises
 
@@ -259,10 +260,25 @@ private def sampleUnifiedSuiteJson : String :=
   !(scanProsePatternsOnText ["source premise", "assumed externally"] "// Still transfer is a source premise.\n").isEmpty &&
   (scanProsePatternsOnText ["source premise", "assumed externally"] "// Explicitly verified via p9a.\n").isEmpty
 
--- 12. Axiom hygiene audit for all JsonProto, RefinementPremises, LockOrderModel, & ContractClosureModel kernel theorems (0 sorryAx, 0 native_decide)
+-- 12. Red-team: recursive nested C4 `$sealed`, `$min`, and `$max` ceiling enforcement MUST fail closed!
+#guard
+  let base := Lean.Json.parse
+    "{\"runner\":{\"workers\":4,\"maxJobRssMb\":1024,\"cacheDir\":\".cache/q\",\"$sealed\":[\"cacheDir\"],\"$min\":{\"workers\":2},\"$max\":{\"maxJobRssMb\":2048}}}" |>.toOption.get!
+  let okOv := Lean.Json.parse
+    "{\"runner\":{\"workers\":6,\"maxJobRssMb\":1536,\"$max\":{\"maxJobRssMb\":1800}}}" |>.toOption.get!
+  let badSeal := Lean.Json.parse "{\"runner\":{\"cacheDir\":\"/tmp/bypass\"}}" |>.toOption.get!
+  let badMin := Lean.Json.parse "{\"runner\":{\"workers\":1}}" |>.toOption.get!
+  let badMax := Lean.Json.parse "{\"runner\":{\"maxJobRssMb\":4096}}" |>.toOption.get!
+  (jsonCheckedMergeE base okOv "ok").isOk &&
+  !(jsonCheckedMergeE base badSeal "badSeal").isOk &&
+  !(jsonCheckedMergeE base badMin "badMin").isOk &&
+  !(jsonCheckedMergeE base badMax "badMax").isOk
+
+-- 13. Axiom hygiene audit for all JsonProto, RefinementPremises, LockOrderModel, & ContractClosureModel kernel theorems (0 sorryAx, 0 native_decide)
 #print axioms LeanPoo.Verification.jsonCheckedMergeE_rejects_sealed_override
 #print axioms LeanPoo.Verification.jsonCheckedMergeE_rejects_appendOnly_replace
 #print axioms LeanPoo.Verification.jsonCheckedMergeE_rejects_below_min
+#print axioms LeanPoo.Verification.jsonCheckedMergeE_rejects_above_max
 #print axioms LeanPoo.Verification.validateRequiredSlotsListE_rejects_missing
 #print axioms LeanPoo.Verification.linearizeProtoOrderE_rejects_cycle
 #print axioms LeanPoo.Verification.linearizeProtoOrderE_rejects_unknown

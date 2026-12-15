@@ -1,5 +1,6 @@
 import LeanPoo.Quint.Emit
 import LeanPoo.Quint.Loader
+import LeanPoo.Quint.Policy
 import LeanPoo.Verification.LeanDag
 import LeanPoo.Verification.Conformance
 import LeanPoo.Functional.EmpiricalRefutation
@@ -508,6 +509,65 @@ private def sampleVacuousReceipt : LeanPoo.Functional.EmpiricalRefutation.Refuta
 #guard sampleCodeBoundProto.obligation.dischargedBy sampleValidReceipt "digest-v1" == true
 #guard sampleExtendedProto.obligation.dischargedBy sampleValidReceipt "digest-v1" == false
 
+-- 12. First-class `.extension` POO combinators, `allInvs` detection, `externalImports` scanning, & JSON-POO `QuintSuitePolicy`
+#guard
+  let extSpec :=
+    QntSpec.stack
+      [ QntSpec.addFaultRefutation
+          { name := "buggy_fault", guards := [.var "ok"], updates := [("ok", .bool false)] }
+          "allInvs" [] "refuteBugTest" (some "stepNeg_bug"),
+        QntSpec.addLifecycleRun "posTest" [.step] "allInvs" ]
+      (QntSpec.inheritFromFile "sample_ext" "./sample_base" "sample_base" ["ok", "count"])
+  let emitted := extSpec.emitModule
+  let scanned := LeanPoo.Quint.scanQuintSource "dir/sample_ext.qnt" emitted
+  let modOk :=
+    match scanned.modules with
+    | [m] =>
+        (m.externalImports == [("sample_base", "./sample_base")]) &&
+        (m.inlineMutantSteps == ["stepNeg_bug"]) &&
+        (m.testRuns == ["posTest", "refuteBugTest"])
+    | _ => false
+  let invOk :=
+    LeanPoo.Quint.isInvariantIdent "allInvs" &&
+    (LeanPoo.Quint.pickMasterInvariant ["invSub", "allInvs"] == some "allInvs")
+  modOk && invOk
+
+#guard
+  let polJson :=
+    "{" ++
+    "\"defaultProfile\":\"balanced\"," ++
+    "\"noisePolicy\":\"quarantine-exploratory\"," ++
+    "\"scanRoots\":[\"modern-design\"]," ++
+    "\"profiles\":{" ++
+      "\"deep-io\":{\"extends\":\"aggressive\",\"simSamples\":30000,\"includeTlc\":true}" ++
+    "}," ++
+    "\"ruleTemplates\":{" ++
+      "\"critical\":{\"tier\":\"blocking\",\"$sealed\":[\"tier\"],\"$min\":{\"simSamples\":2000}}" ++
+    "}," ++
+    "\"rules\":[" ++
+      "{\"extends\":\"critical\",\"name\":\"io-deep\",\"match\":\"io-reactor\",\"profile\":\"deep-io\",\"simSamples\":40000}," ++
+      "{\"name\":\"exp-hunt\",\"match\":\"gc-pacing\",\"simSamples\":15000,\"tier\":\"exploratory\"}" ++
+    "]" ++
+    "}"
+  match LeanPoo.Quint.parseQuintSuitePolicyE polJson with
+  | .ok pol =>
+      let bal := (pol.profiles.find? fun kv => kv.1 == "balanced").map Prod.snd |>.get!
+      let (ioProf, ioTier, ioEn, _) := pol.resolveEffective bal "modern-design/io-reactor/q.qnt" "io_mod"
+      let (gcProf, gcTier, _, _) := pol.resolveEffective bal "modern-design/gc-pacing/q.qnt" "gc_mod"
+      let (otherProf, otherTier, _, _) := pol.resolveEffective bal "modern-design/other/q.qnt" "other_mod"
+      ioEn && ioProf.simSamples == 40000 && ioProf.includeTlc && ioTier == .blocking &&
+      gcProf.simSamples == 15000 && gcTier == .exploratory &&
+      otherProf.simSamples == 2000 && otherTier == .blocking
+  | .error _ => false
+
+-- Red-team: unknown defaultProfile, missing defaultProfile, unknown typo key, and `$min` violation MUST all fail closed!
+#guard (LeanPoo.Quint.parseQuintSuitePolicyE "{\"defaultProfile\":\"nonexistent\"}").isOk == false
+#guard (LeanPoo.Quint.parseQuintSuitePolicyE "{}").isOk == false
+#guard (LeanPoo.Quint.parseQuintSuitePolicyE "{\"defaultProfile\":\"balanced\",\"typoKey\":1}").isOk == false
+#guard
+  (LeanPoo.Quint.parseQuintSuitePolicyE
+    "{\"defaultProfile\":\"balanced\",\"ruleTemplates\":{\"c\":{\"$min\":{\"simSamples\":2000}}},\"rules\":[{\"extends\":\"c\",\"match\":\"io\",\"simSamples\":100}]}").isOk == false
+
 #print axioms beginAcquire_frame_disjoint
 #print axioms mutantForgetOddSeq_preserves_oracle
 #print axioms product_ledger_actions_frame_audit_vars
@@ -520,6 +580,14 @@ private def sampleVacuousReceipt : LeanPoo.Functional.EmpiricalRefutation.Refuta
 #print axioms LeanPoo.Quint.quint_cache_invalidated_by_step_change
 #print axioms LeanPoo.Quint.jobGuard_trace_sound
 #print axioms LeanPoo.Quint.QntArtifact.toCheckJobs_extension_companions_len
+#print axioms LeanPoo.Quint.QntSpec.addExtensionStepMutant_oraclePreserving
+#print axioms LeanPoo.Quint.QntSpec.addFaultRefutation_oraclePreserving
+#print axioms LeanPoo.Quint.QntSpec.addLifecycleRun_oraclePreserving
+#print axioms LeanPoo.Quint.QntSpec.emittedFrameVars_extension_covers_baseVars
+#print axioms LeanPoo.Quint.triageQuintOutcomes_blocking_failure_fails
+#print axioms LeanPoo.Quint.triageQuintOutcomes_quarantine_ignores_exploratory
+#print axioms LeanPoo.Quint.resolveEffective_no_rules_preserves_base
+#print axioms LeanPoo.Quint.policyRule_empty_matches_all
 #print axioms LeanPoo.Verification.lean_cache_admitted_reuse
 #print axioms LeanPoo.Verification.lean_cache_invalidated_by_source_change
 #print axioms LeanPoo.Verification.lean_cache_invalidated_by_deps_change
