@@ -1,5 +1,6 @@
 import LeanPoo.Verification.Feature
 import LeanPoo.Verification.AdaptiveProfile
+import LeanPoo.Verification.LockOrderModel
 import Lean.Data.Json
 
 /-!
@@ -51,6 +52,8 @@ inductive PremiseRuleKind where
       (forbiddenTokens : List String)
       (windowLines : Nat)
       (commentPrefixes : List String)
+  | lockOrderDag
+      (hierarchy : LockHierarchySpec)
   deriving DecidableEq, Repr
 
 /-- Canonical tag for `PremiseRuleKind`. -/
@@ -59,6 +62,7 @@ def PremiseRuleKind.tag : PremiseRuleKind → String
   | .closedRegistry .. => "closedRegistry"
   | .requireAllTokens .. => "requireAllTokens"
   | .forbidSequenceAfter .. => "forbidSequenceAfter"
+  | .lockOrderDag .. => "lockOrderDag"
 
 /-- Declarative specification of one whole-codebase refinement premise rule. -/
 structure PremiseRuleSpec where
@@ -306,6 +310,10 @@ def evalPremiseRuleOnFile (rule : PremiseRuleSpec) (relPath content : String) :
   | .forbidSequenceAfter trigger resetTrigger forbiddenTokens windowLines commentPrefixes =>
       forbidSequenceAfterGo rule.name relPath trigger resetTrigger forbiddenTokens
         windowLines commentPrefixes 0 (numberedLines content)
+  | .lockOrderDag spec =>
+      (evalLockOrderOnFile spec relPath content).map fun f =>
+        { ruleName := rule.name, filePath := f.filePath,
+          lineNumber := f.lineNumber, detail := f.detail }
 
 /-- Check that every token in `requiredTokens` occurs in AT LEAST ONE region
 extracted across `files` (used by `requireAllTokens` with `"scope": "acrossFiles"`
@@ -536,6 +544,9 @@ def parsePremiseRuleJsonE (obj : Lean.Json) (idx : Nat) : Except String PremiseR
           | .error _ => throw s!"{rctx}: missing or invalid positive integer 'windowLines'"
         let cmts ← pStrArrE obj "commentPrefixes" rctx false
         pure (.forbidSequenceAfter trig rst forb win cmts)
+    | "lockOrderDag" => do
+        let h ← parseLockHierarchySpecE obj rctx
+        pure (.lockOrderDag h)
     | other => throw s!"{rctx}: unknown premise rule kind '{other}'"
   pure { name := name, domain := domain, roots := roots, suffixes := suffixes,
          excludeSubstrings := excludes, tier := tier, kind := kind }

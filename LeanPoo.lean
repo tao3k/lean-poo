@@ -492,5 +492,6 @@ import LeanPoo.Verification.Conformance
 import LeanPoo.Verification.ReceiptBridge
 import LeanPoo.Verification.SourceMutation
 import LeanPoo.Verification.Discovery
+import LeanPoo.Verification.LockOrderModel
 import LeanPoo.Verification.RefinementPremisesModel
 import LeanPoo.Verification.RefinementPremises

@@ -175,7 +175,29 @@ private def sampleUnifiedSuiteJson : String :=
     [("lib/a.c", "void sym_one(void) {}"), ("lib/b.c", "void other(void) {}")]
   rrPass.passed && !rrFail.passed
 
--- 8. Axiom hygiene audit for all JsonProto & RefinementPremises kernel theorems (0 sorryAx, 0 native_decide)
+-- 8. Static `lockOrderDag` catches BOTH lock-order inversion AND blocking-under-lock while accepting valid DAG order
+#guard
+  let spec : LockHierarchySpec :=
+    { locks :=
+        [ { name := "condvar", rank := 3, acquireTokens := ["lock_cv("], releaseTokens := ["unlock_cv("], noBlock := true }
+        , { name := "thread", rank := 4, acquireTokens := ["lock_th("], releaseTokens := ["unlock_th("], noBlock := true }
+        , { name := "proc", rank := 5, acquireTokens := ["lock_proc("], releaseTokens := ["unlock_proc("], noBlock := true }
+        ]
+      blockingTokens := ["kevent("]
+      scopeResetTokens := ["void fn_"]
+      commentPrefixes := ["//"] }
+  let rule : PremiseRuleSpec :=
+    { name := "lo-test", domain := "lock", roots := ["lib"],
+      suffixes := [".c"], tier := .blocking, kind := .lockOrderDag spec }
+  let goodSrc := "void fn_ok() {\n  lock_cv(c);\n  lock_th(t);\n  unlock_th(t);\n  unlock_cv(c);\n  kevent(kq);\n}\n"
+  let invSrc := "void fn_bad_inv() {\n  lock_proc(p);\n  lock_th(t);\n  unlock_th(t);\n  unlock_proc(p);\n}\n"
+  let blkSrc := "void fn_bad_blk() {\n  lock_proc(p);\n  kevent(kq);\n  unlock_proc(p);\n}\n"
+  let rrOk := evalPremiseRuleOnFiles rule [("lib/ok.c", goodSrc)]
+  let rrInv := evalPremiseRuleOnFiles rule [("lib/inv.c", invSrc)]
+  let rrBlk := evalPremiseRuleOnFiles rule [("lib/blk.c", blkSrc)]
+  rrOk.passed && !rrInv.passed && !rrBlk.passed
+
+-- 9. Axiom hygiene audit for all JsonProto, RefinementPremises, & LockOrderModel kernel theorems (0 sorryAx, 0 native_decide)
 #print axioms LeanPoo.Verification.jsonCheckedMergeE_rejects_sealed_override
 #print axioms LeanPoo.Verification.jsonCheckedMergeE_rejects_appendOnly_replace
 #print axioms LeanPoo.Verification.jsonCheckedMergeE_rejects_below_min
@@ -185,5 +207,8 @@ private def sampleUnifiedSuiteJson : String :=
 #print axioms LeanPoo.Verification.applyJsonImportProjectionE_rejects_missing_path
 #print axioms LeanPoo.Verification.applyJsonImportProjectionE_preserves_prefix_str
 #print axioms LeanPoo.Verification.checkRequiredTokensAcrossRegions_rejects_missing
+#print axioms LeanPoo.Verification.lockGraph_strict_rank_acyclic
+#print axioms LeanPoo.Verification.checkAcquireAgainstHeld_rejects_inversion
+#print axioms LeanPoo.Verification.checkBlockingAgainstHeld_rejects_noBlock
 
 end Tests.JsonProtoAndPremises

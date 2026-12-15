@@ -830,6 +830,7 @@
   "LeanPoo/Verification/JsonProtoIO.lean",
   "LeanPoo/Verification/LeanDag.lean",
   "LeanPoo/Verification/LeanDagModel.lean",
+  "LeanPoo/Verification/LockOrderModel.lean",
   "LeanPoo/Verification/Manifest.lean",
   "LeanPoo/Verification/ManifestProto.lean",
   "LeanPoo/Verification/ProbeAttestation.lean",
