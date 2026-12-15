@@ -227,7 +227,39 @@ private def sampleUnifiedSuiteJson : String :=
       | _ => false
   | .error _ => false
 
--- 10. Axiom hygiene audit for all JsonProto, RefinementPremises, & LockOrderModel kernel theorems (0 sorryAx, 0 native_decide)
+-- 10. Exhaustive `callsiteMustGuard` catches unguarded nullable borrow while accepting guarded calls
+#guard
+  let spec : CallsiteGuardSpec :=
+    { calleeTokens := ["device_borrow("]
+      guardTokens := ["== NULL", "!= NULL"]
+      windowLines := 3
+      excludeLineTokens := ["Device *device_borrow("]
+      scopeResetTokens := ["}"]
+      commentPrefixes := ["//"] }
+  let rule : PremiseRuleSpec :=
+    { name := "cs-null", domain := "io", roots := ["lib"],
+      suffixes := [".c"], tier := .blocking, kind := .callsiteMustGuard spec }
+  let okSrc := "Device *device_borrow(int x);\nvoid f() {\n  d = device_borrow(x);\n  if (d == NULL) return;\n  use(d);\n}\n"
+  let badSrc := "void g() {\n  d = device_borrow(x);\n  use(d);\n  return;\n}\n"
+  (evalPremiseRuleOnFiles rule [("lib/ok.c", okSrc)]).passed &&
+  !(evalPremiseRuleOnFiles rule [("lib/bad.c", badSrc)]).passed
+
+-- 11. `assumeGuaranteeClosure` enforces DAG closure, rejects dangling assumptions, self-discharge, rank cycles, & prose premises
+#guard
+  let n0 : ContractNodeSpec := { id := "c4-conc", rank := 1, assumes := ["p0-atomics"], guarantees := ["futex-safe"] }
+  let n1 : ContractNodeSpec := { id := "b1-io", rank := 2, assumes := ["futex-safe", "p1-borrow"], guarantees := ["reactor-safe"] }
+  let nDangling : ContractNodeSpec := { id := "b2-vm", rank := 3, assumes := ["missing-premise"], guarantees := [] }
+  let nSelf : ContractNodeSpec := { id := "b2-self", rank := 3, assumes := ["self-claim"], guarantees := ["self-claim"] }
+  let nCycle : ContractNodeSpec := { id := "b0-inv", rank := 1, assumes := ["reactor-safe"], guarantees := [] }
+  let okDischarged := ["p0-atomics", "p1-borrow"]
+  (checkAssumeGuaranteeNodes [n0, n1] okDischarged).isEmpty &&
+  !(checkAssumeGuaranteeNodes [n0, n1, nDangling] okDischarged).isEmpty &&
+  !(checkAssumeGuaranteeNodes [n0, n1, nSelf] okDischarged).isEmpty &&
+  !(checkAssumeGuaranteeNodes [n0, n1, nCycle] okDischarged).isEmpty &&
+  !(scanProsePatternsOnText ["source premise", "assumed externally"] "// Still transfer is a source premise.\n").isEmpty &&
+  (scanProsePatternsOnText ["source premise", "assumed externally"] "// Explicitly verified via p9a.\n").isEmpty
+
+-- 12. Axiom hygiene audit for all JsonProto, RefinementPremises, LockOrderModel, & ContractClosureModel kernel theorems (0 sorryAx, 0 native_decide)
 #print axioms LeanPoo.Verification.jsonCheckedMergeE_rejects_sealed_override
 #print axioms LeanPoo.Verification.jsonCheckedMergeE_rejects_appendOnly_replace
 #print axioms LeanPoo.Verification.jsonCheckedMergeE_rejects_below_min
@@ -240,5 +272,11 @@ private def sampleUnifiedSuiteJson : String :=
 #print axioms LeanPoo.Verification.lockGraph_strict_rank_acyclic
 #print axioms LeanPoo.Verification.checkAcquireAgainstHeld_rejects_inversion
 #print axioms LeanPoo.Verification.checkBlockingAgainstHeld_rejects_noBlock
+#print axioms LeanPoo.Verification.agClosure_sound_every_assumption_discharged
+#print axioms LeanPoo.Verification.agClosure_rejects_dangling_assumption
+#print axioms LeanPoo.Verification.agClosure_rejects_self_discharge
+#print axioms LeanPoo.Verification.agClosure_strict_rank_acyclic
+#print axioms LeanPoo.Verification.callsiteGuard_rejects_unguarded_call
+#print axioms LeanPoo.Verification.proseScan_rejects_forbidden_prose
 
 end Tests.JsonProtoAndPremises

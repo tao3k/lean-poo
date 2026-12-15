@@ -1,6 +1,7 @@
 import LeanPoo.Verification.Feature
 import LeanPoo.Verification.AdaptiveProfile
 import LeanPoo.Verification.LockOrderModel
+import LeanPoo.Verification.ContractClosureModel
 import Lean.Data.Json
 
 /-!
@@ -32,28 +33,13 @@ def PremiseTier.tag : PremiseTier → String
 
 /-- Language-agnostic whole-codebase premise rule kinds. -/
 inductive PremiseRuleKind where
-  | forbidPattern
-      (pattern : String)
-      (allowlist : List String)
-      (commentPrefixes : List String)
-  | closedRegistry
-      (extractPrefix : String)
-      (stopChars : String)
-      (registry : List (String × String))
-      (commentPrefixes : List String)
-  | requireAllTokens
-      (startMarker : String)
-      (endMarker : String)
-      (requiredTokens : List String)
-      (acrossFiles : Bool := false)
-  | forbidSequenceAfter
-      (trigger : String)
-      (resetTrigger : String)
-      (forbiddenTokens : List String)
-      (windowLines : Nat)
-      (commentPrefixes : List String)
-  | lockOrderDag
-      (hierarchy : LockHierarchySpec)
+  | forbidPattern (pattern : String) (allowlist : List String) (commentPrefixes : List String)
+  | closedRegistry (extractPrefix : String) (stopChars : String) (registry : List (String × String)) (commentPrefixes : List String)
+  | requireAllTokens (startMarker : String) (endMarker : String) (requiredTokens : List String) (acrossFiles : Bool := false)
+  | forbidSequenceAfter (trigger : String) (resetTrigger : String) (forbiddenTokens : List String) (windowLines : Nat) (commentPrefixes : List String)
+  | lockOrderDag (hierarchy : LockHierarchySpec)
+  | callsiteMustGuard (spec : CallsiteGuardSpec)
+  | assumeGuaranteeClosure (graph : AssumeGuaranteeGraphSpec)
   deriving DecidableEq, Repr
 
 /-- Canonical tag for `PremiseRuleKind`. -/
@@ -63,6 +49,8 @@ def PremiseRuleKind.tag : PremiseRuleKind → String
   | .requireAllTokens .. => "requireAllTokens"
   | .forbidSequenceAfter .. => "forbidSequenceAfter"
   | .lockOrderDag .. => "lockOrderDag"
+  | .callsiteMustGuard .. => "callsiteMustGuard"
+  | .assumeGuaranteeClosure .. => "assumeGuaranteeClosure"
 
 /-- Declarative specification of one whole-codebase refinement premise rule. -/
 structure PremiseRuleSpec where
@@ -312,8 +300,13 @@ def evalPremiseRuleOnFile (rule : PremiseRuleSpec) (relPath content : String) :
         windowLines commentPrefixes 0 (numberedLines content)
   | .lockOrderDag spec =>
       (evalLockOrderOnFile spec relPath content).map fun f =>
-        { ruleName := rule.name, filePath := f.filePath,
-          lineNumber := f.lineNumber, detail := f.detail }
+        { ruleName := rule.name, filePath := f.filePath, lineNumber := f.lineNumber, detail := f.detail }
+  | .callsiteMustGuard spec =>
+      (evalCallsiteGuardOnText spec content).map fun (ln, detail) =>
+        { ruleName := rule.name, filePath := relPath, lineNumber := ln, detail := detail }
+  | .assumeGuaranteeClosure graph =>
+      (scanProsePatternsOnText graph.prosePatterns content).map fun (ln, detail) =>
+        { ruleName := rule.name, filePath := relPath, lineNumber := ln, detail := detail }
 
 /-- Check that every token in `requiredTokens` occurs in AT LEAST ONE region
 extracted across `files` (used by `requireAllTokens` with `"scope": "acrossFiles"`
@@ -547,6 +540,12 @@ def parsePremiseRuleJsonE (obj : Lean.Json) (idx : Nat) : Except String PremiseR
     | "lockOrderDag" => do
         let h ← parseLockHierarchySpecE obj rctx
         pure (.lockOrderDag h)
+    | "callsiteMustGuard" => do
+        let cs ← parseCallsiteGuardSpecE obj rctx
+        pure (.callsiteMustGuard cs)
+    | "assumeGuaranteeClosure" => do
+        let ag ← parseAssumeGuaranteeGraphSpecE obj rctx
+        pure (.assumeGuaranteeClosure ag)
     | other => throw s!"{rctx}: unknown premise rule kind '{other}'"
   pure { name := name, domain := domain, roots := roots, suffixes := suffixes,
          excludeSubstrings := excludes, tier := tier, kind := kind }

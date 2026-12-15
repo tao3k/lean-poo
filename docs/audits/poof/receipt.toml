@@ -824,6 +824,7 @@
   "LeanPoo/Verification/Cli.lean",
   "LeanPoo/Verification/Conformance.lean",
   "LeanPoo/Verification/ConformanceModel.lean",
+  "LeanPoo/Verification/ContractClosureModel.lean",
   "LeanPoo/Verification/Discovery.lean",
   "LeanPoo/Verification/Feature.lean",
   "LeanPoo/Verification/JsonProto.lean",

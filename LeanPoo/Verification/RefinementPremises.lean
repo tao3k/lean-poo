@@ -269,15 +269,36 @@ private def readMatchedFilesForRule (repoRoot : System.FilePath) (rule : Premise
   pure (.ok snapshots)
 
 /-- Evaluate a list of `PremiseRuleSpec`s against real files on disk under
-`repoRoot`. Fails closed on any missing root path. -/
+`repoRoot`. Evaluates regular source/protocol premise rules first, then
+evaluates `assumeGuaranteeClosure` rules using the exact set of PASSING
+blocking premise rule IDs from this run alongside their matched spec files.
+Fails closed on any missing root path. -/
 def runPremiseSuiteIO (repoRoot : System.FilePath) (rules : List PremiseRuleSpec) :
     IO (Except String PremiseSuiteReport) := do
+  let isClosure := fun (r : PremiseRuleSpec) =>
+    match r.kind with | .assumeGuaranteeClosure _ => true | _ => false
+  let regularRules := rules.filter (fun r => !isClosure r)
+  let closureRules := rules.filter isClosure
   let mut results : List PremiseRuleResult := []
-  for rule in rules do
+  for rule in regularRules do
     match ← readMatchedFilesForRule repoRoot rule with
     | .error err => return .error err
     | .ok snapshots =>
         results := results ++ [evalPremiseRuleOnFiles rule snapshots]
+  let dischargedPremises : List String :=
+    (results.filter fun rr => rr.rule.tier == .blocking && rr.passed).map fun rr => rr.rule.name
+  for rule in closureRules do
+    match ← readMatchedFilesForRule repoRoot rule with
+    | .error err => return .error err
+    | .ok snapshots =>
+        let proseRes := evalPremiseRuleOnFiles rule snapshots
+        let agViolations : List PremiseViolation :=
+          match rule.kind with
+          | .assumeGuaranteeClosure graph =>
+              (checkAssumeGuaranteeNodes graph.nodes dischargedPremises).map fun (nodeId, detail) =>
+                { ruleName := rule.name, filePath := nodeId, lineNumber := 0, detail := detail }
+          | _ => []
+        results := results ++ [{ proseRes with violations := agViolations ++ proseRes.violations }]
   pure (.ok { results := results })
 
 /-- Print signal-only diagnostics for a `PremiseSuiteReport`: one compact
