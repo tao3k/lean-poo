@@ -344,11 +344,10 @@ structure RefuteSuiteManifest where
   defaultProfile : String := "balanced"
   deriving DecidableEq, Repr
 
-/-- Strictly parse a `--refute-suite` JSON manifest with declarative profiles,
-failing closed on any syntax error, invalid profile, missing/invalid field,
-identity fault, or duplicate target name. -/
-def parseRefuteSuiteManifestFullE (content : String) : Except String RefuteSuiteManifest := do
-  let root ← (Lean.Json.parse content).mapError fun e => s!"refute-suite JSON parse error: {e}"
+/-- Strictly parse an already-decoded `--refute-suite` `Lean.Json` object with
+declarative profiles, failing closed on any invalid profile, missing/invalid
+field, identity fault, or duplicate target name. -/
+def parseRefuteSuiteManifestJsonE (root : Lean.Json) : Except String RefuteSuiteManifest := do
   let items ← extractJsonArrayField root "targets" "refute-suite"
   if items.isEmpty then
     throw "refute-suite: 'targets' array must be non-empty"
@@ -432,6 +431,11 @@ def parseRefuteSuiteManifestFullE (content : String) : Except String RefuteSuite
     out := out ++ [entry]
     idx := idx + 1
   pure { entries := out, profiles := profiles, defaultProfile := defaultProfile }
+
+/-- Strictly parse a `--refute-suite` JSON string with declarative profiles. -/
+def parseRefuteSuiteManifestFullE (content : String) : Except String RefuteSuiteManifest := do
+  let root ← (Lean.Json.parse content).mapError fun e => s!"refute-suite JSON parse error: {e}"
+  parseRefuteSuiteManifestJsonE root
 
 /-- Strictly parse a `--refute-suite` JSON manifest, returning its validated
 targets list (backwards-compatible projection of `parseRefuteSuiteManifestFullE`). -/

@@ -541,11 +541,10 @@ def runCodeContractCrossAudit (root : System.FilePath) (leanFile manifestPath : 
     (strictDigests : Bool := true) : IO UInt32 := do
   let t0 ← IO.monoMsNow
   let leanTxt ← IO.FS.readFile (resolveUnderRoot root leanFile)
-  let manifestTxt ← IO.FS.readFile (resolveUnderRoot root manifestPath)
   let declared := parseLeanCodeSubjects leanTxt
   let entries ←
-    match parseRefuteSuiteManifestE manifestTxt with
-    | .ok xs => pure xs
+    match ← loadRefuteSuiteManifestProtoIO root manifestPath with
+    | .ok m => pure m.entries
     | .error err =>
         IO.eprintln s!"[REFUTATION-MANIFEST-ERROR] manifest={manifestPath} err={err}"
         return 1
@@ -580,10 +579,9 @@ optional `--require-theorem-witness` enforcement for `proves: [...]`). -/
 def runDomainProofBindingAudit (root : System.FilePath) (proofDir manifestPath : String)
     (excludePaths : List String := []) (requireWitness : Bool := false) : IO UInt32 := do
   let t0 ← IO.monoMsNow
-  let manifestTxt ← IO.FS.readFile (resolveUnderRoot root manifestPath)
   let entries ←
-    match parseRefuteSuiteManifestE manifestTxt with
-    | .ok xs => pure xs
+    match ← loadRefuteSuiteManifestProtoIO root manifestPath with
+    | .ok m => pure m.entries
     | .error err =>
         IO.eprintln s!"[REFUTATION-MANIFEST-ERROR] manifest={manifestPath} err={err}"
         return 1

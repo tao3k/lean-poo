@@ -828,6 +828,7 @@
   "LeanPoo/Verification/LeanDag.lean",
   "LeanPoo/Verification/LeanDagModel.lean",
   "LeanPoo/Verification/Manifest.lean",
+  "LeanPoo/Verification/ManifestProto.lean",
   "LeanPoo/Verification/ProbeAttestation.lean",
   "LeanPoo/Verification/ProcessGuard.lean",
   "LeanPoo/Verification/ReceiptBridge.lean",

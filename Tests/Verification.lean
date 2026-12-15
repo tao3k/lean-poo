@@ -1,5 +1,6 @@
 import LeanPoo.Verification.Feature
 import LeanPoo.Verification.Manifest
+import LeanPoo.Verification.ManifestProto
 import LeanPoo.Verification.BackwardSearch
 import LeanPoo.Verification.SourceMutation
 import LeanPoo.Verification.Discovery
@@ -374,7 +375,55 @@ private def sampleStepGoalJson : String :=
       | _ => false
   | .error _ => false
 
+-- POO Prototype Manifest Composition (`extends`, `targetTemplates`, profile inheritance, `+` array append, `${self.<slot>}`)
+private def samplePooProtoSuiteJson : String :=
+  "{\"defaultProfile\":\"hunt-proto\"," ++
+  "\"profiles\":{\"hunt-proto\":{\"extends\":\"aggressive\",\"mutantsPerFile\":5}}," ++
+  "\"targetTemplates\":{" ++
+  "\"base-native\":{\"kind\":\"native-test\",\"implCmd\":\"cargo\"," ++
+  "\"adversarialGoals\":[{\"name\":\"base-inv\",\"predicate\":\"invSafe\",\"mode\":\"refute\"}]}," ++
+  "\"rust-crate\":{\"extends\":\"base-native\",\"implArgs\":[\"test\",\"--package\",\"${self.name}\"]}}," ++
+  "\"targets\":[{\"name\":\"ledger-core\",\"extends\":\"rust-crate\"," ++
+  "\"spec\":\"specs/${self.name}.qnt\",\"sources\":[\"src/ledger.rs\"]," ++
+  "\"adversarialGoals+\":[{\"name\":\"corner\",\"predicate\":\"x > 0\",\"mode\":\"reach\"}]}]}"
+
+#guard
+  match parseRefuteSuiteManifestProtoE samplePooProtoSuiteJson with
+  | .ok m =>
+      m.defaultProfile == "hunt-proto" &&
+      (resolveRefutationProfile m.profiles "hunt-proto").toOption.map (fun p => (p.mutantsPerFile, p.noisePolicy)) ==
+        some (5, .quarantineExploratory) &&
+      match m.entries with
+      | [e] =>
+          e.name == "ledger-core" &&
+          e.kind == .nativeTest &&
+          e.specPath == "specs/ledger-core.qnt" &&
+          e.implCmd == "cargo" &&
+          e.implArgs == ["test", "--package", "ledger-core"] &&
+          e.adversarialGoals.map AdversarialGoalSpec.name == ["base-inv", "corner"]
+      | _ => false
+  | .error _ => false
+
+-- Cyclic `extends` in `targetTemplates` fails closed
+private def sampleCyclicProtoJson : String :=
+  "{\"targetTemplates\":{\"a\":{\"extends\":\"b\"},\"b\":{\"extends\":\"a\"}}," ++
+  "\"targets\":[{\"name\":\"t\",\"extends\":\"a\",\"spec\":\"s.qnt\",\"sources\":[\"a.rs\"],\"implCmd\":\"cargo\",\"implArgs\":[]}]}"
+
+#guard (parseRefuteSuiteManifestProtoE sampleCyclicProtoJson).isOk == false
+
+-- Unknown template in target `extends` fails closed
+private def sampleUnknownTplJson : String :=
+  "{\"targetTemplates\":{}," ++
+  "\"targets\":[{\"name\":\"t\",\"extends\":\"missing-tpl\",\"spec\":\"s.qnt\",\"sources\":[\"a.rs\"],\"implCmd\":\"cargo\",\"implArgs\":[]}]}"
+
+#guard (parseRefuteSuiteManifestProtoE sampleUnknownTplJson).isOk == false
+
 -- Axiom cleanliness checks across all top-level `LeanPoo.Verification` theorems.
+#print axioms LeanPoo.Verification.jsonPatchProto_compose_assoc
+#print axioms LeanPoo.Verification.composeJsonLayers_nil
+#print axioms LeanPoo.Verification.resolveNamedProtoE_rejects_cycle
+#print axioms LeanPoo.Verification.resolveNamedProtoE_rejects_unknown
+#print axioms LeanPoo.Verification.expandTargetProtoE_rejects_unknown_template
 #print axioms LeanPoo.Verification.selectTargetsByNames_empty
 #print axioms LeanPoo.Verification.selectTargetsByNames_rejects_unknown
 #print axioms LeanPoo.Verification.selectTargetsByNames_subset

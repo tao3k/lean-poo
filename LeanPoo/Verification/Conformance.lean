@@ -2,7 +2,7 @@ import LeanPoo.Verification.ConformanceModel
 import LeanPoo.Verification.AdversarialSearch
 import LeanPoo.Verification.ProcessGuard
 import LeanPoo.Verification.ProbeAttestation
-import LeanPoo.Verification.Manifest
+import LeanPoo.Verification.ManifestProto
 import LeanPoo.Functional.EmpiricalRefutation
 
 /-!
@@ -654,9 +654,8 @@ def runRefuteSuiteCliFull (args : List String) : IO RefuteSuiteRunResult := do
     return emptyFail 2
   let t0 ← IO.monoMsNow
   let root := System.FilePath.mk rootDir
-  let manifestTxt ← IO.FS.readFile (System.FilePath.mk manifestPath)
   let manifest ←
-    match parseRefuteSuiteManifestFullE manifestTxt with
+    match ← loadRefuteSuiteManifestProtoIO root manifestPath with
     | .ok m => pure m
     | .error err =>
         IO.eprintln s!"[REFUTATION-MANIFEST-ERROR] manifest={manifestPath} err={err}"
