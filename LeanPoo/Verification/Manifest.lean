@@ -283,10 +283,17 @@ private def parseAdversarialGoalsE (item : Lean.Json) (defaultMaxSteps : Nat) (c
           | .error _ => pure defaultMaxSteps
           | .ok _ => jsonReqPosNat gObj "maxSteps" gCtx
         let tier ← parseVerificationTierE gObj gCtx
+        let step ←
+          match gObj.getObjVal? "step" with
+          | .error _ => pure none
+          | .ok (.str s) =>
+              let t := s.trimAscii.toString
+              if t.isEmpty then throw s!"{gCtx}: field 'step' must be non-empty" else pure (some t)
+          | .ok _ => throw s!"{gCtx}: field 'step' must be a JSON string"
         seen := gName :: seen
         goals := goals ++
           [{ name := gName, predicate := pred, mode := mode,
-             maxSamples := maxSamples, maxSteps := maxSteps, tier := tier }]
+             maxSamples := maxSamples, maxSteps := maxSteps, tier := tier, step := step }]
         gIdx := gIdx + 1
       pure goals
   | .ok _ => throw s!"{ctx}: field 'adversarialGoals' must be a JSON array"

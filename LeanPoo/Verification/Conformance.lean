@@ -454,6 +454,7 @@ structure RefuteSuiteRunResult where
   targetsPassed : Nat
   targetsCached : Nat
   targetsFailed : Nat
+  filtered : Bool := false
   deriving Repr
 
 private structure OneTargetExecResult where
@@ -627,28 +628,29 @@ work queue, honoring declarative `RefutationProfile` presets (`--profile`),
 `NoisePolicy` triage, and kernel-checked `RefutationReceipt.admitted`. -/
 def runRefuteSuiteCliFull (args : List String) : IO RefuteSuiteRunResult := do
   let rec parse (manifestPath rootDir : String) (cacheDir? profileName? : Option String)
-      (workers timeoutMs maxRssMb : Nat) :
-      List String → IO (String × String × Option String × Option String × Nat × Nat × Nat)
-    | [] => pure (manifestPath, rootDir, cacheDir?, profileName?, workers, timeoutMs, maxRssMb)
-    | "--refute-suite" :: v :: rest => parse v rootDir cacheDir? profileName? workers timeoutMs maxRssMb rest
-    | "--root" :: v :: rest => parse manifestPath v cacheDir? profileName? workers timeoutMs maxRssMb rest
-    | "--cache-dir" :: v :: rest => parse manifestPath rootDir (some v) profileName? workers timeoutMs maxRssMb rest
-    | "--profile" :: v :: rest => parse manifestPath rootDir cacheDir? (some v) workers timeoutMs maxRssMb rest
+      (targetFilters : List String) (workers timeoutMs maxRssMb : Nat) :
+      List String → IO (String × String × Option String × Option String × List String × Nat × Nat × Nat)
+    | [] => pure (manifestPath, rootDir, cacheDir?, profileName?, targetFilters.reverse, workers, timeoutMs, maxRssMb)
+    | "--refute-suite" :: v :: rest => parse v rootDir cacheDir? profileName? targetFilters workers timeoutMs maxRssMb rest
+    | "--root" :: v :: rest => parse manifestPath v cacheDir? profileName? targetFilters workers timeoutMs maxRssMb rest
+    | "--cache-dir" :: v :: rest => parse manifestPath rootDir (some v) profileName? targetFilters workers timeoutMs maxRssMb rest
+    | "--profile" :: v :: rest => parse manifestPath rootDir cacheDir? (some v) targetFilters workers timeoutMs maxRssMb rest
+    | "--target" :: v :: rest => parse manifestPath rootDir cacheDir? profileName? (v :: targetFilters) workers timeoutMs maxRssMb rest
     | "--workers" :: v :: rest =>
-        parse manifestPath rootDir cacheDir? profileName? (max 1 (v.toNat?.getD workers)) timeoutMs maxRssMb rest
+        parse manifestPath rootDir cacheDir? profileName? targetFilters (max 1 (v.toNat?.getD workers)) timeoutMs maxRssMb rest
     | "--timeout-ms" :: v :: rest =>
-        parse manifestPath rootDir cacheDir? profileName? workers (v.toNat?.getD timeoutMs) maxRssMb rest
+        parse manifestPath rootDir cacheDir? profileName? targetFilters workers (v.toNat?.getD timeoutMs) maxRssMb rest
     | "--max-rss-mb" :: v :: rest =>
-        parse manifestPath rootDir cacheDir? profileName? workers timeoutMs (v.toNat?.getD maxRssMb) rest
+        parse manifestPath rootDir cacheDir? profileName? targetFilters workers timeoutMs (v.toNat?.getD maxRssMb) rest
     | other :: _ => throw (IO.userError s!"Unknown refute-suite CLI flag: {other}")
-  let (manifestPath, rootDir, cacheDir?, profileName?, workers, timeoutMs, maxRssMb) ←
-    parse "" "." none none 4 45000 1024 args
+  let (manifestPath, rootDir, cacheDir?, profileName?, targetFilters, workers, timeoutMs, maxRssMb) ←
+    parse "" "." none none [] 4 45000 1024 args
   let emptyFail (rc : UInt32) : RefuteSuiteRunResult :=
     { exitCode := rc, outcomes := [], profile := RefutationProfile.balanced, timings := [],
       exploratoryFindings := [], peakRssMb := 0, targetsTotal := 0, targetsPassed := 0,
-      targetsCached := 0, targetsFailed := 0 }
+      targetsCached := 0, targetsFailed := 0, filtered := !targetFilters.isEmpty }
   if manifestPath.isEmpty then
-    IO.eprintln "Usage: leanpoo-verify --refute-suite <manifest.json> [--root <dir>] [--cache-dir <dir>] [--profile <name>] [--workers N]"
+    IO.eprintln "Usage: leanpoo-verify --refute-suite <manifest.json> [--root <dir>] [--cache-dir <dir>] [--profile <name>] [--target <name>...] [--workers N]"
     return emptyFail 2
   let t0 ← IO.monoMsNow
   let root := System.FilePath.mk rootDir
@@ -666,7 +668,12 @@ def runRefuteSuiteCliFull (args : List String) : IO RefuteSuiteRunResult := do
     | .error err =>
         IO.eprintln s!"[REFUTATION-PROFILE-ERROR] manifest={manifestPath} err={err}"
         return emptyFail 1
-  let entries := manifest.entries
+  let entries ←
+    match selectTargetsByNames RefuteSuiteEntry.name targetFilters manifest.entries with
+    | .ok xs => pure xs
+    | .error err =>
+        IO.eprintln s!"[REFUTATION-TARGET-FILTER-ERROR] manifest={manifestPath} err={err}"
+        return emptyFail 1
   let policy : GuardPolicy := { timeoutMs := timeoutMs, maxRssMb := maxRssMb, rayonThreads := 1 }
   let profTag := profile.suiteCacheTag
   let mut preResults : Array (Option OneTargetExecResult) := Array.replicate entries.length none
@@ -755,7 +762,8 @@ def runRefuteSuiteCliFull (args : List String) : IO RefuteSuiteRunResult := do
   pure { exitCode := rc, outcomes := outcomes, profile := profile, timings := timings,
          exploratoryFindings := allFindings, peakRssMb := peakRssMb,
          targetsTotal := entries.length, targetsPassed := passedTargets,
-         targetsCached := cachedTargets, targetsFailed := failedTargets }
+         targetsCached := cachedTargets, targetsFailed := failedTargets,
+         filtered := !targetFilters.isEmpty }
 
 /-- Backwards-compatible wrapper returning `(exitCode, outcomes)`. -/
 def runRefuteSuiteCliWithOutcomes (args : List String) :

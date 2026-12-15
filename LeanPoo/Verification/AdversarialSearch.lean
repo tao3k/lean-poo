@@ -47,6 +47,8 @@ def synthesizeAdversarialGoalTrace (policy : GuardPolicy) (tmpDir : System.FileP
       s!"--seed={1000 + idx}", s!"--invariant={invExpr}", s!"--out-itf={itfFile}"]
   if let some m := mainMod? then
     qArgs := qArgs.push s!"--main={m}"
+  if let some st := g.step then
+    qArgs := qArgs.push s!"--step={st}"
   qArgs := qArgs.push specPath
   let qOut ← runGuardedProcess policy "quint" qArgs
   let itfExists ← itfFile.pathExists

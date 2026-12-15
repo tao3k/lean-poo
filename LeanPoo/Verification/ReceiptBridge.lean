@@ -746,33 +746,37 @@ def runRefuteSuiteBridgeCli (args : List String) : IO UInt32 := do
     if stats.exitCode != 0 then
       emitReport false mutStats?
       return stats.exitCode
-  if let some outPath := emitPath? then
-    let records : List LiveReceiptRecord :=
-      outcomes.map fun o =>
-        { targetName := o.entry.name
-          subject := o.subject
-          targetDigest := o.targetDigest
-          traceCount := o.entry.traces
-          killCount := 1
-          attestedProbes := o.attestedProbes }
-    let rendered := renderLiveReceiptsModule receiptNs spdx records
-    let dst := resolveUnderRoot root outPath
-    let changed ← writeFileIfChangedAtomic dst rendered
-    IO.println s!"LEANPOO_RECEIPTS_EMITTED path={outPath} targets={records.length} changed={changed}"
-  if let some leanFile := auditLean? then
-    let auditRc ← runCodeContractCrossAudit root leanFile manifestPath strictDigests
-    if auditRc != 0 then
-      emitReport false mutStats?
-      return auditRc
-  if let some pDir := proofDir? then
-    let excl :=
-      (match emitPath? with | some p => [p] | none => []) ++
-      (match auditLean? with | some p => [p] | none => []) ++
-      excludeProofs
-    let bindRc ← runDomainProofBindingAudit root pDir manifestPath excl requireWitness
-    if bindRc != 0 then
-      emitReport false mutStats?
-      return bindRc
+  if suiteRes.filtered then
+    if emitPath?.isSome || auditLean?.isSome || proofDir?.isSome then
+      IO.println s!"LEANPOO_PARTIAL_RUN_GUARD targets={outcomes.length} skipped=emit-receipts,audits"
+  else
+    if let some outPath := emitPath? then
+      let records : List LiveReceiptRecord :=
+        outcomes.map fun o =>
+          { targetName := o.entry.name
+            subject := o.subject
+            targetDigest := o.targetDigest
+            traceCount := o.entry.traces
+            killCount := 1
+            attestedProbes := o.attestedProbes }
+      let rendered := renderLiveReceiptsModule receiptNs spdx records
+      let dst := resolveUnderRoot root outPath
+      let changed ← writeFileIfChangedAtomic dst rendered
+      IO.println s!"LEANPOO_RECEIPTS_EMITTED path={outPath} targets={records.length} changed={changed}"
+    if let some leanFile := auditLean? then
+      let auditRc ← runCodeContractCrossAudit root leanFile manifestPath strictDigests
+      if auditRc != 0 then
+        emitReport false mutStats?
+        return auditRc
+    if let some pDir := proofDir? then
+      let excl :=
+        (match emitPath? with | some p => [p] | none => []) ++
+        (match auditLean? with | some p => [p] | none => []) ++
+        excludeProofs
+      let bindRc ← runDomainProofBindingAudit root pDir manifestPath excl requireWitness
+      if bindRc != 0 then
+        emitReport false mutStats?
+        return bindRc
   emitReport true mutStats?
   pure 0
 

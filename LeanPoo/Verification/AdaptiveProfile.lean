@@ -517,4 +517,64 @@ def runParallelQueue {α β : Type} (workers : Nat) (items : Array α)
     | none => out := out.push (.error (IO.userError s!"runParallelQueue: missing slot {i}"))
   pure out
 
+/-! ## 6. Fail-Closed Target Selection Filter (`selectTargetsByNames`) -/
+
+/-- Filter manifest entries by explicit target names (`--target <name>`).
+- When `filters` is empty, returns all `items` in original order.
+- When `filters` is non-empty, verifies EVERY requested name exists in
+  `items.map nameOf` (fail-closed against typos) and returns matching items
+  preserving original manifest order. -/
+def selectTargetsByNames {α : Type} (nameOf : α → String) (filters : List String)
+    (items : List α) : Except String (List α) :=
+  if filters.isEmpty then
+    .ok items
+  else
+    let known := items.map nameOf
+    let unknown := filters.filter fun f => !known.contains f
+    if !unknown.isEmpty then
+      .error s!"unknown target(s): {String.intercalate ", " unknown}"
+    else
+      .ok (items.filter fun x => filters.contains (nameOf x))
+
+/-- Empty target filter returns the full item list untouched. -/
+theorem selectTargetsByNames_empty {α : Type} (nameOf : α → String) (items : List α) :
+    selectTargetsByNames nameOf [] items = .ok items := by
+  simp [selectTargetsByNames]
+
+/-- Requesting any unknown target name fails closed instead of silently running
+zero targets. -/
+theorem selectTargetsByNames_rejects_unknown {α : Type} (nameOf : α → String)
+    (filters : List String) (items : List α) (f : String)
+    (hMem : f ∈ filters) (hUnknown : (items.map nameOf).contains f = false) :
+    (selectTargetsByNames nameOf filters items).isOk = false := by
+  have hNe : filters.isEmpty = false := by
+    cases filters with
+    | nil => cases hMem
+    | cons _ _ => rfl
+  unfold selectTargetsByNames
+  simp only [hNe, Bool.false_eq_true, ↓reduceIte]
+  have hUnkMem : f ∈ filters.filter (fun x => !(items.map nameOf).contains x) :=
+    List.mem_filter.mpr ⟨hMem, by rw [hUnknown]; rfl⟩
+  have hUnkNe : (filters.filter (fun x => !(items.map nameOf).contains x)).isEmpty = false := by
+    cases hEq : filters.filter (fun x => !(items.map nameOf).contains x) with
+    | nil => rw [hEq] at hUnkMem; cases hUnkMem
+    | cons _ _ => rfl
+  rw [hUnkNe]
+  rfl
+
+/-- Every item selected by `selectTargetsByNames` belongs to the original list. -/
+theorem selectTargetsByNames_subset {α : Type} (nameOf : α → String)
+    (filters : List String) (items selected : List α)
+    (hOk : selectTargetsByNames nameOf filters items = .ok selected)
+    (x : α) (hX : x ∈ selected) : x ∈ items := by
+  unfold selectTargetsByNames at hOk
+  split at hOk
+  · cases hOk
+    exact hX
+  · dsimp only at hOk
+    split at hOk
+    · cases hOk
+    · cases hOk
+      exact (List.mem_filter.mp hX).1
+
 end LeanPoo.Verification

@@ -351,7 +351,34 @@ private def sampleFourCandidates : List SourceMutantSpec :=
 #guard (selectTieredMutants sampleFourCandidates 4 2).map SourceMutantSpec.name == ["m0", "m3", "m1", "m2"]
 #guard (selectTieredMutants sampleFourCandidates 2 2).map SourceMutantSpec.name == ["m0", "m3"]
 
+-- Target filter selection (`--target`) preserves manifest order and fails closed on unknown targets
+#guard (selectTargetsByNames id [] ["a", "b", "c"]).toOption == some ["a", "b", "c"]
+#guard (selectTargetsByNames id ["c", "a"] ["a", "b", "c"]).toOption == some ["a", "c"]
+#guard (selectTargetsByNames id ["a", "typo"] ["a", "b", "c"]).isOk == false
+
+-- Optional `step` action field on `AdversarialGoalSpec`
+private def sampleStepGoalJson : String :=
+  "{\"targets\":[{\"name\":\"t\",\"kind\":\"native-test\",\"spec\":\"s.qnt\"," ++
+  "\"sources\":[\"a.rs\"],\"implCmd\":\"cargo\",\"implArgs\":[\"test\"]," ++
+  "\"adversarialGoals\":[{\"name\":\"g1\",\"predicate\":\"x > 0\",\"mode\":\"reach\",\"step\":\"stepSafe\"}]}]}"
+
+#guard
+  match parseRefuteSuiteManifestFullE sampleStepGoalJson with
+  | .ok m =>
+      match m.entries with
+      | [e] =>
+          match e.adversarialGoals with
+          | [g] => g.step == some "stepSafe" && g.valid &&
+              (g.canonicalString.splitOn ":step=stepSafe:").length == 2
+          | _ => false
+      | _ => false
+  | .error _ => false
+
 -- Axiom cleanliness checks across all top-level `LeanPoo.Verification` theorems.
+#print axioms LeanPoo.Verification.selectTargetsByNames_empty
+#print axioms LeanPoo.Verification.selectTargetsByNames_rejects_unknown
+#print axioms LeanPoo.Verification.selectTargetsByNames_subset
+#print axioms LeanPoo.Verification.adversarialGoal_valid_rejects_empty_step
 #print axioms LeanPoo.Verification.selectTieredMutants_subset
 #print axioms LeanPoo.Verification.selectTieredMutants_blocking_prefix_eq
 #print axioms LeanPoo.Verification.blocking_failure_always_blocks_gate

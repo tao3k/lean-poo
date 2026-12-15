@@ -252,16 +252,24 @@ structure AdversarialGoalSpec where
   maxSamples : Nat := 500
   maxSteps : Nat := 30
   tier : VerificationTier := .blocking
+  step : Option String := none
   deriving DecidableEq, Repr
 
 /-- True iff an `AdversarialGoalSpec` is structurally well-formed. -/
 def AdversarialGoalSpec.valid (g : AdversarialGoalSpec) : Bool :=
-  !g.name.isEmpty && !g.predicate.isEmpty && g.maxSamples >= 1 && g.maxSteps >= 1
+  !g.name.isEmpty && !g.predicate.isEmpty && g.maxSamples >= 1 && g.maxSteps >= 1 &&
+    (match g.step with | none => true | some s => !s.isEmpty)
 
 /-- Canonical cache key fragment for an `AdversarialGoalSpec`. -/
 def AdversarialGoalSpec.canonicalString (g : AdversarialGoalSpec) : String :=
   let tTag := if g.tier == .blocking then "" else s!":{g.tier.tag}"
-  s!"{g.name}:{g.mode.tag}:{g.maxSamples}:{g.maxSteps}{tTag}:{g.predicate}"
+  let sTag := match g.step with | none => "" | some s => s!":step={s}"
+  s!"{g.name}:{g.mode.tag}:{g.maxSamples}:{g.maxSteps}{tTag}{sTag}:{g.predicate}"
+
+/-- An empty custom step action name is rejected by `AdversarialGoalSpec.valid`. -/
+theorem adversarialGoal_valid_rejects_empty_step (g : AdversarialGoalSpec)
+    (hStep : g.step = some "") : g.valid = false := by
+  simp [AdversarialGoalSpec.valid, hStep]
 
 /-- Outcome of executing one goal-directed adversarial search against spec + real code. -/
 structure AdversarialGoalVerdict where
