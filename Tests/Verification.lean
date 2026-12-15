@@ -418,7 +418,23 @@ private def sampleUnknownTplJson : String :=
 
 #guard (parseRefuteSuiteManifestProtoE sampleUnknownTplJson).isOk == false
 
+-- `--inspect-suite` materializes profiles, budgets, and filtered targets cleanly,
+-- and fails closed on unknown profile or unknown target filter.
+#guard
+  match parseRefuteSuiteManifestProtoE samplePooProtoSuiteJson with
+  | .ok m =>
+      match inspectRefuteSuiteJsonE m (some "hunt-proto") ["ledger-core"] with
+      | .ok j =>
+          (j.getObjVal? "selectedTargets" |>.toOption) == some (Lean.Json.num 1) &&
+          (j.getObjVal? "filtered" |>.toOption) == some (Lean.Json.bool true) &&
+          (inspectRefuteSuiteJsonE m (some "no-such-profile") []).isOk == false &&
+          (inspectRefuteSuiteJsonE m none ["no-such-target"]).isOk == false
+      | .error _ => false
+  | .error _ => false
+
 -- Axiom cleanliness checks across all top-level `LeanPoo.Verification` theorems.
+#print axioms LeanPoo.Verification.inspectRefuteSuiteJsonE_rejects_unknown_profile
+#print axioms LeanPoo.Verification.inspectRefuteSuiteJsonE_rejects_unknown_target
 #print axioms LeanPoo.Verification.jsonPatchProto_compose_assoc
 #print axioms LeanPoo.Verification.composeJsonLayers_nil
 #print axioms LeanPoo.Verification.resolveNamedProtoE_rejects_cycle

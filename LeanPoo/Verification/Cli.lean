@@ -2,6 +2,7 @@ import LeanPoo.Quint.Runner
 import LeanPoo.Verification.Feature
 import LeanPoo.Verification.LeanDag
 import LeanPoo.Verification.Conformance
+import LeanPoo.Verification.ManifestProto
 import LeanPoo.Verification.ReceiptBridge
 import LeanPoo.Verification.SourceMutation
 import LeanPoo.Verification.Discovery
@@ -28,7 +29,9 @@ private def hasAnyFlag (args : List String) (flags : List String) : Bool :=
   args.any (fun a => flags.contains a)
 
 def main (args : List String) : IO UInt32 :=
-  if hasAnyFlag args ["--replay-attack"] then
+  if hasAnyFlag args ["--inspect-suite"] then
+    LeanPoo.Verification.runInspectSuiteCli args
+  else if hasAnyFlag args ["--replay-attack"] then
     LeanPoo.Verification.runReplayAttackCli args
   else if hasAnyFlag args ["--verify-mutations"] then
     LeanPoo.Verification.runVerifyMutationsCli args

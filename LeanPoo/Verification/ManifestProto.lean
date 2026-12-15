@@ -430,4 +430,152 @@ def loadRefuteSuiteManifestProtoIO (root : System.FilePath) (manifestPath : Stri
         (jsonSetKey (jsonObjEntries sharedObj) "targets" (.arr allTargets.toArray))
       pure (materializeSuiteProtoJsonE combined)
 
+/-! ## 5. Declarative Suite Introspection (`--inspect-suite`) -/
+
+private def suiteTargetKindLabel : SuiteTargetKind → String
+  | .quintItf => "quint-itf"
+  | .nativeTest => "native-test"
+
+private def noisePolicyLabel : NoisePolicy → String
+  | .strict => "strict"
+  | .quarantineExploratory => "quarantine-exploratory"
+
+private def goalModeLabel : AdversarialGoalMode → String
+  | .reach => "reach"
+  | .refute => "refute"
+
+private def profileToInspectJson (p : RefutationProfile) : Lean.Json :=
+  Lean.Json.mkObj
+    [ ("name", Lean.Json.str p.name)
+    , ("mutantsPerFile", Lean.Json.num p.mutantsPerFile)
+    , ("blockingMutantsPerFile", Lean.Json.num p.blockingMutantsPerFile)
+    , ("traceScalePct", Lean.Json.num p.traceScalePct)
+    , ("goalSampleScalePct", Lean.Json.num p.goalSampleScalePct)
+    , ("goalStepScalePct", Lean.Json.num p.goalStepScalePct)
+    , ("quintSimSamples", Lean.Json.num p.quintSimSamples)
+    , ("quintMutantSamples", Lean.Json.num p.quintMutantSamples)
+    , ("includeExploratory", Lean.Json.bool p.includeExploratory)
+    , ("noisePolicy", Lean.Json.str (noisePolicyLabel p.noisePolicy))
+    ]
+
+private def entryToInspectJson (e : RefuteSuiteEntry) : Lean.Json :=
+  let goalsJson :=
+    e.adversarialGoals.map fun g =>
+      let base :=
+        [ ("name", Lean.Json.str g.name)
+        , ("mode", Lean.Json.str (goalModeLabel g.mode))
+        , ("maxSamples", Lean.Json.num g.maxSamples)
+        , ("maxSteps", Lean.Json.num g.maxSteps)
+        ]
+      let withStep :=
+        match g.step with
+        | some st => base ++ [("step", Lean.Json.str st)]
+        | none => base
+      Lean.Json.mkObj withStep
+  let replaysJson :=
+    e.attackReplays.map fun r =>
+      Lean.Json.mkObj
+        [ ("name", Lean.Json.str r.name)
+        , ("traceFile", Lean.Json.str r.traceFile)
+        , ("expectRejected", Lean.Json.bool r.expectRejected)
+        ]
+  Lean.Json.mkObj
+    [ ("name", Lean.Json.str e.name)
+    , ("kind", Lean.Json.str (suiteTargetKindLabel e.kind))
+    , ("spec", Lean.Json.str e.specPath)
+    , ("main", Lean.Json.str e.mainMod)
+    , ("sources", Lean.Json.arr (e.sourceFiles.map Lean.Json.str).toArray)
+    , ("implCmd", Lean.Json.str e.implCmd)
+    , ("implArgs", Lean.Json.arr (e.implArgs.map Lean.Json.str).toArray)
+    , ("oracleFile", Lean.Json.str e.oracleRelPath)
+    , ("hasFaultCheck", Lean.Json.bool (!e.faultAnchor.isEmpty))
+    , ("adversarialGoals", Lean.Json.arr goalsJson.toArray)
+    , ("attackReplays", Lean.Json.arr replaysJson.toArray)
+    ]
+
+/-- Pure, language-agnostic materialized suite inspection projection for AI agents
+and tooling: resolves the effective `RefutationProfile`, validates `--target`
+filters fail-closed, and emits a compact structured `Lean.Json` summary without
+executing any Quint or mutation jobs. -/
+def inspectRefuteSuiteJsonE (manifest : RefuteSuiteManifest)
+    (profileName? : Option String := none) (targetFilters : List String := []) :
+    Except String Lean.Json := do
+  let effProfileName := profileName?.getD manifest.defaultProfile
+  let profile ← resolveRefutationProfile manifest.profiles effProfileName
+  let selected ← selectTargetsByNames RefuteSuiteEntry.name targetFilters manifest.entries
+  let totalSources : Nat := selected.foldl (fun acc e => acc + e.sourceFiles.length) 0
+  let totalGoals : Nat := selected.foldl (fun acc e => acc + e.adversarialGoals.length) 0
+  let totalReplays : Nat := selected.foldl (fun acc e => acc + e.attackReplays.length) 0
+  let availableProfiles :=
+    (builtinRefutationProfiles.map RefutationProfile.name) ++
+    (manifest.profiles.map RefutationProfile.name).filter
+      (fun n => !(builtinRefutationProfiles.map RefutationProfile.name).contains n)
+  pure <| Lean.Json.mkObj
+    [ ("schema", Lean.Json.str "lean-poo.suite-inspect.v1")
+    , ("defaultProfile", Lean.Json.str manifest.defaultProfile)
+    , ("availableProfiles", Lean.Json.arr (availableProfiles.map Lean.Json.str).toArray)
+    , ("effectiveProfile", profileToInspectJson profile)
+    , ("filtered", Lean.Json.bool (!targetFilters.isEmpty))
+    , ("totalManifestTargets", Lean.Json.num manifest.entries.length)
+    , ("selectedTargets", Lean.Json.num selected.length)
+    , ("totalSources", Lean.Json.num totalSources)
+    , ("totalAdversarialGoals", Lean.Json.num totalGoals)
+    , ("totalAttackReplays", Lean.Json.num totalReplays)
+    , ("targets", Lean.Json.arr (selected.map entryToInspectJson).toArray)
+    ]
+
+/-- Fail-closed profile resolution on suite inspection: any unknown profile error
+propagates unchanged. -/
+theorem inspectRefuteSuiteJsonE_rejects_unknown_profile (manifest : RefuteSuiteManifest)
+    (pName : String) (filters : List String) (err : String)
+    (hErr : resolveRefutationProfile manifest.profiles pName = .error err) :
+    inspectRefuteSuiteJsonE manifest (some pName) filters = .error err := by
+  unfold inspectRefuteSuiteJsonE
+  simp only [Option.getD_some, bind, Except.bind, hErr]
+
+/-- Fail-closed target filtering on suite inspection: any unknown target filter
+is rejected with `.isOk = false`. -/
+theorem inspectRefuteSuiteJsonE_rejects_unknown_target (manifest : RefuteSuiteManifest)
+    (pName : Option String) (filters : List String) (p : RefutationProfile) (f : String)
+    (hProf : resolveRefutationProfile manifest.profiles (pName.getD manifest.defaultProfile) = .ok p)
+    (hF : f ∈ filters)
+    (hNotKnown : (manifest.entries.map RefuteSuiteEntry.name).contains f = false) :
+    (inspectRefuteSuiteJsonE manifest pName filters).isOk = false := by
+  have hSel : (selectTargetsByNames RefuteSuiteEntry.name filters manifest.entries).isOk = false :=
+    selectTargetsByNames_rejects_unknown RefuteSuiteEntry.name filters manifest.entries f hF hNotKnown
+  unfold inspectRefuteSuiteJsonE
+  simp only [bind, Except.bind, hProf]
+  cases h : selectTargetsByNames RefuteSuiteEntry.name filters manifest.entries with
+  | ok _ => rw [h] at hSel; cases hSel
+  | error _ => rfl
+
+/-- CLI entrypoint for `--inspect-suite <manifest.json> [--root <dir>] [--profile <name>] [--target <name>...]`.
+Materializes the modular POO prototype suite and prints structured JSON to stdout. -/
+def runInspectSuiteCli (args : List String) : IO UInt32 := do
+  let rec parse (manifestPath : String) (rootDir : System.FilePath)
+      (profileName? : Option String) (targetFilters : List String) :
+      List String → IO (String × System.FilePath × Option String × List String)
+    | [] => pure (manifestPath, rootDir, profileName?, targetFilters.reverse)
+    | "--inspect-suite" :: v :: rest => parse v rootDir profileName? targetFilters rest
+    | "--root" :: v :: rest => parse manifestPath (System.FilePath.mk v) profileName? targetFilters rest
+    | "--profile" :: v :: rest => parse manifestPath rootDir (some v) targetFilters rest
+    | "--target" :: v :: rest => parse manifestPath rootDir profileName? (v :: targetFilters) rest
+    | other :: _ => throw (IO.userError s!"Unknown inspect-suite CLI flag: {other}")
+  let (manifestPath, rootDir, profileName?, targetFilters) ← parse "" (System.FilePath.mk ".") none [] args
+  if manifestPath.isEmpty then
+    IO.eprintln "Usage: leanpoo-verify --inspect-suite <manifest.json> [--root <dir>] [--profile <name>] [--target <name>...]"
+    return 2
+  match ← loadRefuteSuiteManifestProtoIO rootDir manifestPath with
+  | .error err =>
+      IO.eprintln s!"[INSPECT-SUITE-ERROR] {err}"
+      return 2
+  | .ok manifest =>
+      match inspectRefuteSuiteJsonE manifest profileName? targetFilters with
+      | .error err =>
+          IO.eprintln s!"[INSPECT-SUITE-ERROR] {err}"
+          return 2
+      | .ok j =>
+          IO.println (j.pretty 2)
+          return 0
+
 end LeanPoo.Verification
