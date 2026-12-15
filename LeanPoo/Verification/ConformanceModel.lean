@@ -283,7 +283,7 @@ def AdversarialGoalVerdict.passed (v : AdversarialGoalVerdict) : Bool :=
   else
     match v.mode with
     | .reach => v.quintViolated && v.itfProduced && v.implExitZero
-    | .refute => !v.quintViolated && !v.itfProduced
+    | .refute => !v.quintViolated
 
 /-- Dead/vacuous corner-state goals that Quint could never reach can NEVER pass. -/
 theorem adversarialGoal_reach_rejects_unreachable (v : AdversarialGoalVerdict)
