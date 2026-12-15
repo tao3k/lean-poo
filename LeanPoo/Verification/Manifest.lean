@@ -55,6 +55,7 @@ structure RefuteSuiteEntry where
   adversarialGoals : List AdversarialGoalSpec := []
   attackReplays : List AttackReplaySpec := []
   domains : List String := ["safety"]
+  profile? : Option RefutationProfile := none
   overlay : Option OverlayAdapter := none
   overlayAdapters : List (String × OverlayAdapter) := []
   commandAdapters : List (String × OverlayAdapter) := []
@@ -337,12 +338,63 @@ private def parseAttackReplaysE (item : Lean.Json) (ctx : String) :
       pure out
   | .ok _ => throw s!"{ctx}: field 'attackReplays' must be a JSON array"
 
-/-- Parsed `--refute-suite` JSON manifest including optional declarative
-`profiles` and `defaultProfile`. -/
+private def parseProfileRefOrObjE (profiles : List RefutationProfile) (val : Lean.Json)
+    (fallbackKey ctx : String) : Except String RefutationProfile :=
+  match val with
+  | .str s =>
+      let name := s.trimAscii.toString
+      if name.isEmpty then throw s!"{ctx}: profile name must be non-empty"
+      else resolveRefutationProfile profiles name
+  | .obj _ => parseOneRefutationProfileE fallbackKey val ctx
+  | _ => throw s!"{ctx}: 'profile' must be a profile name string or JSON object"
+
+private def parseDomainProfilesMapE (profiles : List RefutationProfile) (root : Lean.Json) :
+    Except String (List (String × RefutationProfile)) :=
+  match root.getObjVal? "domainProfiles" with
+  | .error _ => pure []
+  | .ok (.obj m) => do
+      let mut out : List (String × RefutationProfile) := []
+      for (dom, v) in m.toList do
+        let key := dom.trimAscii.toString
+        if key.isEmpty then
+          throw "refute-suite.domainProfiles: domain name must be non-empty"
+        let prof ← parseProfileRefOrObjE profiles v s!"domain:{key}" s!"refute-suite.domainProfiles.{key}"
+        out := out ++ [(key, prof)]
+      pure out
+  | .ok _ => throw "refute-suite: field 'domainProfiles' must be a JSON object"
+
+/-- Optional declarative target/domain selection scope inside a suite or Agent
+POO overlay manifest (`"select": { "targets": [...], "domains": [...] }`). -/
+structure SuiteSelectSpec where
+  targets : List String := []
+  domains : List String := []
+  deriving DecidableEq, Repr
+
+private def parseSuiteSelectSpecE (root : Lean.Json) : Except String SuiteSelectSpec :=
+  match root.getObjVal? "select" with
+  | .error _ => pure {}
+  | .ok obj =>
+      match obj with
+      | .obj _ => do
+          let ts ←
+            match obj.getObjVal? "targets" with
+            | .error _ => pure []
+            | .ok _ => jsonReqStrList obj "targets" "refute-suite.select" true
+          let ds ←
+            match obj.getObjVal? "domains" with
+            | .error _ => pure []
+            | .ok _ => jsonReqStrList obj "domains" "refute-suite.select" true
+          pure { targets := ts, domains := ds }
+      | _ => throw "refute-suite: field 'select' must be a JSON object"
+
+/-- Parsed `--refute-suite` JSON manifest including declarative `profiles`,
+`defaultProfile`, per-domain `domainProfiles`, and optional declarative `select`. -/
 structure RefuteSuiteManifest where
   entries : List RefuteSuiteEntry
   profiles : List RefutationProfile := []
   defaultProfile : String := "balanced"
+  domainProfiles : List (String × RefutationProfile) := []
+  select : SuiteSelectSpec := {}
   deriving DecidableEq, Repr
 
 /-- Strictly parse an already-decoded `--refute-suite` `Lean.Json` object with
@@ -360,6 +412,8 @@ def parseRefuteSuiteManifestJsonE (root : Lean.Json) : Except String RefuteSuite
     | .error _ => pure "balanced"
     | .ok _ => jsonReqTrimmedStr root "defaultProfile" "refute-suite"
   let _ ← resolveRefutationProfile profiles defaultProfile
+  let domainProfiles ← parseDomainProfilesMapE profiles root
+  let selectSpec ← parseSuiteSelectSpecE root
   let mut out : List RefuteSuiteEntry := []
   let mut seenNames : List String := []
   let mut idx : Nat := 0
@@ -422,6 +476,10 @@ def parseRefuteSuiteManifestJsonE (root : Lean.Json) : Except String RefuteSuite
       | .ok _ =>
           let ds ← jsonReqStrList item "domains" ctx false
           pure (ds.foldl (fun acc d => if acc.contains d then acc else acc ++ [d]) [])
+    let targetProfile? ←
+      match item.getObjVal? "profile" with
+      | .error _ => pure none
+      | .ok pv => some <$> parseProfileRefOrObjE profiles pv s!"target:{name}" s!"{ctx}.profile"
     let entry ← validateRefuteSuiteEntry
       { name := name, kind := kind, specPath := specPath, mainMod := mainMod,
         traces := traces, maxSteps := maxSteps, sourceFiles := sourceFiles,
@@ -432,13 +490,15 @@ def parseRefuteSuiteManifestJsonE (root : Lean.Json) : Except String RefuteSuite
         adversarialGoals := adversarialGoals,
         attackReplays := attackReplays,
         domains := domains,
+        profile? := targetProfile?,
         overlay := overlay,
         overlayAdapters := topOverlayAdapters,
         commandAdapters := topCommandAdapters }
     seenNames := name :: seenNames
     out := out ++ [entry]
     idx := idx + 1
-  pure { entries := out, profiles := profiles, defaultProfile := defaultProfile }
+  pure { entries := out, profiles := profiles, defaultProfile := defaultProfile,
+         domainProfiles := domainProfiles, select := selectSpec }
 
 /-- Strictly parse a `--refute-suite` JSON string with declarative profiles. -/
 def parseRefuteSuiteManifestFullE (content : String) : Except String RefuteSuiteManifest := do

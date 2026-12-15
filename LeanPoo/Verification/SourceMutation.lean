@@ -487,6 +487,8 @@ private structure UncachedSourcePlan where
   srcPath : String
   adapter : OverlayAdapter
   mutants : List SourceMutantSpec
+  blockingCount : Nat
+  noisePolicy : NoisePolicy
   cacheKey : String
   cid : SourceMutationCacheIdentity
   implCmd : String
@@ -556,7 +558,6 @@ def runSuiteSourceMutationSweepWithProfile (policy : GuardPolicy) (root : System
     (profile : RefutationProfile := RefutationProfile.balanced) :
     IO SourceMutationSweepStats := do
   let t0 ← IO.monoMsNow
-  let effBlocking := min profile.blockingMutantsPerFile mutantsPerFile
   let arr := outcomes.toArray
   let mut verdicts : List VerificationVerdict := []
   let mut blockingKilled : Nat := 0
@@ -575,6 +576,10 @@ def runSuiteSourceMutationSweepWithProfile (policy : GuardPolicy) (root : System
       let o := arr[tIdx]
       let e := o.entry
       if e.sourceFiles.isEmpty then continue
+      let tProf := o.effectiveProfile
+      let tMutants := if mutantsPerFile > 0 then mutantsPerFile else if tProf.mutantsPerFile > 0 then tProf.mutantsPerFile else if e.kind == .nativeTest then 2 else 0
+      if tMutants == 0 then continue
+      let tBlocking := min tProf.blockingMutantsPerFile tMutants
       let specFp := resolveUnderRoot root e.specPath
       let specHash ←
         if ← specFp.pathExists then pure (hashString128 (← IO.FS.readFile specFp))
@@ -588,7 +593,7 @@ def runSuiteSourceMutationSweepWithProfile (policy : GuardPolicy) (root : System
           IO.eprintln s!"[SUITE-MUTATE-MISSING] target={e.name} source={src}"
           continue
         let srcBody ← IO.FS.readFile srcFp
-        let muts := discoverTieredSourceMutants src srcBody mutantsPerFile effBlocking
+        let muts := discoverTieredSourceMutants src srcBody tMutants tBlocking
         if muts.isEmpty then continue
         let baseCmd := commandBasename e.implCmd
         let hasDeclaredAdapter :=
@@ -609,7 +614,7 @@ def runSuiteSourceMutationSweepWithProfile (policy : GuardPolicy) (root : System
             oracleHash := hashString128 s!"{o.targetDigest}|{specHash}|{e.kind.tag}|{e.mainMod}|{e.maxSteps}{adapterTag}"
             oracleCmd := e.implCmd
             oracleArgs := e.implArgs
-            mutantsPerFile := mutantsPerFile }
+            mutantsPerFile := tMutants }
         let key := hashString128 cid.canonicalString
         let mut hit := false
         if let some cd := cacheDir? then
@@ -617,7 +622,7 @@ def runSuiteSourceMutationSweepWithProfile (policy : GuardPolicy) (root : System
             hit := true
         if hit then
           cachedSources := cachedSources + 1
-          let bCount := min effBlocking muts.length
+          let bCount := min tBlocking muts.length
           let eCount := muts.length - bCount
           blockingKilled := blockingKilled + bCount
           blockingTotal := blockingTotal + bCount
@@ -626,13 +631,14 @@ def runSuiteSourceMutationSweepWithProfile (policy : GuardPolicy) (root : System
           let cachedVerdicts := muts.map fun m =>
             { name := m.name, sourcePath := m.sourcePath, uniqueAnchor := true, killed := true }
           verdicts := verdicts ++ [toSourceMutationVerdict s!"{e.name}:{src}" true cachedVerdicts]
-          IO.println s!"  [SUITE-MUTATE-CACHED] target={e.name} src={src} mutants={muts.length}/{muts.length}"
+          IO.println s!"  [SUITE-MUTATE-CACHED] target={e.name} profile={tProf.name} src={src} mutants={muts.length}/{muts.length}"
         else
           targetHasUncached := true
           let baseOracleArgs := if adapter.runInOverlay then e.implArgs.toArray else resolvedImplArgs
           uncachedPlans := uncachedPlans.push
             { targetIdx := tIdx, targetName := e.name, srcPath := src, adapter := adapter,
-              mutants := muts, cacheKey := key, cid := cid, implCmd := e.implCmd,
+              mutants := muts, blockingCount := tBlocking, noisePolicy := tProf.noisePolicy,
+              cacheKey := key, cid := cid, implCmd := e.implCmd,
               baseOracleArgs := baseOracleArgs }
       if targetHasUncached then
         needTraceTargets := needTraceTargets.push (tIdx, o)
@@ -706,7 +712,7 @@ def runSuiteSourceMutationSweepWithProfile (policy : GuardPolicy) (root : System
           let mut hadExploratorySurvivor := false
           let mut blockingVerdicts : List SourceMutantVerdict := []
           for (mIdx, mv) in pairs do
-            let tier := if mIdx < effBlocking then VerificationTier.blocking else VerificationTier.exploratory
+            let tier := if mIdx < plan.blockingCount then VerificationTier.blocking else VerificationTier.exploratory
             let killed := mv.passed
             let triage : FindingTriage := { tier := tier, passed := killed }
             if tier == .blocking then
@@ -716,7 +722,7 @@ def runSuiteSourceMutationSweepWithProfile (policy : GuardPolicy) (root : System
             else
               eTot := eTot + 1
               if killed then eKill := eKill + 1
-            if triage.blocksGate profile.noisePolicy then
+            if triage.blocksGate plan.noisePolicy then
               blockingFailed := true
               if tier == .exploratory then
                 blockingVerdicts := blockingVerdicts ++ [mv]

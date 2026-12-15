@@ -337,6 +337,45 @@ private def parseOptBoolE (obj : Lean.Json) (key : String) (defaultVal : Bool) (
   | .ok (.bool b) => pure b
   | .ok _ => throw s!"{ctx}: field '{key}' must be a JSON boolean"
 
+/-- Parse one declarative `RefutationProfile` JSON object, inheriting omitted
+fields from a built-in preset of the same `key` (or `balanced`). -/
+def parseOneRefutationProfileE (key : String) (v : Lean.Json) (ctx : String) :
+    Except String RefutationProfile := do
+  let profName ←
+    match v.getObjVal? "name" with
+    | .error _ => pure key
+    | .ok (.str s) =>
+        let t := s.trimAscii.toString
+        if t.isEmpty then throw s!"{ctx}: field 'name' must be non-empty" else pure t
+    | .ok _ => throw s!"{ctx}: field 'name' must be a JSON string"
+  let base :=
+    (builtinRefutationProfiles.find? fun p => p.name == key).getD
+      { RefutationProfile.balanced with name := profName }
+  let muts ← parseOptNatE v "mutantsPerFile" base.mutantsPerFile 0 ctx
+  let defaultBlock := min base.blockingMutantsPerFile muts
+  let blockMuts ← parseOptNatE v "blockingMutantsPerFile" defaultBlock 0 ctx
+  let tracePct ← parseOptNatE v "traceScalePct" base.traceScalePct 1 ctx
+  let goalSampPct ← parseOptNatE v "goalSampleScalePct" base.goalSampleScalePct 1 ctx
+  let goalStepPct ← parseOptNatE v "goalStepScalePct" base.goalStepScalePct 1 ctx
+  let qSim ← parseOptNatE v "quintSimSamples" base.quintSimSamples 1 ctx
+  let qMut ← parseOptNatE v "quintMutantSamples" base.quintMutantSamples 1 ctx
+  let inclExp ← parseOptBoolE v "includeExploratory" base.includeExploratory ctx
+  let nPol ← parseNoisePolicyE v base.noisePolicy ctx
+  let prof : RefutationProfile :=
+    { name := profName
+      mutantsPerFile := muts
+      blockingMutantsPerFile := blockMuts
+      traceScalePct := tracePct
+      goalSampleScalePct := goalSampPct
+      goalStepScalePct := goalStepPct
+      quintSimSamples := qSim
+      quintMutantSamples := qMut
+      includeExploratory := inclExp
+      noisePolicy := nPol }
+  if !prof.valid then
+    throw s!"{ctx}: invalid profile (require blockingMutantsPerFile <= mutantsPerFile and positive budgets)"
+  pure prof
+
 /-- Parse optional top-level `"profiles": { "<name>": { ... } }` map from a
 suite manifest. Inheriting from a built-in preset of the same name (or
 `balanced` for new names) keeps declarations terse and Scheme-like. -/
@@ -349,36 +388,97 @@ def parseProfilesMapE (root : Lean.Json) : Except String (List RefutationProfile
         let key := name.trimAscii.toString
         if key.isEmpty then
           throw "refute-suite.profiles: profile name must be non-empty"
-        let ctx := s!"refute-suite.profiles.{key}"
-        let base :=
-          (builtinRefutationProfiles.find? fun p => p.name == key).getD
-            { RefutationProfile.balanced with name := key }
-        let muts ← parseOptNatE v "mutantsPerFile" base.mutantsPerFile 0 ctx
-        let defaultBlock := min base.blockingMutantsPerFile muts
-        let blockMuts ← parseOptNatE v "blockingMutantsPerFile" defaultBlock 0 ctx
-        let tracePct ← parseOptNatE v "traceScalePct" base.traceScalePct 1 ctx
-        let goalSampPct ← parseOptNatE v "goalSampleScalePct" base.goalSampleScalePct 1 ctx
-        let goalStepPct ← parseOptNatE v "goalStepScalePct" base.goalStepScalePct 1 ctx
-        let qSim ← parseOptNatE v "quintSimSamples" base.quintSimSamples 1 ctx
-        let qMut ← parseOptNatE v "quintMutantSamples" base.quintMutantSamples 1 ctx
-        let inclExp ← parseOptBoolE v "includeExploratory" base.includeExploratory ctx
-        let nPol ← parseNoisePolicyE v base.noisePolicy ctx
-        let prof : RefutationProfile :=
-          { name := key
-            mutantsPerFile := muts
-            blockingMutantsPerFile := blockMuts
-            traceScalePct := tracePct
-            goalSampleScalePct := goalSampPct
-            goalStepScalePct := goalStepPct
-            quintSimSamples := qSim
-            quintMutantSamples := qMut
-            includeExploratory := inclExp
-            noisePolicy := nPol }
-        if !prof.valid then
-          throw s!"{ctx}: invalid profile (require blockingMutantsPerFile <= mutantsPerFile and positive budgets)"
+        let prof ← parseOneRefutationProfileE key v s!"refute-suite.profiles.{key}"
         out := out ++ [prof]
       pure out
   | .ok _ => throw "refute-suite: field 'profiles' must be a JSON object"
+
+/-- Pointwise join of two `RefutationProfile` budgets for multi-domain targets:
+takes the deepest exploration budget on every dimension without ever lowering
+`blockingMutantsPerFile`. -/
+def RefutationProfile.joinDeep (a b : RefutationProfile) : RefutationProfile :=
+  if a == b then
+    a
+  else
+    { name := if a.name == b.name then a.name else s!"{a.name}+{b.name}"
+      mutantsPerFile := max a.mutantsPerFile b.mutantsPerFile
+      blockingMutantsPerFile := max a.blockingMutantsPerFile b.blockingMutantsPerFile
+      traceScalePct := max a.traceScalePct b.traceScalePct
+      goalSampleScalePct := max a.goalSampleScalePct b.goalSampleScalePct
+      goalStepScalePct := max a.goalStepScalePct b.goalStepScalePct
+      quintSimSamples := max a.quintSimSamples b.quintSimSamples
+      quintMutantSamples := max a.quintMutantSamples b.quintMutantSamples
+      includeExploratory := a.includeExploratory || b.includeExploratory
+      noisePolicy :=
+        match a.noisePolicy, b.noisePolicy with
+        | .strict, .strict => .strict
+        | _, _ => .quarantineExploratory }
+
+theorem RefutationProfile.joinDeep_ge_left_mutants (a b : RefutationProfile) :
+    (a.joinDeep b).mutantsPerFile >= a.mutantsPerFile := by
+  unfold RefutationProfile.joinDeep
+  split
+  · exact Nat.le_refl _
+  · exact Nat.le_max_left _ _
+
+theorem RefutationProfile.joinDeep_ge_right_mutants (a b : RefutationProfile) :
+    (a.joinDeep b).mutantsPerFile >= b.mutantsPerFile := by
+  unfold RefutationProfile.joinDeep
+  split
+  · rename_i hEq
+    have h : a = b := eq_of_beq hEq
+    rw [h]
+    exact Nat.le_refl _
+  · exact Nat.le_max_right _ _
+
+theorem RefutationProfile.joinDeep_ge_left_blocking (a b : RefutationProfile) :
+    (a.joinDeep b).blockingMutantsPerFile >= a.blockingMutantsPerFile := by
+  unfold RefutationProfile.joinDeep
+  split
+  · exact Nat.le_refl _
+  · exact Nat.le_max_left _ _
+
+/-- Declarative per-target effective profile resolution lattice:
+1. Explicit CLI override (`cliOverride?`), if present;
+2. Target-level `"profile"` (from atomic fragment, `targetTemplates`, or POO
+   `targetOverrides` overlay), if present;
+3. Deepest join across matching `domainProfiles` for the target's `domains`;
+4. Suite `defaultProfile`. -/
+def resolveTargetEffectiveProfile (defaultProfile : RefutationProfile)
+    (domainProfiles : List (String × RefutationProfile))
+    (targetDomains : List String)
+    (targetProfile? : Option RefutationProfile)
+    (cliOverride? : Option RefutationProfile := none) : RefutationProfile :=
+  match cliOverride? with
+  | some p => p
+  | none =>
+      match targetProfile? with
+      | some p => p
+      | none =>
+          let matched := targetDomains.filterMap fun d =>
+            (domainProfiles.find? fun kv => kv.1 == d).map Prod.snd
+          match matched with
+          | [] => defaultProfile
+          | first :: rest => rest.foldl RefutationProfile.joinDeep first
+
+theorem resolveTargetEffectiveProfile_cli_overrides (defP cliP : RefutationProfile)
+    (domPs : List (String × RefutationProfile)) (doms : List String)
+    (targetP? : Option RefutationProfile) :
+    resolveTargetEffectiveProfile defP domPs doms targetP? (some cliP) = cliP := rfl
+
+theorem resolveTargetEffectiveProfile_target_overrides_domain (defP targetP : RefutationProfile)
+    (domPs : List (String × RefutationProfile)) (doms : List String) :
+    resolveTargetEffectiveProfile defP domPs doms (some targetP) none = targetP := rfl
+
+theorem resolveTargetEffectiveProfile_falls_back_to_default (defP : RefutationProfile)
+    (doms : List String) :
+    resolveTargetEffectiveProfile defP [] doms none none = defP := by
+  unfold resolveTargetEffectiveProfile
+  have hNil : doms.filterMap (fun _ => (none : Option RefutationProfile)) = [] := by
+    induction doms with
+    | nil => rfl
+    | cons _ _ ih => exact ih
+  simp [hNil]
 
 /-! ## 4. Structured Machine-Readable Telemetry (`VerificationReport`) -/
 
@@ -390,12 +490,13 @@ structure ExploratoryFinding where
   detail : String
   deriving DecidableEq, Repr
 
-/-- Per-target execution timing and memory telemetry. -/
+/-- Per-target execution timing, effective profile, and memory telemetry. -/
 structure TargetTiming where
   target : String
   cached : Bool
   elapsedMs : Nat
   peakRssMb : Nat
+  profile : String := "balanced"
   deriving DecidableEq, Repr
 
 /-- Per-domain rollup statistics inside a `VerificationReport`. -/
@@ -450,6 +551,7 @@ def VerificationReport.toJson (r : VerificationReport) : Lean.Json :=
   let timingsJson := Lean.Json.arr <| (r.targetTimings.map fun t =>
     Lean.Json.mkObj
       [ ("target", Lean.Json.str t.target),
+        ("profile", Lean.Json.str t.profile),
         ("cached", Lean.Json.bool t.cached),
         ("elapsedMs", Lean.Json.num t.elapsedMs),
         ("peakRssMb", Lean.Json.num t.peakRssMb) ]).toArray

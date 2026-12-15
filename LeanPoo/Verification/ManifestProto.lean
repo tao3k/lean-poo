@@ -261,25 +261,107 @@ theorem expandTargetProtoE_rejects_unknown_template (templates : List (String ×
   simp [List.mapM, List.mapM.loop, hMissing, bind, Except.bind,
         throw, MonadExcept.throw, throwThe, MonadExceptOf.throw, Except.isOk, Except.toBool]
 
+/-- Materialize an inline `"profile"` value (either a profile name string or an
+inline JSON object that may itself use POO `"extends"` against `profileEnv`). -/
+def materializeInlineProfileFieldE (profileEnv : List (String × Lean.Json))
+    (val : Lean.Json) (ctx : String) : Except String Lean.Json :=
+  match val with
+  | .str _ => pure val
+  | .obj _ => do
+      let parents ← parseExtendsListE val ctx
+      let parentObjs ← parents.mapM fun p =>
+        match jsonLookup? profileEnv p with
+        | some po => pure po
+        | none => throw s!"{ctx}: unknown parent profile '{p}'"
+      let own := jsonDropKey val "extends"
+      let composed := composeJsonLayers (parentObjs ++ [own])
+      match composed.getObjVal? "name" with
+      | .ok _ => pure composed
+      | .error _ =>
+          if parents.isEmpty then pure composed
+          else
+            let autoName := s!"{String.intercalate "+" parents}+custom"
+            pure (Lean.Json.mkObj (jsonSetKey (jsonObjEntries composed) "name" (Lean.Json.str autoName)))
+  | _ => throw s!"{ctx}: 'profile' must be a profile name string or JSON object"
+
+private def targetNameOfJson (j : Lean.Json) : Option String :=
+  match j.getObjVal? "name" with
+  | .ok (.str s) => some s.trimAscii.toString
+  | _ => none
+
+/-- Apply declarative `"targetOverrides"` POO patches onto expanded target JSON
+objects, failing closed if any override references an unknown target name. -/
+def applyTargetOverridesE (overrides : List (String × Lean.Json))
+    (targets : List Lean.Json) : Except String (List Lean.Json) :=
+  if overrides.isEmpty then
+    .ok targets
+  else
+    let knownNames := targets.filterMap targetNameOfJson
+    let unknown := (overrides.map Prod.fst).filter fun n => !knownNames.contains n
+    if !unknown.isEmpty then
+      .error s!"refute-suite.targetOverrides: unknown target(s): {String.intercalate ", " unknown}"
+    else
+      .ok <| targets.map fun t =>
+        match targetNameOfJson t with
+        | some nm =>
+            match jsonLookup? overrides nm with
+            | some patch => resolveSelfRefs (jsonDeepMerge t patch)
+            | none => t
+        | none => t
+
+/-- Fail-closed override theorem: any target override referencing an unknown
+target name fails closed. -/
+theorem applyTargetOverridesE_rejects_unknown (overrides : List (String × Lean.Json))
+    (targets : List Lean.Json) (nm : String) (patch : Lean.Json)
+    (hMem : (nm, patch) ∈ overrides)
+    (hMissing : (targets.filterMap targetNameOfJson).contains nm = false) :
+    (applyTargetOverridesE overrides targets).isOk = false := by
+  have hNe : overrides.isEmpty = false := by
+    cases overrides with
+    | nil => cases hMem
+    | cons _ _ => rfl
+  unfold applyTargetOverridesE
+  simp only [hNe, Bool.false_eq_true, ↓reduceIte]
+  have hNmMem : nm ∈ overrides.map Prod.fst := List.mem_map.mpr ⟨(nm, patch), hMem, rfl⟩
+  have hUnkMem : nm ∈ (overrides.map Prod.fst).filter (fun n => !(targets.filterMap targetNameOfJson).contains n) :=
+    List.mem_filter.mpr ⟨hNmMem, by rw [hMissing]; rfl⟩
+  have hUnkNe : ((overrides.map Prod.fst).filter (fun n => !(targets.filterMap targetNameOfJson).contains n)).isEmpty = false := by
+    cases hEq : (overrides.map Prod.fst).filter (fun n => !(targets.filterMap targetNameOfJson).contains n) with
+    | nil => rw [hEq] at hUnkMem; cases hUnkMem
+    | cons _ _ => rfl
+  rw [hUnkNe]
+  rfl
+
 /-- Materialize all POO prototype features (`profiles` inheritance,
-`targetTemplates` inheritance, target `extends` + `${self.<slot>}`) on an
+`domainProfiles`, `targetTemplates` inheritance, target `extends` + `${self.<slot>}`,
+`targetOverrides`, and inline target `"profile"` inheritance) on an
 already-composed suite JSON object, then decode via `parseRefuteSuiteManifestJsonE`. -/
 def materializeSuiteProtoJsonE (root : Lean.Json) : Except String RefuteSuiteManifest := do
   -- 1. Resolve `"profiles"` with built-in POO base prototypes (`conservative`/`balanced`/`aggressive`)
-  let resolvedProfilesObj? ←
+  let (resolvedProfilesObj?, fullProfileEnv) ←
     match root.getObjVal? "profiles" with
-    | .error _ => pure none
+    | .error _ => pure (none, builtinProfileProtosJson)
     | .ok (.obj kvs) =>
         let resolved ← resolveProtoMapE builtinProfileProtosJson kvs.toList "refute-suite.profiles"
-        pure (some (Lean.Json.mkObj resolved))
+        pure (some (Lean.Json.mkObj resolved), resolved ++ builtinProfileProtosJson)
     | .ok _ => throw "refute-suite: field 'profiles' must be a JSON object"
-  -- 2. Resolve `"targetTemplates"` prototype hierarchy
+  -- 2. Materialize `"domainProfiles"` inline POO profile patches
+  let resolvedDomProfilesObj? ←
+    match root.getObjVal? "domainProfiles" with
+    | .error _ => pure none
+    | .ok (.obj kvs) => do
+        let resolved ← kvs.toList.mapM fun (dom, v) => do
+          let mv ← materializeInlineProfileFieldE fullProfileEnv v s!"refute-suite.domainProfiles.{dom}"
+          pure (dom, mv)
+        pure (some (Lean.Json.mkObj resolved))
+    | .ok _ => throw "refute-suite: field 'domainProfiles' must be a JSON object"
+  -- 3. Resolve `"targetTemplates"` prototype hierarchy
   let templates ←
     match root.getObjVal? "targetTemplates" with
     | .error _ => pure []
     | .ok (.obj kvs) => resolveProtoMapE [] kvs.toList "refute-suite.targetTemplates"
     | .ok _ => throw "refute-suite: field 'targetTemplates' must be a JSON object"
-  -- 3. Expand every target against `templates` + `${self.<slot>}`
+  -- 4. Expand every target against `templates` + `${self.<slot>}`
   let rawTargets ←
     match root.getObjVal? "targets" with
     | .ok (.arr arr) => pure arr.toList
@@ -291,12 +373,32 @@ def materializeSuiteProtoJsonE (root : Lean.Json) : Except String RefuteSuiteMan
     let et ← expandTargetProtoE templates t s!"targets[{idx}]"
     expandedTargets := expandedTargets ++ [et]
     idx := idx + 1
+  -- 5. Apply declarative `"targetOverrides"` POO patches (fail-closed on unknown targets)
+  let overrides ←
+    match root.getObjVal? "targetOverrides" with
+    | .error _ => pure []
+    | .ok (.obj kvs) => pure kvs.toList
+    | .ok _ => throw "refute-suite: field 'targetOverrides' must be a JSON object"
+  let patchedTargets ← applyTargetOverridesE overrides expandedTargets
+  -- 6. Materialize inline `"profile"` patches on each expanded target
+  let mut finalTargets : List Lean.Json := []
+  let mut pIdx : Nat := 0
+  for t in patchedTargets do
+    match t.getObjVal? "profile" with
+    | .error _ => finalTargets := finalTargets ++ [t]
+    | .ok pv =>
+        let mpv ← materializeInlineProfileFieldE fullProfileEnv pv s!"targets[{pIdx}].profile"
+        finalTargets := finalTargets ++ [Lean.Json.mkObj (jsonSetKey (jsonObjEntries t) "profile" mpv)]
+    pIdx := pIdx + 1
   let mut finalEntries :=
     (jsonObjEntries root).filter fun kv =>
-      kv.1 != "includes" && kv.1 != "extends" && kv.1 != "targetTemplates" && kv.1 != "targets"
+      kv.1 != "includes" && kv.1 != "extends" && kv.1 != "targetTemplates" &&
+      kv.1 != "targetOverrides" && kv.1 != "targets"
   if let some profObj := resolvedProfilesObj? then
     finalEntries := jsonSetKey finalEntries "profiles" profObj
-  finalEntries := jsonSetKey finalEntries "targets" (.arr expandedTargets.toArray)
+  if let some dpObj := resolvedDomProfilesObj? then
+    finalEntries := jsonSetKey finalEntries "domainProfiles" dpObj
+  finalEntries := jsonSetKey finalEntries "targets" (.arr finalTargets.toArray)
   parseRefuteSuiteManifestJsonE (Lean.Json.mkObj finalEntries)
 
 /-- Pure string entrypoint parsing a POO prototype verification manifest. -/
@@ -352,7 +454,9 @@ private def extractIncludesListE (j : Lean.Json) (ctx : String) : Except String 
   | .ok _ => throw s!"{ctx}: field 'includes' must be a JSON array"
 
 private def mergeSharedSuiteSlots (base frag : Lean.Json) : Lean.Json :=
-  let sharedKeys := ["defaultProfile", "profiles", "targetTemplates", "overlayAdapters", "commandAdapters"]
+  let sharedKeys :=
+    [ "defaultProfile", "profiles", "domainProfiles", "targetTemplates",
+      "targetOverrides", "select", "overlayAdapters", "commandAdapters" ]
   let fragShared := Lean.Json.mkObj ((jsonObjEntries frag).filter fun kv => sharedKeys.contains kv.1)
   jsonDeepMerge base fragShared
 
@@ -458,7 +562,7 @@ private def profileToInspectJson (p : RefutationProfile) : Lean.Json :=
     , ("noisePolicy", Lean.Json.str (noisePolicyLabel p.noisePolicy))
     ]
 
-private def entryToInspectJson (e : RefuteSuiteEntry) : Lean.Json :=
+private def entryToInspectJson (effProf : RefutationProfile) (e : RefuteSuiteEntry) : Lean.Json :=
   let goalsJson :=
     e.adversarialGoals.map fun g =>
       let base :=
@@ -483,6 +587,9 @@ private def entryToInspectJson (e : RefuteSuiteEntry) : Lean.Json :=
     [ ("name", Lean.Json.str e.name)
     , ("kind", Lean.Json.str (suiteTargetKindLabel e.kind))
     , ("domains", Lean.Json.arr (e.domains.map Lean.Json.str).toArray)
+    , ("effectiveProfile", Lean.Json.str effProf.name)
+    , ("effectiveMutantsPerFile", Lean.Json.num effProf.mutantsPerFile)
+    , ("effectiveNoisePolicy", Lean.Json.str (noisePolicyLabel effProf.noisePolicy))
     , ("spec", Lean.Json.str e.specPath)
     , ("main", Lean.Json.str e.mainMod)
     , ("sources", Lean.Json.arr (e.sourceFiles.map Lean.Json.str).toArray)
@@ -502,17 +609,24 @@ private def countDomainsJson (entries : List RefuteSuiteEntry) : Lean.Json :=
     (d, Lean.Json.num (entries.filter (fun e => e.domains.contains d)).length)
 
 /-- Pure, language-agnostic materialized suite inspection projection for AI agents
-and tooling: resolves the effective `RefutationProfile`, validates `--target` and
-`--domain` filters fail-closed, and emits a compact structured `Lean.Json` summary
-without executing any Quint or mutation jobs. -/
+and tooling: resolves per-target effective `RefutationProfile` (honoring
+`domainProfiles`, target-level `profile`, and POO `targetOverrides`), validates
+declarative `select` + CLI `--target`/`--domain` filters fail-closed, and emits
+a compact structured `Lean.Json` summary without executing any Quint or mutation jobs. -/
 def inspectRefuteSuiteJsonE (manifest : RefuteSuiteManifest)
     (profileName? : Option String := none) (targetFilters : List String := [])
     (domainFilters : List String := []) :
     Except String Lean.Json := do
-  let effProfileName := profileName?.getD manifest.defaultProfile
-  let profile ← resolveRefutationProfile manifest.profiles effProfileName
-  let byName ← selectTargetsByNames RefuteSuiteEntry.name targetFilters manifest.entries
-  let selected ← selectTargetsByDomains RefuteSuiteEntry.domains domainFilters byName
+  let defaultProf ← resolveRefutationProfile manifest.profiles manifest.defaultProfile
+  let cliOverride? ←
+    match profileName? with
+    | none => pure none
+    | some pName => some <$> resolveRefutationProfile manifest.profiles pName
+  let profile := cliOverride?.getD defaultProf
+  let effTargets := if targetFilters.isEmpty then manifest.select.targets else targetFilters
+  let effDomains := if domainFilters.isEmpty then manifest.select.domains else domainFilters
+  let byName ← selectTargetsByNames RefuteSuiteEntry.name effTargets manifest.entries
+  let selected ← selectTargetsByDomains RefuteSuiteEntry.domains effDomains byName
   let totalSources : Nat := selected.foldl (fun acc e => acc + e.sourceFiles.length) 0
   let totalGoals : Nat := selected.foldl (fun acc e => acc + e.adversarialGoals.length) 0
   let totalReplays : Nat := selected.foldl (fun acc e => acc + e.attackReplays.length) 0
@@ -520,61 +634,114 @@ def inspectRefuteSuiteJsonE (manifest : RefuteSuiteManifest)
     (builtinRefutationProfiles.map RefutationProfile.name) ++
     (manifest.profiles.map RefutationProfile.name).filter
       (fun n => !(builtinRefutationProfiles.map RefutationProfile.name).contains n)
+  let domProfsJson := Lean.Json.mkObj <| manifest.domainProfiles.map fun (d, p) =>
+    (d, Lean.Json.str p.name)
+  let targetsJson := selected.map fun e =>
+    let effP := resolveTargetEffectiveProfile defaultProf manifest.domainProfiles e.domains e.profile? cliOverride?
+    entryToInspectJson effP e
   pure <| Lean.Json.mkObj
     [ ("schema", Lean.Json.str "lean-poo.suite-inspect.v1")
     , ("defaultProfile", Lean.Json.str manifest.defaultProfile)
     , ("availableProfiles", Lean.Json.arr (availableProfiles.map Lean.Json.str).toArray)
+    , ("domainProfiles", domProfsJson)
     , ("effectiveProfile", profileToInspectJson profile)
-    , ("filtered", Lean.Json.bool (!targetFilters.isEmpty || !domainFilters.isEmpty))
+    , ("filtered", Lean.Json.bool (!effTargets.isEmpty || !effDomains.isEmpty))
     , ("totalManifestTargets", Lean.Json.num manifest.entries.length)
     , ("selectedTargets", Lean.Json.num selected.length)
     , ("domainCounts", countDomainsJson selected)
     , ("totalSources", Lean.Json.num totalSources)
     , ("totalAdversarialGoals", Lean.Json.num totalGoals)
     , ("totalAttackReplays", Lean.Json.num totalReplays)
-    , ("targets", Lean.Json.arr (selected.map entryToInspectJson).toArray)
+    , ("targets", Lean.Json.arr targetsJson.toArray)
     ]
 
 /-- Fail-closed profile resolution on suite inspection: any unknown profile error
 propagates unchanged. -/
 theorem inspectRefuteSuiteJsonE_rejects_unknown_profile (manifest : RefuteSuiteManifest)
-    (pName : String) (filters : List String) (err : String)
+    (pName : String) (filters : List String) (defP : RefutationProfile) (err : String)
+    (hDef : resolveRefutationProfile manifest.profiles manifest.defaultProfile = .ok defP)
     (hErr : resolveRefutationProfile manifest.profiles pName = .error err) :
     inspectRefuteSuiteJsonE manifest (some pName) filters = .error err := by
   unfold inspectRefuteSuiteJsonE
-  simp only [Option.getD_some, bind, Except.bind, hErr]
+  simp only [hDef, hErr, bind, Except.bind, Functor.map, Except.map]
 
 /-- Fail-closed target filtering on suite inspection: any unknown target filter
 is rejected with `.isOk = false`. -/
 theorem inspectRefuteSuiteJsonE_rejects_unknown_target (manifest : RefuteSuiteManifest)
-    (pName : Option String) (filters : List String) (p : RefutationProfile) (f : String)
+    (pName : Option String) (filters : List String) (defP p : RefutationProfile) (f : String)
+    (hDef : resolveRefutationProfile manifest.profiles manifest.defaultProfile = .ok defP)
     (hProf : resolveRefutationProfile manifest.profiles (pName.getD manifest.defaultProfile) = .ok p)
     (hF : f ∈ filters)
     (hNotKnown : (manifest.entries.map RefuteSuiteEntry.name).contains f = false) :
     (inspectRefuteSuiteJsonE manifest pName filters).isOk = false := by
+  have hNe : filters.isEmpty = false := by
+    cases filters with | nil => cases hF | cons _ _ => rfl
   have hSel : (selectTargetsByNames RefuteSuiteEntry.name filters manifest.entries).isOk = false :=
     selectTargetsByNames_rejects_unknown RefuteSuiteEntry.name filters manifest.entries f hF hNotKnown
   unfold inspectRefuteSuiteJsonE
-  simp only [bind, Except.bind, hProf]
-  cases h : selectTargetsByNames RefuteSuiteEntry.name filters manifest.entries with
-  | ok _ => rw [h] at hSel; cases hSel
-  | error _ => rfl
+  cases pName with
+  | none =>
+      simp only [hDef, hNe, Bool.false_eq_true, ↓reduceIte, bind, Except.bind, pure, Except.pure]
+      cases h : selectTargetsByNames RefuteSuiteEntry.name filters manifest.entries with
+      | ok _ => rw [h] at hSel; cases hSel
+      | error _ => rfl
+  | some nm =>
+      simp only [Option.getD_some] at hProf
+      simp only [hDef, hProf, hNe, Bool.false_eq_true, ↓reduceIte, bind, Except.bind, Functor.map, Except.map, pure, Except.pure]
+      cases h : selectTargetsByNames RefuteSuiteEntry.name filters manifest.entries with
+      | ok _ => rw [h] at hSel; cases hSel
+      | error _ => rfl
 
 /-- Fail-closed domain filtering on suite inspection: any unknown domain filter
 is rejected with `.isOk = false`. -/
 theorem inspectRefuteSuiteJsonE_rejects_unknown_domain (manifest : RefuteSuiteManifest)
-    (pName : Option String) (doms : List String) (p : RefutationProfile) (d : String)
+    (pName : Option String) (doms : List String) (defP p : RefutationProfile) (d : String)
+    (hDef : resolveRefutationProfile manifest.profiles manifest.defaultProfile = .ok defP)
     (hProf : resolveRefutationProfile manifest.profiles (pName.getD manifest.defaultProfile) = .ok p)
     (hD : d ∈ doms)
     (hNotKnown : (manifest.entries.flatMap RefuteSuiteEntry.domains).contains d = false) :
     (inspectRefuteSuiteJsonE manifest pName [] doms).isOk = false := by
-  have hSel : (selectTargetsByDomains RefuteSuiteEntry.domains doms manifest.entries).isOk = false :=
-    selectTargetsByDomains_rejects_unknown RefuteSuiteEntry.domains doms manifest.entries d hD hNotKnown
+  have hDNe : doms.isEmpty = false := by
+    cases doms with | nil => cases hD | cons _ _ => rfl
+  have hSubDomainReject : ∀ byName,
+      selectTargetsByNames RefuteSuiteEntry.name manifest.select.targets manifest.entries = .ok byName →
+      (selectTargetsByDomains RefuteSuiteEntry.domains doms byName).isOk = false := by
+    intro byName hBy
+    apply selectTargetsByDomains_rejects_unknown RefuteSuiteEntry.domains doms byName d hD
+    cases hC : (byName.flatMap RefuteSuiteEntry.domains).contains d with
+    | false => rfl
+    | true =>
+        have hMemFlat : d ∈ byName.flatMap RefuteSuiteEntry.domains := List.contains_iff_mem.mp hC
+        rcases List.mem_flatMap.mp hMemFlat with ⟨e, heBy, hdE⟩
+        have heAll : e ∈ manifest.entries :=
+          selectTargetsByNames_subset RefuteSuiteEntry.name manifest.select.targets manifest.entries byName hBy e heBy
+        have hMemAll : d ∈ manifest.entries.flatMap RefuteSuiteEntry.domains :=
+          List.mem_flatMap.mpr ⟨e, heAll, hdE⟩
+        have hTrue : (manifest.entries.flatMap RefuteSuiteEntry.domains).contains d = true :=
+          List.contains_iff_mem.mpr hMemAll
+        rw [hNotKnown] at hTrue
+        cases hTrue
   unfold inspectRefuteSuiteJsonE
-  simp only [bind, Except.bind, hProf, selectTargetsByNames_empty]
-  cases h : selectTargetsByDomains RefuteSuiteEntry.domains doms manifest.entries with
-  | ok _ => rw [h] at hSel; cases hSel
-  | error _ => rfl
+  cases pName with
+  | none =>
+      simp only [hDef, List.isEmpty_nil, ↓reduceIte, hDNe, Bool.false_eq_true, bind, Except.bind, pure, Except.pure]
+      cases hBy : selectTargetsByNames RefuteSuiteEntry.name manifest.select.targets manifest.entries with
+      | error _ => rfl
+      | ok byName =>
+          have hDom := hSubDomainReject byName hBy
+          cases hSelD : selectTargetsByDomains RefuteSuiteEntry.domains doms byName with
+          | ok _ => rw [hSelD] at hDom; cases hDom
+          | error _ => simp [hSelD]; rfl
+  | some nm =>
+      simp only [Option.getD_some] at hProf
+      simp only [hDef, hProf, List.isEmpty_nil, ↓reduceIte, hDNe, Bool.false_eq_true, bind, Except.bind, Functor.map, Except.map, pure, Except.pure]
+      cases hBy : selectTargetsByNames RefuteSuiteEntry.name manifest.select.targets manifest.entries with
+      | error _ => rfl
+      | ok byName =>
+          have hDom := hSubDomainReject byName hBy
+          cases hSelD : selectTargetsByDomains RefuteSuiteEntry.domains doms byName with
+          | ok _ => rw [hSelD] at hDom; cases hDom
+          | error _ => simp [hSelD]; rfl
 
 /-- CLI entrypoint for `--inspect-suite <manifest.json> [--root <dir>] [--profile <name>] [--target <name>...] [--domain <name>...]`.
 Materializes the modular POO prototype suite and prints structured JSON to stdout. -/

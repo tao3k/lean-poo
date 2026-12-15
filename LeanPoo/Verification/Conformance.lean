@@ -440,6 +440,7 @@ structure RefuteSuiteOutcome where
   subject : CodeSubject
   targetDigest : String
   attestedProbes : List AdversarialProbe
+  effectiveProfile : RefutationProfile := RefutationProfile.balanced
   deriving DecidableEq, Repr
 
 /-- Full structured return payload of `runRefuteSuiteCliFull`. -/
@@ -509,19 +510,19 @@ private def executeOneUncachedTarget (policy : GuardPolicy) (root : System.FileP
         if let some cd := cacheDir? then
           writeRefutationSuiteReceipt (System.FilePath.mk cd) suiteKey e targetDigest 1 0 attestedProbes
       stdoutLines := stdoutLines.push
-        s!"[REFUTE-NATIVE-PASS] target={e.name} cmd={e.implCmd} probes={attestedProbes.length} findings={findings.length} digest={targetDigest.take 12}"
+        s!"[REFUTE-NATIVE-PASS] target={e.name} profile={profile.name} cmd={e.implCmd} probes={attestedProbes.length} findings={findings.length} digest={targetDigest.take 12}"
       return { passed := true, cached := false,
-               outcome? := some { entry := e, subject := subject, targetDigest := targetDigest, attestedProbes := attestedProbes },
+               outcome? := some { entry := e, subject := subject, targetDigest := targetDigest, attestedProbes := attestedProbes, effectiveProfile := profile },
                findings := findings,
-               timing := { target := e.name, cached := false, elapsedMs := elapsed, peakRssMb := peakRssMb },
+               timing := { target := e.name, cached := false, elapsedMs := elapsed, peakRssMb := peakRssMb, profile := profile.name },
                stdoutLines, stderrLines }
     else
       stderrLines := stderrLines.push
-        s!"[REFUTE-NATIVE-FAIL] target={e.name} cmd={e.implCmd} rc={iOut.exitCode} digest={targetDigest.take 12}"
+        s!"[REFUTE-NATIVE-FAIL] target={e.name} profile={profile.name} cmd={e.implCmd} rc={iOut.exitCode} digest={targetDigest.take 12}"
       if !iOut.stdout.isEmpty then stderrLines := stderrLines.push iOut.stdout
       if !iOut.stderr.isEmpty then stderrLines := stderrLines.push iOut.stderr
       return { passed := false, cached := false, outcome? := none, findings := findings,
-               timing := { target := e.name, cached := false, elapsedMs := elapsed, peakRssMb := peakRssMb },
+               timing := { target := e.name, cached := false, elapsedMs := elapsed, peakRssMb := peakRssMb, profile := profile.name },
                stdoutLines, stderrLines }
   let effTraces := scaleBudget e.traces profile.traceScalePct
   let tmpDir ← runTempDirPath s!"leanpoo-refute-{e.name}"
@@ -611,16 +612,16 @@ private def executeOneUncachedTarget (policy : GuardPolicy) (root : System.FileP
       if let some cd := cacheDir? then
         writeRefutationSuiteReceipt (System.FilePath.mk cd) suiteKey e targetDigest obs.length 1 attestedProbes
     stdoutLines := stdoutLines.push
-      s!"[REFUTE-PASS] target={e.name} traces={effTraces} killed=1 probes={attestedProbes.length} findings={findings.length} digest={targetDigest.take 12}"
+      s!"[REFUTE-PASS] target={e.name} profile={profile.name} traces={effTraces} killed=1 probes={attestedProbes.length} findings={findings.length} digest={targetDigest.take 12}"
     pure { passed := true, cached := false,
-           outcome? := some { entry := e, subject := subject, targetDigest := targetDigest, attestedProbes := attestedProbes },
+           outcome? := some { entry := e, subject := subject, targetDigest := targetDigest, attestedProbes := attestedProbes, effectiveProfile := profile },
            findings := findings,
-           timing := { target := e.name, cached := false, elapsedMs := elapsed, peakRssMb := peakRssMb },
+           timing := { target := e.name, cached := false, elapsedMs := elapsed, peakRssMb := peakRssMb, profile := profile.name },
            stdoutLines, stderrLines }
   else
-    stderrLines := stderrLines.push s!"[REFUTE-FAIL] target={e.name} traces={effTraces} digest={targetDigest.take 12}"
+    stderrLines := stderrLines.push s!"[REFUTE-FAIL] target={e.name} profile={profile.name} traces={effTraces} digest={targetDigest.take 12}"
     pure { passed := false, cached := false, outcome? := none, findings := findings,
-           timing := { target := e.name, cached := false, elapsedMs := elapsed, peakRssMb := peakRssMb },
+           timing := { target := e.name, cached := false, elapsedMs := elapsed, peakRssMb := peakRssMb, profile := profile.name },
            stdoutLines, stderrLines }
 
 /-- Execute a declarative `--refute-suite` manifest in parallel via a dynamic
@@ -662,40 +663,35 @@ def runRefuteSuiteCliFull (args : List String) : IO RefuteSuiteRunResult := do
     | .error err =>
         IO.eprintln s!"[REFUTATION-MANIFEST-ERROR] manifest={manifestPath} err={err}"
         return emptyFail 1
-  let effProfileName := profileName?.getD manifest.defaultProfile
-  let profile ←
-    match resolveRefutationProfile manifest.profiles effProfileName with
-    | .ok p => pure p
-    | .error err =>
-        IO.eprintln s!"[REFUTATION-PROFILE-ERROR] manifest={manifestPath} err={err}"
-        return emptyFail 1
-  let byName ←
-    match selectTargetsByNames RefuteSuiteEntry.name targetFilters manifest.entries with
-    | .ok xs => pure xs
-    | .error err =>
-        IO.eprintln s!"[REFUTATION-TARGET-FILTER-ERROR] manifest={manifestPath} err={err}"
-        return emptyFail 1
-  let entries ←
-    match selectTargetsByDomains RefuteSuiteEntry.domains domainFilters byName with
-    | .ok xs => pure xs
-    | .error err =>
-        IO.eprintln s!"[REFUTATION-DOMAIN-FILTER-ERROR] manifest={manifestPath} err={err}"
-        return emptyFail 1
+  let defaultProf ← match resolveRefutationProfile manifest.profiles manifest.defaultProfile with
+    | .ok p => pure p | .error err => IO.eprintln s!"[REFUTATION-PROFILE-ERROR] manifest={manifestPath} err={err}"; return emptyFail 1
+  let cliOverride? ← match profileName? with
+    | none => pure none
+    | some pn => match resolveRefutationProfile manifest.profiles pn with
+        | .ok p => pure (some p) | .error err => IO.eprintln s!"[REFUTATION-PROFILE-ERROR] manifest={manifestPath} err={err}"; return emptyFail 1
+  let profile := cliOverride?.getD defaultProf
+  let effTargetFilters := if targetFilters.isEmpty then manifest.select.targets else targetFilters
+  let effDomainFilters := if domainFilters.isEmpty then manifest.select.domains else domainFilters
+  let isFiltered := !effTargetFilters.isEmpty || !effDomainFilters.isEmpty
+  let byName ← match selectTargetsByNames RefuteSuiteEntry.name effTargetFilters manifest.entries with
+    | .ok xs => pure xs | .error err => IO.eprintln s!"[REFUTATION-TARGET-FILTER-ERROR] manifest={manifestPath} err={err}"; return emptyFail 1
+  let entries ← match selectTargetsByDomains RefuteSuiteEntry.domains effDomainFilters byName with
+    | .ok xs => pure xs | .error err => IO.eprintln s!"[REFUTATION-DOMAIN-FILTER-ERROR] manifest={manifestPath} err={err}"; return emptyFail 1
   let policy : GuardPolicy := { timeoutMs := timeoutMs, maxRssMb := maxRssMb, rayonThreads := 1 }
-  let profTag := profile.suiteCacheTag
   let mut preResults : Array (Option OneTargetExecResult) := Array.replicate entries.length none
-  let mut uncachedJobs : Array (Nat × RefuteSuiteEntry × CodeSubject × String × String) := #[]
+  let mut uncachedJobs : Array (Nat × RefuteSuiteEntry × RefutationProfile × CodeSubject × String × String) := #[]
   let mut idx : Nat := 0
   for e in entries do
+    let tProf := resolveTargetEffectiveProfile defaultProf manifest.domainProfiles e.domains e.profile? cliOverride?
+    let profTag := tProf.suiteCacheTag
     let tChk ← IO.monoMsNow
     let (subject, targetDigest, impHash) ← buildLiveCodeSubject root e
     if !subject.boundToRealCode then
       let elapsed := (← IO.monoMsNow) - tChk
       preResults := preResults.set! idx (some
         { passed := false, cached := false, outcome? := none, findings := [],
-          timing := { target := e.name, cached := false, elapsedMs := elapsed, peakRssMb := 0 },
-          stdoutLines := #[],
-          stderrLines := #[s!"[REFUTATION-UNBOUND-CODE] target={e.name} sources={e.sourceFiles}"] })
+          timing := { target := e.name, cached := false, elapsedMs := elapsed, peakRssMb := 0, profile := tProf.name },
+          stdoutLines := #[], stderrLines := #[s!"[REFUTATION-UNBOUND-CODE] target={e.name} sources={e.sourceFiles}"] })
     else
       let attackHash ← hashAttackReplayInputs root e.attackReplays
       let suiteKeyParts :=
@@ -719,28 +715,28 @@ def runRefuteSuiteCliFull (args : List String) : IO RefuteSuiteRunResult := do
         let elapsed := (← IO.monoMsNow) - tChk
         preResults := preResults.set! idx (some
           { passed := true, cached := true,
-            outcome? := some { entry := e, subject := subject, targetDigest := targetDigest, attestedProbes := cachedProbes },
+            outcome? := some { entry := e, subject := subject, targetDigest := targetDigest, attestedProbes := cachedProbes, effectiveProfile := tProf },
             findings := [],
-            timing := { target := e.name, cached := true, elapsedMs := elapsed, peakRssMb := 0 },
-            stdoutLines := #[s!"[REFUTE-CACHED] target={e.name} traces={scaleBudget e.traces profile.traceScalePct} probes={cachedProbes.length} digest={targetDigest.take 12}"],
+            timing := { target := e.name, cached := true, elapsedMs := elapsed, peakRssMb := 0, profile := tProf.name },
+            stdoutLines := #[s!"[REFUTE-CACHED] target={e.name} profile={tProf.name} traces={scaleBudget e.traces tProf.traceScalePct} probes={cachedProbes.length} digest={targetDigest.take 12}"],
             stderrLines := #[] })
       else
-        uncachedJobs := uncachedJobs.push (idx, e, subject, targetDigest, suiteKey)
+        uncachedJobs := uncachedJobs.push (idx, e, tProf, subject, targetDigest, suiteKey)
     idx := idx + 1
   if !uncachedJobs.isEmpty then
     let outerWorkers := min (max 1 workers) uncachedJobs.size
     let innerWorkers := max 1 (workers / outerWorkers)
-    let execResults ← runParallelQueue outerWorkers uncachedJobs fun _ (_, e, subject, targetDigest, suiteKey) =>
-      executeOneUncachedTarget policy root cacheDir? profile innerWorkers e subject targetDigest suiteKey
+    let execResults ← runParallelQueue outerWorkers uncachedJobs fun _ (_, e, tProf, subject, targetDigest, suiteKey) =>
+      executeOneUncachedTarget policy root cacheDir? tProf innerWorkers e subject targetDigest suiteKey
     for jIdx in [0:uncachedJobs.size] do
       if h : jIdx < uncachedJobs.size then
-        let (slot, e, _, _, _) := uncachedJobs[jIdx]
+        let (slot, e, tProf, _, _, _) := uncachedJobs[jIdx]
         match execResults[jIdx]? with
         | some (.ok r) => preResults := preResults.set! slot (some r)
         | some (.error err) =>
             preResults := preResults.set! slot (some
               { passed := false, cached := false, outcome? := none, findings := [],
-                timing := { target := e.name, cached := false, elapsedMs := 0, peakRssMb := 0 },
+                timing := { target := e.name, cached := false, elapsedMs := 0, peakRssMb := 0, profile := tProf.name },
                 stdoutLines := #[], stderrLines := #[s!"[REFUTATION-TARGET-TASK-ERROR] target={e.name} err={err}"] })
         | none => pure ()
   let mut passedTargets : Nat := 0

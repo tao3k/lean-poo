@@ -736,16 +736,12 @@ def runRefuteSuiteBridgeCli (args : List String) : IO UInt32 := do
     return suiteRes.exitCode
   let outcomes := suiteRes.outcomes
   let hasNativeTargets := outcomes.any fun o => o.entry.kind == .nativeTest
-  let effMutateSources :=
-    if mutateSources > 0 then mutateSources
-    else if suiteRes.profile.mutantsPerFile > 0 then suiteRes.profile.mutantsPerFile
-    else if hasNativeTargets then 2
-    else 0
+  let anyMutate := mutateSources > 0 || hasNativeTargets || outcomes.any fun o => o.effectiveProfile.mutantsPerFile > 0
   let effStrictMut := strictSrcMut || hasNativeTargets
   let mut mutStats? : Option SourceMutationSweepStats := none
-  if effMutateSources > 0 then
+  if anyMutate then
     let policy : GuardPolicy := { timeoutMs := 60000, maxRssMb := 1024, rayonThreads := 1 }
-    let stats ← runSuiteSourceMutationSweepWithProfile policy root outcomes effMutateSources
+    let stats ← runSuiteSourceMutationSweepWithProfile policy root outcomes mutateSources
       (srcMutCacheDir?.map System.FilePath.mk) effStrictMut workers suiteRes.profile
     mutStats? := some stats
     if stats.exitCode != 0 then

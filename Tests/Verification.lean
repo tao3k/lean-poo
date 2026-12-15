@@ -543,11 +543,57 @@ private def sampleUnknownTplJson : String :=
 #print axioms LeanPoo.Verification.backwardSearch_depth_zero_finds_init_bad
 #print axioms LeanPoo.Verification.backwardSearch_budgetExceeded_fails_closed
 #print axioms LeanPoo.Verification.computeDomainRollup_nil
+#print axioms LeanPoo.Verification.RefutationProfile.joinDeep_ge_left_mutants
+#print axioms LeanPoo.Verification.RefutationProfile.joinDeep_ge_right_mutants
+#print axioms LeanPoo.Verification.RefutationProfile.joinDeep_ge_left_blocking
+#print axioms LeanPoo.Verification.resolveTargetEffectiveProfile_cli_overrides
+#print axioms LeanPoo.Verification.resolveTargetEffectiveProfile_target_overrides_domain
+#print axioms LeanPoo.Verification.resolveTargetEffectiveProfile_falls_back_to_default
+#print axioms LeanPoo.Verification.applyTargetOverridesE_rejects_unknown
 
 #guard LeanPoo.Verification.computeDomainRollup
   [("t1", ["safety", "algebraic-law"]), ("t2", ["safety"])]
   [{ target := "t1", kind := "source-mutant", probeId := "p1", detail := "d1" }] ==
   [ { domain := "safety", targets := 2, exploratoryFindings := 1 },
     { domain := "algebraic-law", targets := 1, exploratoryFindings := 1 } ]
+
+private def sampleAdaptiveOverlayJson : String :=
+  "{\"defaultProfile\":\"balanced\"," ++
+  "\"profiles\":{\"agent-hunt\":{\"extends\":\"aggressive\",\"mutantsPerFile\":6}}," ++
+  "\"domainProfiles\":{\"optimization-refinement\":\"aggressive\",\"theoretical-bound\":{\"extends\":\"balanced\",\"mutantsPerFile\":5,\"includeExploratory\":true,\"noisePolicy\":\"quarantine-exploratory\"}}," ++
+  "\"targetTemplates\":{\"native-py\":{\"kind\":\"native-test\",\"implCmd\":\"pytest\",\"implArgs\":[\"t/${self.name}.py\"]}}," ++
+  "\"targetOverrides\":{\"opt-core\":{\"profile\":{\"extends\":\"agent-hunt\",\"mutantsPerFile\":8}}}," ++
+  "\"select\":{\"domains\":[\"optimization-refinement\",\"theoretical-bound\"]}," ++
+  "\"targets\":[" ++
+    "{\"name\":\"opt-core\",\"extends\":\"native-py\",\"spec\":\"s1.qnt\",\"sources\":[\"src/opt.py\"],\"domains\":[\"safety\",\"optimization-refinement\"]}," ++
+    "{\"name\":\"bound-core\",\"extends\":\"native-py\",\"spec\":\"s2.qnt\",\"sources\":[\"src/bound.py\"],\"domains\":[\"safety\",\"optimization-refinement\",\"theoretical-bound\"]}," ++
+    "{\"name\":\"cold-core\",\"extends\":\"native-py\",\"spec\":\"s3.qnt\",\"sources\":[\"src/cold.py\"],\"domains\":[\"safety\"],\"profile\":\"conservative\"}" ++
+  "]}"
+
+#guard
+  match parseRefuteSuiteManifestProtoE sampleAdaptiveOverlayJson with
+  | .ok m =>
+      let defP := RefutationProfile.balanced
+      let effOpt := m.entries.find? (·.name == "opt-core") |>.map fun e =>
+        resolveTargetEffectiveProfile defP m.domainProfiles e.domains e.profile? none
+      let effBound := m.entries.find? (·.name == "bound-core") |>.map fun e =>
+        resolveTargetEffectiveProfile defP m.domainProfiles e.domains e.profile? none
+      let effCold := m.entries.find? (·.name == "cold-core") |>.map fun e =>
+        resolveTargetEffectiveProfile defP m.domainProfiles e.domains e.profile? none
+      (effOpt.map RefutationProfile.mutantsPerFile == some 8) &&
+      (effOpt.map RefutationProfile.name == some "agent-hunt+custom") &&
+      (effBound.map RefutationProfile.mutantsPerFile == some 5) &&
+      (effBound.map RefutationProfile.noisePolicy == some .quarantineExploratory) &&
+      (effCold.map RefutationProfile.name == some "conservative") &&
+      (effCold.map RefutationProfile.mutantsPerFile == some 1) &&
+      (match inspectRefuteSuiteJsonE m none [] [] with
+       | .ok j => ((j.getObjValAs? Nat "selectedTargets").toOption == some 2) &&
+                  ((j.getObjValAs? Bool "filtered").toOption == some true)
+       | .error _ => false)
+  | .error _ => false
+
+#guard
+  (parseRefuteSuiteManifestProtoE
+    "{\"targetOverrides\":{\"ghost-target\":{\"profile\":\"aggressive\"}},\"targets\":[{\"name\":\"real\",\"kind\":\"native-test\",\"spec\":\"s.qnt\",\"sources\":[\"a.py\"],\"implCmd\":\"pytest\",\"implArgs\":[]}]}").isOk == false
 
 end Tests.Verification
