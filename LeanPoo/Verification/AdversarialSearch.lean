@@ -2,6 +2,7 @@ import LeanPoo.Verification.ConformanceModel
 import LeanPoo.Verification.BackwardSearch
 import LeanPoo.Verification.ProcessGuard
 import LeanPoo.Functional.EmpiricalRefutation
+import LeanPoo.Quint.Runner
 
 /-!
   Goal-Directed Adversarial Counterexample Search Runner
@@ -334,5 +335,91 @@ def runReplayAttackCli (args : List String) : IO UInt32 := do
   let elapsed := (← IO.monoMsNow) - t0
   IO.println s!"LEANPOO_REPLAY_ATTACK_SUMMARY name={name} trace={traceFile} parsed={v.traceParsed} expect_rejected={v.expectRejected} observed_rejected={v.observedRejected} passed={v.passed} peak_rss_mb={rss} elapsed_ms={elapsed}"
   pure (if v.passed then 0 else 1)
+
+/-! ## Direct Path-Based `.qnt` Loader Bridge for Native-Test Targets -/
+
+/-- Load a real `.qnt` specification directly from disk by `FilePath` via
+`LeanPoo.Quint.loadQuintFile` (zero rewriting of Quint inside Lean), run all
+auto-derived positive tests, invariant simulations, and negative mutant checks
+through `LeanPoo.Quint.runQuintJobs` under `ProcessGuard`, and execute any
+declared `adversarialGoals` (`reach` / `refute`) against that `.qnt` file. -/
+def runDirectQuintSpecCheck (policy : GuardPolicy) (root : System.FilePath)
+    (targetName specRelPath mainMod : String) (goals : List AdversarialGoalSpec)
+    (targetDigest : String) :
+    IO (List ProbeObservation × List AdversarialProbe × Nat × Array String) := do
+  if !specRelPath.endsWith ".qnt" then
+    return ([], [], 0, #[])
+  let mut obs : List ProbeObservation := []
+  let mut attested : List AdversarialProbe := []
+  let mut peak : Nat := 0
+  let mut logs : Array String := #[]
+  let specFp := resolveAttackPath root specRelPath
+  let loaderProbe : AdversarialProbe :=
+    { probeId := s!"{targetName}:quint-loader-check"
+      kind := .differentialTrace
+      expectedRejection := false }
+  if !(← specFp.pathExists) then
+    logs := logs.push s!"[QUINT-LOADER-MISSING] target={targetName} spec={specFp}"
+    obs := obs ++ [{ probe := loaderProbe, executed := false,
+                     targetDigestObserved := targetDigest, observedRejected := true }]
+    return (obs, attested, peak, logs)
+  let analysis ← LeanPoo.Quint.loadQuintFile root.toString specRelPath
+  let jobs := analysis.toCheckJobs {}
+  let cfg : LeanPoo.Quint.RunnerConfig :=
+    { rootDir := root.toString
+      cacheDir := (root / ".cache/quint-verify").toString
+      useCache := true
+      workers := 4
+      jobTimeoutMs := policy.timeoutMs
+      maxJobRssMb := policy.maxRssMb
+      rayonThreads := 1 }
+  let summary ← LeanPoo.Quint.runQuintJobs cfg jobs
+  if summary.peakRssMb > peak then peak := summary.peakRssMb
+  let loaderOk :=
+    summary.total > 0 && summary.failed == 0 && summary.timedOut == 0 && summary.oomKilled == 0
+  if loaderOk then
+    attested := attested ++ [loaderProbe]
+  else
+    logs := logs.push s!"[QUINT-LOADER-FAIL] target={targetName} spec={specRelPath} total={summary.total} failed={summary.failed} timedOut={summary.timedOut} oom={summary.oomKilled}"
+    for o in summary.outcomes do
+      if !o.passed then
+        logs := logs.push s!"  [QUINT-JOB-FAIL] {o.label}: {o.detail}"
+  obs := obs ++ [{ probe := loaderProbe, executed := true,
+                   targetDigestObserved := targetDigest, observedRejected := !loaderOk,
+                   timedOut := summary.timedOut > 0, oomKilled := summary.oomKilled > 0 }]
+  if loaderOk && !goals.isEmpty then
+    let mainMod? := if mainMod.isEmpty then none else some mainMod
+    let tmpDir ← goalTempDirPath s!"leanpoo-qnt-goals-{targetName}"
+    try
+      let mut gIdx : Nat := 0
+      for g in goals do
+        let (violated, itfExists, _, qTo, qOom, qRss, gLogs) ←
+          synthesizeAdversarialGoalTrace policy tmpDir specFp.toString mainMod? g gIdx
+        if qRss > peak then peak := qRss
+        logs := logs ++ gLogs
+        if g.mode == .reach && !violated && !qTo && !qOom then
+          logs := logs.push s!"[ADVERSARIAL-GOAL-UNREACHABLE] target={targetName} goal={g.name} samples={g.maxSamples} pred={g.predicate}"
+        else if g.mode == .refute && violated then
+          logs := logs.push s!"[ADVERSARIAL-REFUTATION-FOUND] target={targetName} goal={g.name} pred={g.predicate}"
+        let verdict : AdversarialGoalVerdict :=
+          { goalName := g.name, mode := g.mode, quintViolated := violated,
+            itfProduced := itfExists, implExitZero := true,
+            timedOut := qTo, oomKilled := qOom }
+        let ok := verdict.passed
+        let probe : AdversarialProbe :=
+          { probeId := s!"{targetName}:goal:{g.name}"
+            kind := .goalDirectedAttack
+            expectedRejection := false }
+        if ok then
+          attested := attested ++ [probe]
+        obs := obs ++ [{ probe := probe, executed := true,
+                         targetDigestObserved := targetDigest,
+                         observedRejected := !ok,
+                         timedOut := verdict.timedOut,
+                         oomKilled := verdict.oomKilled }]
+        gIdx := gIdx + 1
+    finally
+      try IO.FS.removeDirAll tmpDir catch _ => pure ()
+  pure (obs, attested, peak, logs)
 
 end LeanPoo.Verification

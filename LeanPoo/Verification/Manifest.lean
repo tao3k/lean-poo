@@ -372,7 +372,16 @@ def parseRefuteSuiteManifestE (content : String) : Except String (List RefuteSui
       | .error _ => pure false
     let (mainMod, traces, maxSteps, faultAnchor, faultMutant) ←
       match kind with
-      | .nativeTest => pure ("", 1, 1, "", "")
+      | .nativeTest => do
+          let m ←
+            match item.getObjVal? "main" with
+            | .error _ => pure ""
+            | .ok _ => jsonReqTrimmedStr item "main" ctx
+          let ms ←
+            match item.getObjVal? "maxSteps" with
+            | .error _ => pure 25
+            | .ok _ => jsonReqPosNat item "maxSteps" ctx
+          pure (m, 1, ms, "", "")
       | .quintItf => do
           let m ← jsonReqTrimmedStr item "main" ctx
           let t ← jsonReqPosNat item "traces" ctx

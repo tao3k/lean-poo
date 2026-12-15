@@ -619,17 +619,25 @@ def runRefuteSuiteCliWithOutcomes (args : List String) :
       let iOut ← runGuardedProcess policy e.implCmd resolvedImplArgs (some root)
       if iOut.peakRssMb > peakRssMb then peakRssMb := iOut.peakRssMb
       let baseOk := iOut.exitCode == 0 && !iOut.timedOut && !iOut.oomKilled
+      let (quintObs, quintProbes, quintRss, quintLogs) ←
+        if baseOk && e.specPath.endsWith ".qnt" then
+          runDirectQuintSpecCheck policy root e.name e.specPath e.mainMod e.adversarialGoals targetDigest
+        else
+          pure ([], [], 0, #[])
+      if quintRss > peakRssMb then peakRssMb := quintRss
+      for ln in quintLogs do IO.eprintln ln
+      let quintOk := quintObs.all (ProbeObservation.satisfied targetDigest)
       let (attackObs, attackProbes, attackRss, attackLogs) ←
-        if baseOk then
+        if baseOk && quintOk then
           runAttackReplays policy root e.name e.implCmd resolvedImplArgs e.attackReplays targetDigest
         else
           pure ([], [], 0, #[])
       if attackRss > peakRssMb then peakRssMb := attackRss
       for ln in attackLogs do IO.eprintln ln
       let attacksOk := attackObs.all (ProbeObservation.satisfied targetDigest)
-      let ok := baseOk && attacksOk
+      let ok := baseOk && quintOk && attacksOk
       let attestedProbes :=
-        if ok then normalizeAttestedProbes (parseAttestedProbes iOut.stdout ++ attackProbes) else []
+        if ok then normalizeAttestedProbes (parseAttestedProbes iOut.stdout ++ quintProbes ++ attackProbes) else []
       if ok then
         passedTargets := passedTargets + 1
         outcomes := outcomes ++

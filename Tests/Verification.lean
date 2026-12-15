@@ -280,6 +280,21 @@ private def sampleAttackReplayManifestJson : String :=
 #guard parseCachedProbeLine (serializeCachedProbeLine { probeId := "t:attack:b", kind := .backwardRefutation, expectedRejection := false }) ==
   some { probeId := "t:attack:b", kind := .backwardRefutation, expectedRejection := false }
 
+-- Complementary direct `.qnt` path binding on a `native-test` target (with `main` + `adversarialGoals`)
+private def sampleNativeTestWithQntPathJson : String :=
+  "{\"targets\":[{\"name\":\"ledger-qnt\",\"kind\":\"native-test\"," ++
+  "\"spec\":\"specs/ledger.qnt\",\"main\":\"ledger_spec\"," ++
+  "\"sources\":[\"src/ledger.rs\"],\"implCmd\":\"cargo\",\"implArgs\":[\"test\",\"ledger\"]," ++
+  "\"adversarialGoals\":[{\"name\":\"refute-inv\",\"mode\":\"refute\",\"predicate\":\"invAll\",\"maxSamples\":200}]}]}"
+
+#guard (parseRefuteSuiteManifestE sampleNativeTestWithQntPathJson).isOk == true
+#guard
+  match parseRefuteSuiteManifest sampleNativeTestWithQntPathJson with
+  | [e] =>
+      e.kind == .nativeTest && e.specPath == "specs/ledger.qnt" &&
+      e.mainMod == "ledger_spec" && e.adversarialGoals.length == 1
+  | _ => false
+
 -- Axiom cleanliness checks across all top-level `LeanPoo.Verification` theorems.
 #print axioms LeanPoo.Verification.verificationVerdict_rejects_finding
 #print axioms LeanPoo.Verification.verificationVerdict_rejects_failure
