@@ -482,6 +482,7 @@ private def entryToInspectJson (e : RefuteSuiteEntry) : Lean.Json :=
   Lean.Json.mkObj
     [ ("name", Lean.Json.str e.name)
     , ("kind", Lean.Json.str (suiteTargetKindLabel e.kind))
+    , ("domains", Lean.Json.arr (e.domains.map Lean.Json.str).toArray)
     , ("spec", Lean.Json.str e.specPath)
     , ("main", Lean.Json.str e.mainMod)
     , ("sources", Lean.Json.arr (e.sourceFiles.map Lean.Json.str).toArray)
@@ -493,16 +494,25 @@ private def entryToInspectJson (e : RefuteSuiteEntry) : Lean.Json :=
     , ("attackReplays", Lean.Json.arr replaysJson.toArray)
     ]
 
+private def countDomainsJson (entries : List RefuteSuiteEntry) : Lean.Json :=
+  let allDoms := entries.flatMap RefuteSuiteEntry.domains
+  let unique := allDoms.foldl (fun acc d => if acc.contains d then acc else acc ++ [d]) []
+  let sorted := unique.mergeSort (fun a b => a <= b)
+  Lean.Json.mkObj <| sorted.map fun d =>
+    (d, Lean.Json.num (entries.filter (fun e => e.domains.contains d)).length)
+
 /-- Pure, language-agnostic materialized suite inspection projection for AI agents
-and tooling: resolves the effective `RefutationProfile`, validates `--target`
-filters fail-closed, and emits a compact structured `Lean.Json` summary without
-executing any Quint or mutation jobs. -/
+and tooling: resolves the effective `RefutationProfile`, validates `--target` and
+`--domain` filters fail-closed, and emits a compact structured `Lean.Json` summary
+without executing any Quint or mutation jobs. -/
 def inspectRefuteSuiteJsonE (manifest : RefuteSuiteManifest)
-    (profileName? : Option String := none) (targetFilters : List String := []) :
+    (profileName? : Option String := none) (targetFilters : List String := [])
+    (domainFilters : List String := []) :
     Except String Lean.Json := do
   let effProfileName := profileName?.getD manifest.defaultProfile
   let profile ← resolveRefutationProfile manifest.profiles effProfileName
-  let selected ← selectTargetsByNames RefuteSuiteEntry.name targetFilters manifest.entries
+  let byName ← selectTargetsByNames RefuteSuiteEntry.name targetFilters manifest.entries
+  let selected ← selectTargetsByDomains RefuteSuiteEntry.domains domainFilters byName
   let totalSources : Nat := selected.foldl (fun acc e => acc + e.sourceFiles.length) 0
   let totalGoals : Nat := selected.foldl (fun acc e => acc + e.adversarialGoals.length) 0
   let totalReplays : Nat := selected.foldl (fun acc e => acc + e.attackReplays.length) 0
@@ -515,9 +525,10 @@ def inspectRefuteSuiteJsonE (manifest : RefuteSuiteManifest)
     , ("defaultProfile", Lean.Json.str manifest.defaultProfile)
     , ("availableProfiles", Lean.Json.arr (availableProfiles.map Lean.Json.str).toArray)
     , ("effectiveProfile", profileToInspectJson profile)
-    , ("filtered", Lean.Json.bool (!targetFilters.isEmpty))
+    , ("filtered", Lean.Json.bool (!targetFilters.isEmpty || !domainFilters.isEmpty))
     , ("totalManifestTargets", Lean.Json.num manifest.entries.length)
     , ("selectedTargets", Lean.Json.num selected.length)
+    , ("domainCounts", countDomainsJson selected)
     , ("totalSources", Lean.Json.num totalSources)
     , ("totalAdversarialGoals", Lean.Json.num totalGoals)
     , ("totalAttackReplays", Lean.Json.num totalReplays)
@@ -549,28 +560,46 @@ theorem inspectRefuteSuiteJsonE_rejects_unknown_target (manifest : RefuteSuiteMa
   | ok _ => rw [h] at hSel; cases hSel
   | error _ => rfl
 
-/-- CLI entrypoint for `--inspect-suite <manifest.json> [--root <dir>] [--profile <name>] [--target <name>...]`.
+/-- Fail-closed domain filtering on suite inspection: any unknown domain filter
+is rejected with `.isOk = false`. -/
+theorem inspectRefuteSuiteJsonE_rejects_unknown_domain (manifest : RefuteSuiteManifest)
+    (pName : Option String) (doms : List String) (p : RefutationProfile) (d : String)
+    (hProf : resolveRefutationProfile manifest.profiles (pName.getD manifest.defaultProfile) = .ok p)
+    (hD : d ∈ doms)
+    (hNotKnown : (manifest.entries.flatMap RefuteSuiteEntry.domains).contains d = false) :
+    (inspectRefuteSuiteJsonE manifest pName [] doms).isOk = false := by
+  have hSel : (selectTargetsByDomains RefuteSuiteEntry.domains doms manifest.entries).isOk = false :=
+    selectTargetsByDomains_rejects_unknown RefuteSuiteEntry.domains doms manifest.entries d hD hNotKnown
+  unfold inspectRefuteSuiteJsonE
+  simp only [bind, Except.bind, hProf, selectTargetsByNames_empty]
+  cases h : selectTargetsByDomains RefuteSuiteEntry.domains doms manifest.entries with
+  | ok _ => rw [h] at hSel; cases hSel
+  | error _ => rfl
+
+/-- CLI entrypoint for `--inspect-suite <manifest.json> [--root <dir>] [--profile <name>] [--target <name>...] [--domain <name>...]`.
 Materializes the modular POO prototype suite and prints structured JSON to stdout. -/
 def runInspectSuiteCli (args : List String) : IO UInt32 := do
   let rec parse (manifestPath : String) (rootDir : System.FilePath)
-      (profileName? : Option String) (targetFilters : List String) :
-      List String → IO (String × System.FilePath × Option String × List String)
-    | [] => pure (manifestPath, rootDir, profileName?, targetFilters.reverse)
-    | "--inspect-suite" :: v :: rest => parse v rootDir profileName? targetFilters rest
-    | "--root" :: v :: rest => parse manifestPath (System.FilePath.mk v) profileName? targetFilters rest
-    | "--profile" :: v :: rest => parse manifestPath rootDir (some v) targetFilters rest
-    | "--target" :: v :: rest => parse manifestPath rootDir profileName? (v :: targetFilters) rest
+      (profileName? : Option String) (targetFilters domainFilters : List String) :
+      List String → IO (String × System.FilePath × Option String × List String × List String)
+    | [] => pure (manifestPath, rootDir, profileName?, targetFilters.reverse, domainFilters.reverse)
+    | "--inspect-suite" :: v :: rest => parse v rootDir profileName? targetFilters domainFilters rest
+    | "--root" :: v :: rest => parse manifestPath (System.FilePath.mk v) profileName? targetFilters domainFilters rest
+    | "--profile" :: v :: rest => parse manifestPath rootDir (some v) targetFilters domainFilters rest
+    | "--target" :: v :: rest => parse manifestPath rootDir profileName? (v :: targetFilters) domainFilters rest
+    | "--domain" :: v :: rest => parse manifestPath rootDir profileName? targetFilters (v :: domainFilters) rest
     | other :: _ => throw (IO.userError s!"Unknown inspect-suite CLI flag: {other}")
-  let (manifestPath, rootDir, profileName?, targetFilters) ← parse "" (System.FilePath.mk ".") none [] args
+  let (manifestPath, rootDir, profileName?, targetFilters, domainFilters) ←
+    parse "" (System.FilePath.mk ".") none [] [] args
   if manifestPath.isEmpty then
-    IO.eprintln "Usage: leanpoo-verify --inspect-suite <manifest.json> [--root <dir>] [--profile <name>] [--target <name>...]"
+    IO.eprintln "Usage: leanpoo-verify --inspect-suite <manifest.json> [--root <dir>] [--profile <name>] [--target <name>...] [--domain <name>...]"
     return 2
   match ← loadRefuteSuiteManifestProtoIO rootDir manifestPath with
   | .error err =>
       IO.eprintln s!"[INSPECT-SUITE-ERROR] {err}"
       return 2
   | .ok manifest =>
-      match inspectRefuteSuiteJsonE manifest profileName? targetFilters with
+      match inspectRefuteSuiteJsonE manifest profileName? targetFilters domainFilters with
       | .error err =>
           IO.eprintln s!"[INSPECT-SUITE-ERROR] {err}"
           return 2

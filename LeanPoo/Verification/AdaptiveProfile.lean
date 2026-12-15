@@ -577,4 +577,58 @@ theorem selectTargetsByNames_subset {α : Type} (nameOf : α → String)
     · cases hOk
       exact (List.mem_filter.mp hX).1
 
+/-! ## 7. Fail-Closed Verification Domain Filter (`selectTargetsByDomains`) -/
+
+/-- Filter manifest entries by declarative verification domains (`--domain <name>`,
+e.g. `safety`, `optimization-refinement`, `algebraic-law`, `theoretical-bound`).
+Fails closed if any requested domain does not appear on at least one item. -/
+def selectTargetsByDomains {α : Type} (domainsOf : α → List String)
+    (domainFilters : List String) (items : List α) : Except String (List α) :=
+  if domainFilters.isEmpty then
+    .ok items
+  else
+    let known := items.flatMap domainsOf
+    let unknown := domainFilters.filter fun d => !known.contains d
+    if !unknown.isEmpty then
+      .error s!"unknown domain(s): {String.intercalate ", " unknown}"
+    else
+      .ok (items.filter fun x => (domainsOf x).any fun d => domainFilters.contains d)
+
+theorem selectTargetsByDomains_empty {α : Type} (domainsOf : α → List String) (items : List α) :
+    selectTargetsByDomains domainsOf [] items = .ok items := by
+  simp [selectTargetsByDomains]
+
+theorem selectTargetsByDomains_rejects_unknown {α : Type} (domainsOf : α → List String)
+    (domainFilters : List String) (items : List α) (d : String)
+    (hMem : d ∈ domainFilters) (hUnknown : (items.flatMap domainsOf).contains d = false) :
+    (selectTargetsByDomains domainsOf domainFilters items).isOk = false := by
+  have hNe : domainFilters.isEmpty = false := by
+    cases domainFilters with
+    | nil => cases hMem
+    | cons _ _ => rfl
+  unfold selectTargetsByDomains
+  simp only [hNe, Bool.false_eq_true, ↓reduceIte]
+  have hUnkMem : d ∈ domainFilters.filter (fun x => !(items.flatMap domainsOf).contains x) :=
+    List.mem_filter.mpr ⟨hMem, by rw [hUnknown]; rfl⟩
+  have hUnkNe : (domainFilters.filter (fun x => !(items.flatMap domainsOf).contains x)).isEmpty = false := by
+    cases hEq : domainFilters.filter (fun x => !(items.flatMap domainsOf).contains x) with
+    | nil => rw [hEq] at hUnkMem; cases hUnkMem
+    | cons _ _ => rfl
+  rw [hUnkNe]
+  rfl
+
+theorem selectTargetsByDomains_subset {α : Type} (domainsOf : α → List String)
+    (domainFilters : List String) (items selected : List α)
+    (hOk : selectTargetsByDomains domainsOf domainFilters items = .ok selected)
+    (x : α) (hX : x ∈ selected) : x ∈ items := by
+  unfold selectTargetsByDomains at hOk
+  split at hOk
+  · cases hOk
+    exact hX
+  · dsimp only at hOk
+    split at hOk
+    · cases hOk
+    · cases hOk
+      exact (List.mem_filter.mp hX).1
+
 end LeanPoo.Verification

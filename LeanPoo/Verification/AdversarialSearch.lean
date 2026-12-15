@@ -1,5 +1,6 @@
 import LeanPoo.Verification.ConformanceModel
 import LeanPoo.Verification.BackwardSearch
+import LeanPoo.Verification.AlgorithmicRefutation
 import LeanPoo.Verification.ProcessGuard
 import LeanPoo.Functional.EmpiricalRefutation
 import LeanPoo.Quint.Runner
@@ -205,6 +206,38 @@ def runBackwardAttackReplay {S A : Type} (policy : GuardPolicy)
   finally
     try IO.FS.removeDirAll tmpDir catch _ => pure ()
 
+/-- Replay a Lean-synthesized algorithmic/optimization/theoretical
+`CounterexampleWitness` (`leanpoo.counterexample.v1`) against ANY external
+language implementation under `ProcessGuard`, returning a kernel-checked
+`ProbeObservation` of kind `w.kind.toProbeKind`. -/
+def runCounterexampleReplay (policy : GuardPolicy)
+    (targetName probeId : String) (w : CounterexampleWitness)
+    (replayCmd : String) (replayArgs : Array String) (targetDigest : String)
+    (expectRejected : Bool := true) :
+    IO (ProbeObservation × Nat × Array String) := do
+  let tmpDir ← goalTempDirPath s!"leanpoo-witness-{targetName}"
+  try
+    let witFile := tmpDir / "counterexample-witness.json"
+    IO.FS.writeFile witFile w.toJsonString
+    let rOut ← runGuardedProcess policy replayCmd (replayArgs.push witFile.toString)
+    let rejected := rOut.exitCode != 0 && !rOut.timedOut && !rOut.oomKilled
+    let mut logs : Array String := #[]
+    if rejected != expectRejected || rOut.timedOut || rOut.oomKilled then
+      logs := logs.push s!"[COUNTEREXAMPLE-REPLAY-FAIL] target={targetName} probe={probeId} kind={w.kind.tag} expectRejected={expectRejected} observedRejected={rejected} rc={rOut.exitCode}"
+      if !rOut.stdout.isEmpty then logs := logs.push rOut.stdout
+      if !rOut.stderr.isEmpty then logs := logs.push rOut.stderr
+    let probe := w.toAdversarialProbe probeId expectRejected
+    let obs : ProbeObservation :=
+      { probe := probe
+        executed := true
+        targetDigestObserved := targetDigest
+        observedRejected := rejected
+        timedOut := rOut.timedOut
+        oomKilled := rOut.oomKilled }
+    pure (obs, rOut.peakRssMb, logs)
+  finally
+    try IO.FS.removeDirAll tmpDir catch _ => pure ()
+
 /-- End-to-end backward refutation runner: executes kernel-verified
 `backwardSearch` in Lean and, whenever a counterexample `AttackTrace` is
 synthesized, immediately exports it as language-agnostic JSON and replays it
@@ -306,7 +339,11 @@ def runOneAttackReplay (policy : GuardPolicy) (root : System.FilePath)
         { probe := probe, executed := false, targetDigestObserved := targetDigest,
           observedRejected := !a.expectRejected }
       return (v, obs, none, 0, logs)
-  | .ok _ =>
+  | .ok parsedJson =>
+      let effProbe : AdversarialProbe :=
+        { probeId := probeId
+          kind := detectWitnessProbeKind parsedJson
+          expectedRejection := a.expectRejected }
       let effCmd := a.cmd.getD defaultCmd
       let effArgs ←
         if a.cmd.isSome || !a.args.isEmpty then
@@ -324,9 +361,9 @@ def runOneAttackReplay (policy : GuardPolicy) (root : System.FilePath)
         if !rOut.stdout.isEmpty then logs := logs.push rOut.stdout
         if !rOut.stderr.isEmpty then logs := logs.push rOut.stderr
       let obs : ProbeObservation :=
-        { probe := probe, executed := true, targetDigestObserved := targetDigest,
+        { probe := effProbe, executed := true, targetDigestObserved := targetDigest,
           observedRejected := rejected, timedOut := rOut.timedOut, oomKilled := rOut.oomKilled }
-      pure (v, obs, (if ok then some probe else none), rOut.peakRssMb, logs)
+      pure (v, obs, (if ok then some effProbe else none), rOut.peakRssMb, logs)
 
 /-- Execute all active `attackReplays` for a suite target (`native-test` or
 `quint-itf`) against real production code under `ProcessGuard`, honoring

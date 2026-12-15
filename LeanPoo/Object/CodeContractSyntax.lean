@@ -64,6 +64,30 @@ abbrev backwardRefuteProbe (probeId : String) : AdversarialProbe :=
 abbrev backwardReachProbe (probeId : String) : AdversarialProbe :=
   { probeId := probeId, kind := .backwardRefutation, expectedRejection := false }
 
+/-- Optimization-refinement counterexample check (real code must reject broken optimization). -/
+abbrev optimizationRefuteProbe (probeId : String) : AdversarialProbe :=
+  { probeId := probeId, kind := .optimizationRefinement, expectedRejection := true }
+
+/-- Optimization-refinement equivalence check (real optimized code must agree with spec). -/
+abbrev optimizationEquivProbe (probeId : String) : AdversarialProbe :=
+  { probeId := probeId, kind := .optimizationRefinement, expectedRejection := false }
+
+/-- Algebraic-law counterexample / tightness check (real code must reject law-breaking input/order). -/
+abbrev algebraicLawRefuteProbe (probeId : String) : AdversarialProbe :=
+  { probeId := probeId, kind := .algebraicLaw, expectedRejection := true }
+
+/-- Algebraic-law preservation check (real code must satisfy the algebraic law on witness). -/
+abbrev algebraicLawHoldProbe (probeId : String) : AdversarialProbe :=
+  { probeId := probeId, kind := .algebraicLaw, expectedRejection := false }
+
+/-- Theoretical-bound counterexample / no-go check (real code must reject bound-violating path). -/
+abbrev theoreticalBoundRefuteProbe (probeId : String) : AdversarialProbe :=
+  { probeId := probeId, kind := .theoreticalBound, expectedRejection := true }
+
+/-- Theoretical-bound satisfaction check (real code must uphold cost/energy/convergence bound). -/
+abbrev theoreticalBoundHoldProbe (probeId : String) : AdversarialProbe :=
+  { probeId := probeId, kind := .theoreticalBound, expectedRejection := false }
+
 /-- Build a satisfied positive or negative `ProbeObservation` on `digest`. -/
 abbrev observedPass (probe : AdversarialProbe) (digest : String) : ProbeObservation :=
   { probe := probe

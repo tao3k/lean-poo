@@ -61,6 +61,12 @@ def parseProbeKindTag : String → Option (AdversarialProbeKind × Bool)
   | "goal-attack" | "goalDirectedAttack" => some (.goalDirectedAttack, false)
   | "backward-refute" | "backwardRefutation" => some (.backwardRefutation, true)
   | "backward-reach" | "backwardReach" => some (.backwardRefutation, false)
+  | "optimization-refute" | "optimizationRefinement" => some (.optimizationRefinement, true)
+  | "optimization-equiv" | "optimizationEquiv" => some (.optimizationRefinement, false)
+  | "algebraic-refute" | "algebraicLaw" => some (.algebraicLaw, true)
+  | "algebraic-hold" | "algebraicHold" => some (.algebraicLaw, false)
+  | "bound-refute" | "theoreticalBound" => some (.theoreticalBound, true)
+  | "bound-hold" | "theoreticalBoundHold" => some (.theoreticalBound, false)
   | _ => none
 
 /-- Canonical short wire tag for an `AdversarialProbeKind`. -/
@@ -72,6 +78,9 @@ def probeKindTag : AdversarialProbeKind → String
   | .concurrentInterleaving => "concurrency"
   | .goalDirectedAttack => "goal-attack"
   | .backwardRefutation => "backward-refute"
+  | .optimizationRefinement => "optimization-refute"
+  | .algebraicLaw => "algebraic-refute"
+  | .theoreticalBound => "bound-refute"
 
 /-- Pure field decoder shared by both stdout `[REFUTE-PROBE]` parsing and
 cached `.ok` receipt decoding. -/
@@ -119,6 +128,9 @@ def serializeCachedProbeLine (p : AdversarialProbe) : String :=
   let kTag :=
     match p.kind, p.expectedRejection with
     | .backwardRefutation, false => "backward-reach"
+    | .optimizationRefinement, false => "optimization-equiv"
+    | .algebraicLaw, false => "algebraic-hold"
+    | .theoreticalBound, false => "bound-hold"
     | k, _ => probeKindTag k
   s!"probe={kTag}|{p.probeId}"
 

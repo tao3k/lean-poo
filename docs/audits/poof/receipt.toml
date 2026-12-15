@@ -819,6 +819,7 @@
   "LeanPoo/Slots.lean",
   "LeanPoo/Verification/AdaptiveProfile.lean",
   "LeanPoo/Verification/AdversarialSearch.lean",
+  "LeanPoo/Verification/AlgorithmicRefutation.lean",
   "LeanPoo/Verification/BackwardSearch.lean",
   "LeanPoo/Verification/Cli.lean",
   "LeanPoo/Verification/Conformance.lean",

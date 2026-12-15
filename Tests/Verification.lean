@@ -418,23 +418,76 @@ private def sampleUnknownTplJson : String :=
 
 #guard (parseRefuteSuiteManifestProtoE sampleUnknownTplJson).isOk == false
 
--- `--inspect-suite` materializes profiles, budgets, and filtered targets cleanly,
--- and fails closed on unknown profile or unknown target filter.
+-- `--inspect-suite` materializes profiles, budgets, domains, and filtered targets cleanly,
+-- and fails closed on unknown profile, unknown target filter, or unknown domain filter.
 #guard
   match parseRefuteSuiteManifestProtoE samplePooProtoSuiteJson with
   | .ok m =>
-      match inspectRefuteSuiteJsonE m (some "hunt-proto") ["ledger-core"] with
+      match inspectRefuteSuiteJsonE m (some "hunt-proto") ["ledger-core"] ["safety"] with
       | .ok j =>
           (j.getObjVal? "selectedTargets" |>.toOption) == some (Lean.Json.num 1) &&
           (j.getObjVal? "filtered" |>.toOption) == some (Lean.Json.bool true) &&
           (inspectRefuteSuiteJsonE m (some "no-such-profile") []).isOk == false &&
-          (inspectRefuteSuiteJsonE m none ["no-such-target"]).isOk == false
+          (inspectRefuteSuiteJsonE m none ["no-such-target"]).isOk == false &&
+          (inspectRefuteSuiteJsonE m none [] ["no-such-domain"]).isOk == false
       | .error _ => false
   | .error _ => false
 
+-- Algorithmic, optimization, and theoretical counterexample synthesis (`AlgorithmicRefutation`):
+-- 1. Optimization refinement refutation disproves a buggy fast-path that overflows/rounds wrong.
+#guard
+  let spec := fun (n : Nat) => n * 2 + 1
+  let buggyOpt := fun (n : Nat) => if n == 7 then n * 2 else n * 2 + 1
+  refuteOptimization [0, 1, 5, 7, 10] spec buggyOpt (fun _ a b => a == b) == some 7
+
+-- 2. Cost domination refutation disproves an optimization that regresses cost below its knee.
+#guard
+  let optCost := fun (kOps : Nat) => 1000 + 2 * kOps
+  let baseCost := fun (kOps : Nat) => 100 + 10 * kOps
+  refuteCostDomination [10, 50, 200] (fun k => k > 0) optCost baseCost == some 10
+
+-- 3. Algebraic non-commutativity refutation & universal JSON schema detection.
+#guard
+  let affineCompose := fun (a b : Int × Int) => (b.1 * a.1, b.1 * a.2 + b.2)
+  let pair? := refuteCommutativity [((2, 1), (3, 5))] affineCompose
+  let w := exportAlgebraicCounterexample "affine-commutativity"
+    (affineCompose (2, 1) (3, 5)) (affineCompose (3, 5) (2, 1))
+    (Lean.Json.mkObj [("x", Lean.Json.str "(2,1)"), ("y", Lean.Json.str "(3,5)")])
+    (fun p => Lean.Json.mkObj [("a", Lean.Json.num p.1), ("b", Lean.Json.num p.2)])
+  pair? == some ((2, 1), (3, 5)) &&
+  detectWitnessProbeKind w.toJson == .algebraicLaw &&
+  (CounterexampleWitness.fromJson? w.toJson).isSome
+
+-- 4. Probe attestation roundtrip for algorithmic/optimization/theoretical probe kinds.
+#guard parseCachedProbeLine (serializeCachedProbeLine { probeId := "t:opt:1", kind := .optimizationRefinement, expectedRejection := true }) ==
+  some { probeId := "t:opt:1", kind := .optimizationRefinement, expectedRejection := true }
+#guard parseCachedProbeLine (serializeCachedProbeLine { probeId := "t:opt:2", kind := .optimizationRefinement, expectedRejection := false }) ==
+  some { probeId := "t:opt:2", kind := .optimizationRefinement, expectedRejection := false }
+#guard parseCachedProbeLine (serializeCachedProbeLine { probeId := "t:alg:1", kind := .algebraicLaw, expectedRejection := true }) ==
+  some { probeId := "t:alg:1", kind := .algebraicLaw, expectedRejection := true }
+#guard parseCachedProbeLine (serializeCachedProbeLine { probeId := "t:bnd:1", kind := .theoreticalBound, expectedRejection := true }) ==
+  some { probeId := "t:bnd:1", kind := .theoreticalBound, expectedRejection := true }
+
 -- Axiom cleanliness checks across all top-level `LeanPoo.Verification` theorems.
+#print axioms LeanPoo.Verification.CounterexampleKind.fromTag_tag
+#print axioms LeanPoo.Verification.detectWitnessProbeKindTag_counterexample
+#print axioms LeanPoo.Verification.searchCounterexample_mem
+#print axioms LeanPoo.Verification.searchCounterexample_refutes
+#print axioms LeanPoo.Verification.searchCounterexample_none_complete
+#print axioms LeanPoo.Verification.refuteOptimization_disproves
+#print axioms LeanPoo.Verification.refuteCostDomination_witness
+#print axioms LeanPoo.Verification.refuteCostDomination_disproves
+#print axioms LeanPoo.Verification.refuteMonotonicity_disproves
+#print axioms LeanPoo.Verification.refuteBinaryLaw_disproves
+#print axioms LeanPoo.Verification.refuteCommutativity_disproves
+#print axioms LeanPoo.Verification.refuteAssociativity_disproves
+#print axioms LeanPoo.Verification.quintAlgorithmicLink_valid_implies_replay_valid
+#print axioms LeanPoo.Verification.selectTargetsByDomains_empty
+#print axioms LeanPoo.Verification.selectTargetsByDomains_rejects_unknown
+#print axioms LeanPoo.Verification.selectTargetsByDomains_subset
 #print axioms LeanPoo.Verification.inspectRefuteSuiteJsonE_rejects_unknown_profile
 #print axioms LeanPoo.Verification.inspectRefuteSuiteJsonE_rejects_unknown_target
+#print axioms LeanPoo.Verification.inspectRefuteSuiteJsonE_rejects_unknown_domain
 #print axioms LeanPoo.Verification.jsonPatchProto_compose_assoc
 #print axioms LeanPoo.Verification.composeJsonLayers_nil
 #print axioms LeanPoo.Verification.resolveNamedProtoE_rejects_cycle

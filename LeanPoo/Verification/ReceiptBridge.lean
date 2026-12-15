@@ -392,6 +392,12 @@ private def renderProbeExpr (p : AdversarialProbe) : String :=
   | .goalDirectedAttack, false => s!"goalAttackProbe \"{idEsc}\""
   | .backwardRefutation, true => s!"backwardRefuteProbe \"{idEsc}\""
   | .backwardRefutation, false => s!"backwardReachProbe \"{idEsc}\""
+  | .optimizationRefinement, true => s!"optimizationRefuteProbe \"{idEsc}\""
+  | .optimizationRefinement, false => s!"optimizationEquivProbe \"{idEsc}\""
+  | .algebraicLaw, true => s!"algebraicLawRefuteProbe \"{idEsc}\""
+  | .algebraicLaw, false => s!"algebraicLawHoldProbe \"{idEsc}\""
+  | .theoreticalBound, true => s!"theoreticalBoundRefuteProbe \"{idEsc}\""
+  | .theoreticalBound, false => s!"theoreticalBoundHoldProbe \"{idEsc}\""
   | k, r => s!"\{ probeId := \"{idEsc}\", kind := .{reprStr k}, expectedRejection := {r} }"
 
 private def renderOneReceiptBlock (r : LiveReceiptRecord) : String :=

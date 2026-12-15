@@ -54,6 +54,7 @@ structure RefuteSuiteEntry where
   batchTraces : Bool := false
   adversarialGoals : List AdversarialGoalSpec := []
   attackReplays : List AttackReplaySpec := []
+  domains : List String := ["safety"]
   overlay : Option OverlayAdapter := none
   overlayAdapters : List (String × OverlayAdapter) := []
   commandAdapters : List (String × OverlayAdapter) := []
@@ -415,6 +416,12 @@ def parseRefuteSuiteManifestJsonE (root : Lean.Json) : Except String RefuteSuite
           pure (m, t, ms, fa, fm)
     let adversarialGoals ← parseAdversarialGoalsE item maxSteps ctx
     let attackReplays ← parseAttackReplaysE item ctx
+    let domains ←
+      match item.getObjVal? "domains" with
+      | .error _ => pure ["safety"]
+      | .ok _ =>
+          let ds ← jsonReqStrList item "domains" ctx false
+          pure (ds.foldl (fun acc d => if acc.contains d then acc else acc ++ [d]) [])
     let entry ← validateRefuteSuiteEntry
       { name := name, kind := kind, specPath := specPath, mainMod := mainMod,
         traces := traces, maxSteps := maxSteps, sourceFiles := sourceFiles,
@@ -424,6 +431,7 @@ def parseRefuteSuiteManifestJsonE (root : Lean.Json) : Except String RefuteSuite
         batchTraces := batchTraces,
         adversarialGoals := adversarialGoals,
         attackReplays := attackReplays,
+        domains := domains,
         overlay := overlay,
         overlayAdapters := topOverlayAdapters,
         commandAdapters := topCommandAdapters }
