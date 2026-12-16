@@ -68,45 +68,54 @@ def isNonCodeLine (trimmed : String) : Bool :=
     trimmed.startsWith "/*" ||
     trimmed.startsWith "*"
 
-/-- Split a single source line into `(codePrefix, trailingComment)` at the first
-unquoted inline comment marker (`;`, `--`, or `//`), respecting string literals
-and backslash escapes so operators inside trailing comments are never mutated. -/
+/-- Split a line into `(codePrefix, trailingComment)` at the first unquoted `;`, `--`, or `//`. -/
 def splitInlineComment (line : String) : String × String :=
   let rec go (inStr esc : Bool) (acc : List Char) : List Char → String × String
     | [] => (String.ofList acc.reverse, "")
     | c :: rest =>
         if inStr then
-          if esc then go true false (c :: acc) rest
-          else if c == '\\' then go true true (c :: acc) rest
-          else if c == '"' then go false false (c :: acc) rest
-          else go true false (c :: acc) rest
-        else
-          if c == '"' then go true false (c :: acc) rest
-          else if c == ';' then (String.ofList acc.reverse, String.ofList (c :: rest))
-          else
-            match rest with
-            | c2 :: _ =>
-                if (c == '-' && c2 == '-') || (c == '/' && c2 == '/') then
-                  (String.ofList acc.reverse, String.ofList (c :: rest))
-                else
-                  go false false (c :: acc) rest
-            | [] => (String.ofList (c :: acc).reverse, "")
+          go (esc || c != '"') (!esc && c == '\\') (c :: acc) rest
+        else if c == '"' then go true false (c :: acc) rest
+        else if c == ';' then (String.ofList acc.reverse, String.ofList (c :: rest))
+        else match rest with
+          | c2 :: _ =>
+              if (c == '-' && c2 == '-') || (c == '/' && c2 == '/') then
+                (String.ofList acc.reverse, String.ofList (c :: rest))
+              else go false false (c :: acc) rest
+          | [] => (String.ofList (c :: acc).reverse, "")
   go false false [] line.toList
 
-/-- Find the first safe single-occurrence operator mutation on a single code line,
-searching ONLY the executable code prefix before any trailing inline comment. -/
+/-- Replace `needle` with `repl` iff `needle` occurs strictly once outside `"..."` literals. -/
+def replaceUniqueUnquoted? (code needle repl : String) : Option String :=
+  match needle.toList with
+  | [] => none
+  | nc :: nrest =>
+      let rrev := repl.toList.reverse
+      let rec go (inStr esc : Bool) (hits : Nat) (acc : List Char) : (xs : List Char) → Option String
+        | [] => if hits == 1 then some (String.ofList acc.reverse) else none
+        | c :: rest =>
+            if inStr then
+              go (esc || c != '"') (!esc && c == '\\') hits (c :: acc) rest
+            else if c == '"' then go true false hits (c :: acc) rest
+            else if c == nc && rest.take nrest.length == nrest then
+              if hits >= 1 then none
+              else go false false (hits + 1) (rrev ++ acc) (rest.drop nrest.length)
+            else go false false hits (c :: acc) rest
+      termination_by xs => xs.length
+      decreasing_by
+        all_goals first | decreasing_tactic | (simp_wf; simp only [List.length_drop]; omega)
+      go false false 0 [] code.toList
+
+/-- Find the first unique unquoted operator mutation before any trailing inline comment. -/
 def firstSourceLineMutation? (line : String) : Option (String × String) :=
   let (codePart, commentSuffix) := splitInlineComment line
   let trimmed := codePart.trimAscii.toString
-  if isNonCodeLine trimmed || trimmed.length < 8 then
-    none
-  else
-    defaultSourceMutantOperators.findSome? fun (tag, needle, repl) =>
-      if countOccurrences codePart needle == 1 then
-        let mutatedCode := codePart.replace needle repl
+  if isNonCodeLine trimmed || trimmed.length < 8 then none
+  else defaultSourceMutantOperators.findSome? fun (tag, needle, repl) =>
+    match replaceUniqueUnquoted? codePart needle repl with
+    | some mutatedCode =>
         if mutatedCode != codePart then some (tag, mutatedCode ++ commentSuffix) else none
-      else
-        none
+    | none => none
 
 /-- Discover EVERY unique-anchor mutation across the entire source file. -/
 def discoverAllUniqueSourceMutants (sourcePath source : String) :

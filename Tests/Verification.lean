@@ -139,9 +139,12 @@ private def sampleStratifiedSource : String :=
 #guard (discoverAllUniqueSourceMutants "std/strat.ss" sampleStratifiedSource).length == 4
 #guard ((discoverUniqueSourceMutants "std/strat.ss" sampleStratifiedSource 2).map (·.name)) ==
   ["mut-fxle-to-fxgt-L1", "mut-fxmin-to-fxmax-L4"]
--- Inline trailing comments must NEVER produce equivalent comment-only mutants
+-- Inline trailing comments and string literals must NEVER produce equivalent non-code mutants
 #guard firstSourceLineMutation? "  live-rev-b     ;; atomic-fxbox >= 1" == none
 #guard firstSourceLineMutation? "  (fx<= x 10) ;; keep >= 0" == some ("fxle-to-fxgt", "  (fx> x 10) ;; keep >= 0")
+#guard firstSourceLineMutation? "  (error \"block must be >= 28 bytes\" n)" == none
+#guard firstSourceLineMutation? "  (when (fx< n 28) (error \"must be >= 28\"))" ==
+  some ("fxlt-to-fxgt", "  (when (fx> n 28) (error \"must be >= 28\"))")
 
 -- Adversarial goal JSON parsing & fail-closed validation
 private def sampleAdversarialGoalsJson : String :=
