@@ -34,6 +34,8 @@ private def hasAnyFlag (args : List String) (flags : List String) : Bool :=
 def main (args : List String) : IO UInt32 :=
   if hasAnyFlag args ["--quint-policy", "--policy"] then
     LeanPoo.Quint.runPolicyVerifyCli [] none args
+  else if hasAnyFlag args ["--resolve-source"] then
+    LeanPoo.Verification.runResolveSourceCli args
   else if hasAnyFlag args ["--check-premises"] then
     LeanPoo.Verification.runCheckPremisesCli args
   else if hasAnyFlag args ["--inspect-suite"] then

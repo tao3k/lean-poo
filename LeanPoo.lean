@@ -483,6 +483,7 @@ import LeanPoo.Quint.Policy
 import LeanPoo.Verification.LeanDagModel
 import LeanPoo.Verification.LeanDag
 import LeanPoo.Verification.AdaptiveProfile
+import LeanPoo.Verification.SourceTarget
 import LeanPoo.Verification.Manifest
 import LeanPoo.Verification.JsonProto
 import LeanPoo.Verification.JsonProtoIO

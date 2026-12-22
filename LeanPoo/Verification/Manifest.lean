@@ -1,6 +1,7 @@
 import Lean.Data.Json
 import LeanPoo.Verification.ConformanceModel
 import LeanPoo.Verification.RefinementPremisesModel
+import LeanPoo.Verification.SourceTarget
 
 /-!
   Strict fail-closed JSON manifest parsers for `LeanPoo.Verification`:
@@ -397,6 +398,8 @@ structure RefuteSuiteManifest where
   domainProfiles : List (String × RefutationProfile) := []
   select : SuiteSelectSpec := {}
   premiseRules : List PremiseRuleSpec := []
+  sourceTargets : List SourceTargetSpec := []
+  premiseTarget? : Option String := none
   premiseRoot? : Option String := none
   requirePremises : Bool := false
   strictAdvisoryPremises : Bool := false
@@ -512,6 +515,17 @@ def parseRefuteSuiteManifestJsonE (root : Lean.Json) : Except String RefuteSuite
     | .error _ => pure false
     | .ok (.bool b) => pure b
     | .ok _ => throw "refute-suite: field 'strictAdvisoryPremises' must be a JSON boolean"
+  let sourceTargets ← parseSourceTargetsMapE root
+  let premiseTarget? ←
+    match root.getObjVal? "premiseTarget" with
+    | .error _ => pure none
+    | .ok (.str s) =>
+        let t := s.trimAscii.toString
+        if t.isEmpty then throw "refute-suite: field 'premiseTarget' must be non-empty"
+        else if !(sourceTargets.any (fun st => st.name == t)) then
+          throw s!"refute-suite: 'premiseTarget' refers to undeclared sourceTarget '{t}'"
+        else pure (some t)
+    | .ok _ => throw "refute-suite: field 'premiseTarget' must be a JSON string"
   let premiseRoot? ←
     match root.getObjVal? "premiseRoot" with
     | .error _ => pure none
@@ -528,7 +542,8 @@ def parseRefuteSuiteManifestJsonE (root : Lean.Json) : Except String RefuteSuite
     throw "refute-suite: 'requirePremises' is true but 'premiseRules' is empty"
   pure { entries := out, profiles := profiles, defaultProfile := defaultProfile,
          domainProfiles := domainProfiles, select := selectSpec,
-         premiseRules := premiseRules, premiseRoot? := premiseRoot?,
+         premiseRules := premiseRules, sourceTargets := sourceTargets,
+         premiseTarget? := premiseTarget?, premiseRoot? := premiseRoot?,
          requirePremises := requirePremises, strictAdvisoryPremises := strictAdvPremises }
 
 /-- Strictly parse a `--refute-suite` JSON string with declarative profiles. -/

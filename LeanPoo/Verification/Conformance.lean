@@ -630,41 +630,48 @@ work queue, honoring declarative `RefutationProfile` presets (`--profile`),
 `NoisePolicy` triage, and kernel-checked `RefutationReceipt.admitted`. -/
 def runRefuteSuiteCliFull (args : List String) : IO RefuteSuiteRunResult := do
   let rec parse (manifestPath rootDir : String) (cacheDir? profileName? : Option String)
-      (targetFilters domainFilters : List String) (workers timeoutMs maxRssMb : Nat) :
-      List String → IO (String × String × Option String × Option String × List String × List String × Nat × Nat × Nat)
-    | [] => pure (manifestPath, rootDir, cacheDir?, profileName?, targetFilters.reverse, domainFilters.reverse, workers, timeoutMs, maxRssMb)
-    | "--refute-suite" :: v :: rest => parse v rootDir cacheDir? profileName? targetFilters domainFilters workers timeoutMs maxRssMb rest
-    | "--root" :: v :: rest => parse manifestPath v cacheDir? profileName? targetFilters domainFilters workers timeoutMs maxRssMb rest
-    | "--cache-dir" :: v :: rest => parse manifestPath rootDir (some v) profileName? targetFilters domainFilters workers timeoutMs maxRssMb rest
-    | "--profile" :: v :: rest => parse manifestPath rootDir cacheDir? (some v) targetFilters domainFilters workers timeoutMs maxRssMb rest
-    | "--target" :: v :: rest => parse manifestPath rootDir cacheDir? profileName? (v :: targetFilters) domainFilters workers timeoutMs maxRssMb rest
-    | "--domain" :: v :: rest => parse manifestPath rootDir cacheDir? profileName? targetFilters (v :: domainFilters) workers timeoutMs maxRssMb rest
+      (targetFilters domainFilters : List String) (workers timeoutMs maxRssMb : Nat)
+      (srcOv : SourceBindingOverrides) :
+      List String → IO (String × String × Option String × Option String × List String × List String × Nat × Nat × Nat × SourceBindingOverrides)
+    | [] => pure (manifestPath, rootDir, cacheDir?, profileName?, targetFilters.reverse, domainFilters.reverse, workers, timeoutMs, maxRssMb, srcOv)
+    | "--refute-suite" :: v :: rest => parse v rootDir cacheDir? profileName? targetFilters domainFilters workers timeoutMs maxRssMb srcOv rest
+    | "--root" :: v :: rest => parse manifestPath v cacheDir? profileName? targetFilters domainFilters workers timeoutMs maxRssMb srcOv rest
+    | "--cache-dir" :: v :: rest => parse manifestPath rootDir (some v) profileName? targetFilters domainFilters workers timeoutMs maxRssMb srcOv rest
+    | "--profile" :: v :: rest => parse manifestPath rootDir cacheDir? (some v) targetFilters domainFilters workers timeoutMs maxRssMb srcOv rest
+    | "--target" :: v :: rest => parse manifestPath rootDir cacheDir? profileName? (v :: targetFilters) domainFilters workers timeoutMs maxRssMb srcOv rest
+    | "--domain" :: v :: rest => parse manifestPath rootDir cacheDir? profileName? targetFilters (v :: domainFilters) workers timeoutMs maxRssMb srcOv rest
     | "--workers" :: v :: rest =>
-        parse manifestPath rootDir cacheDir? profileName? targetFilters domainFilters (max 1 (v.toNat?.getD workers)) timeoutMs maxRssMb rest
+        parse manifestPath rootDir cacheDir? profileName? targetFilters domainFilters (max 1 (v.toNat?.getD workers)) timeoutMs maxRssMb srcOv rest
     | "--timeout-ms" :: v :: rest =>
-        parse manifestPath rootDir cacheDir? profileName? targetFilters domainFilters workers (v.toNat?.getD timeoutMs) maxRssMb rest
+        parse manifestPath rootDir cacheDir? profileName? targetFilters domainFilters workers (v.toNat?.getD timeoutMs) maxRssMb srcOv rest
     | "--max-rss-mb" :: v :: rest =>
-        parse manifestPath rootDir cacheDir? profileName? targetFilters domainFilters workers timeoutMs (v.toNat?.getD maxRssMb) rest
+        parse manifestPath rootDir cacheDir? profileName? targetFilters domainFilters workers timeoutMs (v.toNat?.getD maxRssMb) srcOv rest
+    | "--source-root" :: v :: rest =>
+        parse manifestPath rootDir cacheDir? profileName? targetFilters domainFilters workers timeoutMs maxRssMb (applySourceRootArg srcOv v) rest
+    | "--source-binding-file" :: v :: rest =>
+        parse manifestPath rootDir cacheDir? profileName? targetFilters domainFilters workers timeoutMs maxRssMb { srcOv with bindingFile? := some v } rest
+    | "--allow-branch-mismatch" :: rest =>
+        parse manifestPath rootDir cacheDir? profileName? targetFilters domainFilters workers timeoutMs maxRssMb { srcOv with allowBranchMismatch := true } rest
     | other :: _ => throw (IO.userError s!"Unknown refute-suite CLI flag: {other}")
-  let (manifestPath, rootDir, cacheDir?, profileName?, targetFilters, domainFilters, workers, timeoutMs, maxRssMb) ←
-    parse "" "." none none [] [] 4 45000 1024 args
+  let (manifestPath, rootDir, cacheDir?, profileName?, targetFilters, domainFilters, workers, timeoutMs, maxRssMb, srcOv) ←
+    parse "" "." none none [] [] 4 45000 1024 {} args
   let isFiltered := !targetFilters.isEmpty || !domainFilters.isEmpty
   let emptyFail (rc : UInt32) : RefuteSuiteRunResult :=
     { exitCode := rc, outcomes := [], profile := RefutationProfile.balanced, timings := [],
       exploratoryFindings := [], peakRssMb := 0, targetsTotal := 0, targetsPassed := 0,
       targetsCached := 0, targetsFailed := 0, filtered := isFiltered }
   if manifestPath.isEmpty then
-    IO.eprintln "Usage: leanpoo-verify --refute-suite <manifest.json> [--root <dir>] [--cache-dir <dir>] [--profile <name>] [--target <name>...] [--domain <name>...] [--workers N]"
+    IO.eprintln "Usage: leanpoo-verify --refute-suite <manifest.json> [--root <dir>] [--source-root [name=]<dir>] [--source-binding-file <tmp.json>] [--allow-branch-mismatch] [--cache-dir <dir>] [--profile <name>] [--target <name>...] [--domain <name>...] [--workers N]"
     return emptyFail 2
   let t0 ← IO.monoMsNow
   let root ← try IO.FS.realPath (System.FilePath.mk rootDir) catch _ => pure (System.FilePath.mk rootDir)
   let manifest ←
-    match ← loadRefuteSuiteManifestProtoIO root manifestPath with
+    match ← loadRefuteSuiteManifestProtoIO root manifestPath srcOv with
     | .ok m => pure m
     | .error err =>
         IO.eprintln s!"[REFUTATION-MANIFEST-ERROR] manifest={manifestPath} err={err}"
         return emptyFail 1
-  if !(← runUnifiedSuitePremisesIO root manifest) then
+  if !(← runUnifiedSuitePremisesIO root manifest srcOv) then
     IO.eprintln s!"[REFUTATION-PREMISE-FAIL] manifest={manifestPath} whole-codebase refinement premises failed"
     return emptyFail 1
   let defaultProf ← match resolveRefutationProfile manifest.profiles manifest.defaultProfile with

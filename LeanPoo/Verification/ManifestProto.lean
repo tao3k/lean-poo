@@ -440,7 +440,8 @@ private def mergeSharedSuiteSlotsE (base frag : Lean.Json) (ctx : String) :
   let sharedKeys :=
     [ "defaultProfile", "profiles", "domainProfiles", "targetTemplates",
       "targetOverrides", "select", "overlayAdapters", "commandAdapters",
-      "ruleTemplates", "ruleOverrides", "premiseRoot", "requirePremises",
+      "ruleTemplates", "ruleOverrides", "sourceTargets", "premiseTarget",
+      "premiseRoot", "requirePremises",
       "strictAdvisoryPremises", "$sealed", "$appendOnly", "$required", "$min" ]
   let fragShared := Lean.Json.mkObj ((jsonObjEntries frag).filter fun kv => sharedKeys.contains kv.1)
   jsonCheckedMergeE base fragShared ctx
@@ -521,7 +522,8 @@ private partial def loadSuiteFragmentRec (root : System.FilePath) (filePath : Sy
 (`includes`, directory scanning, file-level `extends`, `profiles` inheritance,
 `targetTemplates`, `ruleTemplates`, `$variants`, `$each`, `$ref`, cross-file
 `$import`, C4 `$sealed`/`$appendOnly`/`$min`/`$required`, and unified `premiseRules`). -/
-def loadRefuteSuiteManifestProtoIO (root : System.FilePath) (manifestPath : String) :
+def loadRefuteSuiteManifestProtoIO (root : System.FilePath) (manifestPath : String)
+    (overrides : SourceBindingOverrides := {}) :
     IO (Except String RefuteSuiteManifest) := do
   let fp :=
     let p := System.FilePath.mk manifestPath
@@ -530,10 +532,17 @@ def loadRefuteSuiteManifestProtoIO (root : System.FilePath) (manifestPath : Stri
   match ← loadSuiteFragmentRec root fp [] with
   | .error err => pure (.error err)
   | .ok (sharedObj, allTargets, allPremises) =>
+      let bindings ←
+        match ← resolveAllSourceTargetsFromJsonIO root sharedObj overrides with
+        | .error err => return .error err
+        | .ok bs => pure bs
       let mut entries := jsonSetKey (jsonObjEntries sharedObj) "targets" (.arr allTargets.toArray)
       if !allPremises.isEmpty then
         entries := jsonSetKey entries "premiseRules" (.arr allPremises.toArray)
-      match expandSuiteProtoJsonE (Lean.Json.mkObj entries) false with
+      let assembled :=
+        if bindings.isEmpty then Lean.Json.mkObj entries
+        else substituteSourcePlaceholdersJson bindings (Lean.Json.mkObj entries)
+      match expandSuiteProtoJsonE assembled false with
       | .error err => pure (.error err)
       | .ok preJson =>
           match ← resolveJsonImportsIO root curDir [] preJson "refute-suite" with
