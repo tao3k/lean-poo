@@ -460,7 +460,10 @@ def runOverlaySourceMutant (policy : GuardPolicy) (repoRoot tmpRoot : System.Fil
       let killed := rOut.exitCode != 0 && !rOut.timedOut && !rOut.oomKilled
       let logs :=
         if killed then #[]
-        else #[s!"[SRC-MUTANT-SURVIVED] mutant={m.name} file={m.sourcePath} original={m.original.trimAscii.toString} => {m.mutant.trimAscii.toString}"]
+        else if rOut.timedOut || rOut.oomKilled then
+          #[s!"[SRC-MUTANT-GUARD] mutant={m.name} file={m.sourcePath} timedOut={rOut.timedOut} oom={rOut.oomKilled} rss={rOut.peakRssMb}MB"]
+        else
+          #[s!"[SRC-MUTANT-SURVIVED] mutant={m.name} file={m.sourcePath} original={m.original.trimAscii.toString} => {m.mutant.trimAscii.toString}"]
       pure ({ name := m.name, sourcePath := m.sourcePath, uniqueAnchor := true, killed := killed,
               timedOut := rOut.timedOut, oomKilled := rOut.oomKilled }, peak, logs)
 
