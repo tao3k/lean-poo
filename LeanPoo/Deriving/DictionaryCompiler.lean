@@ -102,7 +102,7 @@ private def generateDictionary (name destination : Name) : MetaM Unit := do
 
 /-- Derive both typed dictionary/descriptor conversions and their exact laws.
 An optional destination permits independent schemas without changing class search. -/
-syntax (name := deriveDictionary) "derive_dictionary " ident (" as " ident)? : command
+syntax (name := deriveDictionary) "derive_dictionary " ident (&"as" ident)? : command
 
 @[command_elab deriveDictionary] def elabDeriveDictionary : CommandElab := fun stx => do
   let `(derive_dictionary $source:ident $[as $target:ident]?) := stx | throwUnsupportedSyntax
