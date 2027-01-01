@@ -4,7 +4,7 @@ set shell := ["bash", "-eu", "-c"]
 # `lakefile.toml` exports ONLY the public `LeanPoo` library (and `leanpoo-verify`)
 # so downstream Lake consumers never have `Examples`/`Tests` roots hijacked.
 # Internal dev targets (`Examples`, `Tests`, `Benchmarks`) live in `lakefile.dev.toml`.
-lean := "lake env lean"
+lean := "lake --no-build env lean"
 lake_dev := "lake -f lakefile.dev.toml"
 
 default:
@@ -97,13 +97,15 @@ check-native:
 
 [private]
 _check-native:
-    just _check-native-registry
-    just _check-native-scoped
-    just _check-native-key-index
-    just _check-native-cached
-    just _check-native-context
-    just _check-native-result-index
-    just _check-native-dataflow
+    @pids=(); \
+      just _check-native-registry & pids+=($!); \
+      just _check-native-scoped & pids+=($!); \
+      just _check-native-key-index & pids+=($!); \
+      just _check-native-cached & pids+=($!); \
+      just _check-native-context & pids+=($!); \
+      just _check-native-result-index & pids+=($!); \
+      just _check-native-dataflow & pids+=($!); \
+      rc=0; for p in "${pids[@]}"; do wait "$p" || rc=1; done; exit "$rc"
 
 # Complete local verification gate powered directly by Lake's native build cache.
 check:

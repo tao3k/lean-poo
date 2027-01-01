@@ -1,6 +1,8 @@
 name = "LeanPoo"
 version = "0.1.2"
 defaultTargets = ["LeanPoo"]
+enableArtifactCache = true
+restoreAllArtifacts = true
 weakLeanArgs = ["-j1", "-M2048"]
 
 [[lean_lib]]
