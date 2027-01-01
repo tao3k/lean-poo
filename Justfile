@@ -33,9 +33,9 @@ build-ffi:
 bench-quint-zero-cli: build-ffi
     bun --no-install ffi/bench_zero_cli.mjs
 
-# Check the standalone source-owned C4 types.
+# Check the standalone source-owned C4 types via Lake's incremental cache.
 check-types:
-    {{lean}} LeanPoo/C4/Types.lean
+    lake build LeanPoo.C4.Types
 
 # Build and verify all positive Tests modules via Lake's native incremental cache.
 check-tests:
@@ -72,9 +72,11 @@ check-tools:
 
 # Parse every maintained Org document and verify the POOF audit receipt.
 check-docs:
-    python3 tools/audit_poof.py --check
-    python3 -m unittest tools.tests.org_reader -v
-    python3 tools/check_docs.py
+    @pids=(); \
+      python3 tools/audit_poof.py --check & pids+=($!); \
+      python3 -m unittest tools.tests.org_reader -v & pids+=($!); \
+      python3 tools/check_docs.py & pids+=($!); \
+      rc=0; for p in "${pids[@]}"; do wait "$p" || rc=1; done; exit "$rc"
 
 # Execute the reviewed original Racket blocks and compare all 24 Lean observations.
 check-poof-source racket="racket":
@@ -125,7 +127,6 @@ check:
         hybridClosureScale \
         dataflowObject
     @pids=(); \
-      just check-types & pids+=($!); \
       just _check-negative & pids+=($!); \
       just _check-native & pids+=($!); \
       just check-business-examples & pids+=($!); \

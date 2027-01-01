@@ -9,6 +9,7 @@
 // and, when running under Bun, calls `libLeanPooCAbi` directly via `bun:ffi`
 // with ZERO subprocesses and ZERO temporary files.
 
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
@@ -17,6 +18,8 @@ import { execFileSync } from "node:child_process";
 const require = createRequire(import.meta.url);
 
 let cachedQuint = null;
+const TYPECHECK_CACHE_LIMIT = 64;
+const typecheckCache = new Map();
 
 /**
  * Dynamically discover the installed `@informalsystems/quint` package root.
@@ -154,12 +157,28 @@ function formatQuintErrors(errs) {
 }
 
 /**
- * Parse + typecheck + effect-check Quint source completely in memory (0 CLI).
+ * Parse + typecheck + effect-check Quint source completely in memory (0 CLI),
+ * memoized by content SHA-256 so multi-action / multi-mutant runs over the same
+ * `.qnt` specification pay ANTLR4 parsing, type/effect analysis, and IR
+ * serialization only once per unique source.
  */
 export function typecheckSource(source, options = {}) {
   const rt = loadQuintRuntime(options.quintPackageDir);
   const sourceName = options.sourceName ?? "mem.qnt";
   const baseDir = options.baseDir ?? ".";
+  const cacheKey = `${rt.packageDir}\0${baseDir}\0${sourceName}\0${crypto
+    .createHash("sha256")
+    .update(source)
+    .digest("hex")}`;
+
+  if (options.useCache !== false && typecheckCache.has(cacheKey)) {
+    const cached = typecheckCache.get(cacheKey);
+    // Refresh LRU order.
+    typecheckCache.delete(cacheKey);
+    typecheckCache.set(cacheKey, cached);
+    return { ...cached, elapsedMs: 0, cacheHit: true };
+  }
+
   const t0 = performance.now();
 
   const idGen = rt.index.newIdGenerator();
@@ -194,7 +213,7 @@ export function typecheckSource(source, options = {}) {
     errors: [],
   };
 
-  return {
+  const result = {
     ok: true,
     stage: "typechecking",
     modules: parsed.modules.map((m) => m.name),
@@ -203,6 +222,14 @@ export function typecheckSource(source, options = {}) {
     elapsedMs: +(performance.now() - t0).toFixed(3),
     _internal: { parsed, analysis, idGen, sourceName, source },
   };
+  if (options.useCache !== false) {
+    if (typecheckCache.size >= TYPECHECK_CACHE_LIMIT) {
+      const oldestKey = typecheckCache.keys().next().value;
+      if (oldestKey !== undefined) typecheckCache.delete(oldestKey);
+    }
+    typecheckCache.set(cacheKey, result);
+  }
+  return result;
 }
 
 /**

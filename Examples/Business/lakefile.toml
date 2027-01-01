@@ -1,6 +1,8 @@
 name = "LeanPooBusinessExamples"
 version = "0.1.0"
 defaultTargets = ["BusinessExamples"]
+enableArtifactCache = true
+restoreAllArtifacts = true
 weakLeanArgs = ["-j1", "-M2048"]
 
 [[require]]

@@ -155,6 +155,35 @@ private def strengtheningOutcome :=
       verifyAttackTrace cert.finalSpec freezeMutant freezeAttackTrace
   | .exhausted _ => false
 
+/-- Because `Strengthening.runLoopAux` is structurally recursive on `fuel`,
+concrete strengthening runs reduce directly inside the Lean 4 kernel by `rfl`
+without manual equation-lemma rewriting. -/
+theorem strengthening_runLoop_sound_by_rfl :
+    let cert : Strengthening.Certificate GateState GateAction :=
+      { roundsUsed := 2
+        finalSpec := Strengthening.applyThreat weakGateSpec freezeBypassThreat
+        addedThreats := [freezeBypassThreat]
+        verifiedAttacks :=
+          [ ("freeze-bypass-mutant", freezeAttackTrace),
+            ("replay-mutant", replayAttackTrace) ] }
+    [replayMutant, freezeMutant] ≠ [] ∧
+    (∀ m tr, verifyAttackTrace weakGateSpec m tr = true →
+      verifyAttackTrace cert.finalSpec m tr = true) ∧
+    (∃ s, Reachable safeGateSys.isInit safeGateSys.stepRel s ∧
+      cert.finalSpec.anyThreatActive s = false) ∧
+    (∀ m ∈ [replayMutant, freezeMutant],
+      ¬ (∀ s, Reachable m.isInit m.stepRel s → cert.finalSpec.anyThreatActive s = false)) :=
+  Strengthening.runLoop_sound weakGateSpec safeGateSys positiveGateTrace
+    [replayMutant, freezeMutant] [("replay-mutant", replayAttackTrace)]
+    iterativeStrengtheningAgent 4
+    { roundsUsed := 2
+      finalSpec := Strengthening.applyThreat weakGateSpec freezeBypassThreat
+      addedThreats := [freezeBypassThreat]
+      verifiedAttacks :=
+        [ ("freeze-bypass-mutant", freezeAttackTrace),
+          ("replay-mutant", replayAttackTrace) ] }
+    rfl
+
 /-- Direct kernel application of `Strengthening.verify_strict_progress`: the
 strengthened spec preserves every previously killed attack trace, remains
 non-vacuous on `safeGateSys`, disproves safety of `freezeMutant`, AND exhibits

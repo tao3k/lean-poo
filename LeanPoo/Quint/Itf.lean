@@ -1,5 +1,5 @@
 import Lean.Data.Json
-import LeanPoo.Verification.AlgorithmicRefutation
+import LeanPoo.Verification.CounterexampleWitness
 
 /-!
   Informal Trace Format (ITF) Counterexample Parser & Universal Replay Bridge

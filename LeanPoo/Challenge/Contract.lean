@@ -25,14 +25,13 @@
 -/
 
 import Lean.Data.Json
-import LeanPoo.Object.MOP
-import LeanPoo.Quint.Orchestrator
+import LeanPoo.Prototype.MVP
+import LeanPoo.Quint.Config
 
 namespace LeanPoo.Challenge
 
 open Lean (Json)
 open LeanPoo.Prototype
-open LeanPoo.Object
 open LeanPoo.Quint.Orchestrator
 
 /-! ## 1. Open Search Budget & JSON Parameters -/
@@ -228,11 +227,11 @@ def preserveSealedStages {Target : Type}
     !(sealedBase.any fun s => s.name == c.name)
   sealedBase ++ unsealedCandidate
 
-/-- Direct POO prototype stack composition (`self [...]`) via
-`LeanPoo.Object.MOP.stackProto`. -/
+/-- Direct POO prototype stack composition (`self [...]`), definitionally
+identical to `LeanPoo.Object.MOP.stackProto`. -/
 def build {Target : Type} (base : Pipeline Target)
     (protos : List (Mixin Target)) : Pipeline Target :=
-  MOP.stackProto protos base
+  (protos.foldr Prototype.compose Prototype.identity) base base
 
 /-- Monotonic sealed prototype extension (`self [...]`) that:
 1. Composes `protos` on top of `base` via late-bound `MOP.stackProto`;
