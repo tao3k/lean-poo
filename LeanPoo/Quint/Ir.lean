@@ -280,14 +280,21 @@ def QntIrExpr.isIdentityFrame : QntIrExpr → Bool
   | .app _ "assign" [.name _ lhs, .name _ rhs] => lhs == rhs
   | _ => false
 
+private def assignMutatedVars? (op : String) (args : List QntIrExpr) : Option (List String) :=
+  if op == "assign" then
+    match args with
+    | [.name _ lhs, .name _ r] => some (if lhs == r then [] else [lhs])
+    | [.name _ lhs, _] => some [lhs]
+    | _ => none
+  else none
+
 /-- Extract all genuinely mutated state variables (`lhs' = rhs` where `rhs ≠ lhs`),
 ignoring trivial Quint frame conditions `v' = v`. -/
 def QntIrExpr.trueMutatedVars : QntIrExpr → List String
-  | .app _ "assign" [.name _ lhs, rhs] =>
-      match rhs with
-      | .name _ r => if lhs == r then [] else [lhs]
-      | _ => [lhs]
-  | .app _ _ args => dedupStrings (args.foldl (fun acc a => acc ++ a.trueMutatedVars) [])
+  | .app _ op args =>
+      match assignMutatedVars? op args with
+      | some xs => xs
+      | none => dedupStrings (args.foldl (fun acc a => acc ++ a.trueMutatedVars) [])
   | .lambda _ _ _ body => body.trueMutatedVars
   | .letIn _ _ rhs body => dedupStrings (rhs.trueMutatedVars ++ body.trueMutatedVars)
   | _ => []
@@ -301,15 +308,24 @@ def QntIrExpr.freeNames (bound : List String := []) : QntIrExpr → List String
       dedupStrings (rhs.freeNames bound ++ body.freeNames (dName :: bound))
   | _ => []
 
+private def assignGuardReadVars? (bound : List String) (op : String)
+    (args : List QntIrExpr) : Option (List String) :=
+  if op == "assign" then
+    match args with
+    | [.name _ lhs, .name _ r] =>
+        some (if lhs == r then [] else if bound.contains r then [] else [r])
+    | [.name _ _, rhs] => some (rhs.freeNames bound)
+    | _ => none
+  else none
+
 /-- Collect all variables read inside genuine guards and non-frame expressions,
 strictly ignoring trivial identity frames `v' = v` (which Quint's effect checker
 otherwise conflates with real reads). -/
 def QntIrExpr.guardReadVars (bound : List String := []) : QntIrExpr → List String
-  | .app _ "assign" [.name _ lhs, rhs] =>
-      match rhs with
-      | .name _ r => if lhs == r then [] else if bound.contains r then [] else [r]
-      | _ => rhs.freeNames bound
-  | .app _ _ args => dedupStrings (args.foldl (fun acc a => acc ++ a.guardReadVars bound) [])
+  | .app _ op args =>
+      match assignGuardReadVars? bound op args with
+      | some xs => xs
+      | none => dedupStrings (args.foldl (fun acc a => acc ++ a.guardReadVars bound) [])
   | .lambda _ params _ body => body.guardReadVars (bound ++ params)
   | .letIn _ dName rhs body =>
       dedupStrings (rhs.guardReadVars bound ++ body.guardReadVars (dName :: bound))
@@ -547,20 +563,20 @@ def loadQuintIrIO (qntFile : System.FilePath) (quintBin : String := "quint") :
 as a genuine state mutation in `trueMutatedVars`. -/
 theorem trueMutatedVars_ignores_identity_frame (id1 id2 id3 : Nat) (v : String) :
     (QntIrExpr.app id1 "assign" [.name id2 v, .name id3 v]).trueMutatedVars = [] := by
-  simp [QntIrExpr.trueMutatedVars]
+  simp [QntIrExpr.trueMutatedVars, assignMutatedVars?]
 
 /-- **Frame Read Immunity**: a Quint frame condition `v' = v` NEVER creates a
 false guard-read hit in `guardReadVars`. -/
 theorem guardReadVars_ignores_identity_frame (id1 id2 id3 : Nat) (v : String)
     (bound : List String) :
     (QntIrExpr.app id1 "assign" [.name id2 v, .name id3 v]).guardReadVars bound = [] := by
-  simp [QntIrExpr.guardReadVars]
+  simp [QntIrExpr.guardReadVars, assignGuardReadVars?]
 
 /-- **Non-Trivial Assignment Completeness**: any assignment `v' = rhs` where
 `rhs` is a compound expression (`app`) ALWAYS registers `v` in `trueMutatedVars`. -/
 theorem trueMutatedVars_detects_app_assign (id1 id2 id3 : Nat) (v op : String)
     (args : List QntIrExpr) :
     (QntIrExpr.app id1 "assign" [.name id2 v, .app id3 op args]).trueMutatedVars = [v] := by
-  simp [QntIrExpr.trueMutatedVars]
+  simp [QntIrExpr.trueMutatedVars, assignMutatedVars?]
 
 end LeanPoo.Quint.Ir

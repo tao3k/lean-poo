@@ -10,23 +10,34 @@ def all₂ (test : Ty → Ty → Bool) : List Ty → List Ty → Bool
   | a :: as, b :: bs => test a b && all₂ test as bs
   | _, _ => false
 
+private def sameStep (recSame : Ty → Ty → Bool) (a b : Ty) : Bool :=
+  match a with
+  | .top => match b with | .top => true | _ => false
+  | .atom a => match b with | .atom b => decide (a = b) | _ => false
+  | .integerRange a => match b with | .integerRange b => decide (a = b) | _ => false
+  | .integerEnum a => match b with | .integerEnum b => decide (a = b) | _ => false
+  | .booleanEnum a => match b with | .booleanEnum b => decide (a = b) | _ => false
+  | .scalarEnum name as =>
+      match b with | .scalarEnum name' bs => decide (name = name') && decide (as = bs) | _ => false
+  | .list a => match b with | .list b => recSame a b | _ => false
+  | .maybe a => match b with | .maybe b => recSame a b | _ => false
+  | .orFalse a => match b with | .orFalse b => recSame a b | _ => false
+  | .tuple as => match b with | .tuple bs => all₂ recSame as bs | _ => false
+  | .union as => match b with | .union bs => all₂ recSame as bs | _ => false
+  | .pair a1 a2 => match b with | .pair b1 b2 => recSame a1 b1 && recSame a2 b2 | _ => false
+  | .map a1 a2 => match b with | .map b1 b2 => recSame a1 b1 && recSame a2 b2 | _ => false
+  | .sum tags as =>
+      match b with | .sum tags' bs => decide (tags = tags') && all₂ recSame as bs | _ => false
+  | .function outs ins =>
+      match b with
+      | .function outs' ins' => all₂ recSame outs outs' && all₂ recSame ins ins'
+      | _ => false
+
 /-- Exact finite syntax identity is stricter than mutual derivability. It keeps
 Map key normalization and ordered Union selection fixed, including nested arrows. -/
 def same : Nat → Ty → Ty → Bool
   | 0, _, _ => false
-  | fuel + 1, a, b => match a, b with
-    | .top, .top => true
-    | .atom a, .atom b => decide (a = b)
-    | .integerRange a, .integerRange b => decide (a = b)
-    | .integerEnum a, .integerEnum b | .booleanEnum a, .booleanEnum b => decide (a = b)
-    | .scalarEnum name as, .scalarEnum name' bs => decide (name = name') && decide (as = bs)
-    | .list a, .list b | .maybe a, .maybe b | .orFalse a, .orFalse b => same fuel a b
-    | .tuple as, .tuple bs | .union as, .union bs => all₂ (same fuel) as bs
-    | .pair a b, .pair c d | .map a b, .map c d => same fuel a c && same fuel b d
-    | .sum tags as, .sum tags' bs => decide (tags = tags') && all₂ (same fuel) as bs
-    | .function outs ins, .function outs' ins' =>
-        all₂ (same fuel) outs outs' && all₂ (same fuel) ins ins'
-    | _, _ => false
+  | fuel + 1, a, b => sameStep (same fuel) a b
 
 /-- Exact list identity cannot lose, reorder or merge a branch. -/
 theorem all₂_equal (test : Ty → Ty → Bool) (sound : ∀ a b, test a b = true → a = b)
@@ -46,7 +57,8 @@ theorem same_sound (fuel : Nat) (a b : Ty) (accepted : same fuel a b = true) : a
   induction fuel generalizing a b with
   | zero => simp [same] at accepted
   | succ fuel ih =>
-    cases a <;> cases b <;> simp only [same] at accepted
+    dsimp only [same, sameStep] at accepted
+    cases a <;> cases b <;> dsimp only at accepted
     all_goals try contradiction
     all_goals try rfl
     all_goals first
@@ -103,45 +115,90 @@ inductive Subtype : Ty → Ty → Prop where
   | function : RelList Subtype outs outs' → RelList Subtype ins' ins →
       Subtype (.function outs ins) (.function outs' ins')
 
+private def checkStep (recCheck : Ty → Ty → Bool) (fuel : Nat) (a b : Ty) : Bool :=
+  match b with
+  | .top => true
+  | _ =>
+    match a with
+    | .top => false
+    | .atom source =>
+      match b with
+      | .atom target => decide (source = target) || decide (source = .uint ∧ target = .integer)
+      | .union branches =>
+        match source with
+        | .bool => booleanCheck fuel [false, true] (.union branches)
+        | _ =>
+          if infiniteScalar source then scalarCheck fuel source (.union branches)
+          else match numericBounds (.atom source) with
+            | some range => rangeUnionCheck fuel range branches
+            | none => false
+      | .booleanEnum values =>
+        match source with
+        | .bool => booleanCheck fuel [false, true] (.booleanEnum values)
+        | _ => false
+      | .integerRange target =>
+        match source with
+        | .integer => IntegerRange.all.includes target
+        | .uint => IntegerRange.unsigned.includes target
+        | _ => false
+      | _ => false
+    | .integerRange source =>
+      match b with
+      | .integerRange target => source.includes target
+      | .integerEnum values => source.coveredBy values
+      | .union branches => rangeUnionCheck fuel source branches
+      | .atom target =>
+        match target with
+        | .integer => source.includes IntegerRange.all
+        | .uint => source.includes IntegerRange.unsigned
+        | _ => false
+      | _ => false
+    | .integerEnum values =>
+      match b with
+      | .integerEnum target => decide (values = target)
+      | .union branches => enumUnionCheck fuel values branches
+      | _ => false
+    | .booleanEnum values =>
+      match b with
+      | .atom target =>
+        match target with
+        | .bool => booleanCheck fuel values (.atom .bool)
+        | _ => false
+      | .booleanEnum target => booleanCheck fuel values (.booleanEnum target)
+      | .union branches => booleanCheck fuel values (.union branches)
+      | _ => false
+    | .scalarEnum family values =>
+      match b with
+      | .scalarEnum family' target => decide (family = family') && decide (values = target)
+      | _ => false
+    | .list a => match b with | .list b => recCheck a b | _ => false
+    | .maybe a => match b with | .maybe b => recCheck a b | _ => false
+    | .orFalse a => match b with | .orFalse b => recCheck a b | _ => false
+    | .tuple as => match b with | .tuple bs => all₂ recCheck as bs | _ => false
+    | .pair a1 a2 => match b with | .pair b1 b2 => recCheck a1 b1 && recCheck a2 b2 | _ => false
+    | .map k a =>
+      match b with
+      | .map k' b => (same fuel k k' && recCheck a b) || emptyCheck fuel k || emptyCheck fuel a
+      | _ => false
+    | .sum tags as =>
+      match b with
+      | .sum tags' bs => decide (tags = tags') && all₂ recCheck as bs
+      | _ => false
+    | .union branches =>
+      match b with
+      | .union bs => all₂ (same fuel) branches bs
+      | target => branches.all (fun branch => recCheck branch target)
+    | .function outs ins =>
+      match b with
+      | .function outs' ins' => all₂ recCheck outs outs' && all₂ recCheck ins' ins
+      | _ => false
+
 /-- Finite derivability checker; exhaustion is separate from a negative result in
 Scheme. Fuel here bounds derivation unfolding, not host GC or callback costs. -/
 def check : Nat → Ty → Ty → Bool
   | 0, _, _ => false
   | fuel + 1, a, b =>
-    (match a, b with
-    | _, .top => true
-    | .atom a, .atom b => decide (a = b) || decide (a = .uint ∧ b = .integer)
-    | .integerRange source, .integerRange target => source.includes target
-    | .integerRange source, .integerEnum values => source.coveredBy values
-    | .integerEnum values, .integerEnum target => decide (values = target)
-    | .scalarEnum family values, .scalarEnum family' target =>
-        decide (family = family') && decide (values = target)
-    | .integerRange source, .union branches => rangeUnionCheck fuel source branches
-    | .atom .bool, .union branches => booleanCheck fuel [false, true] (.union branches)
-    | .atom source, .union branches =>
-        if infiniteScalar source then scalarCheck fuel source (.union branches)
-        else match numericBounds (.atom source) with
-          | some range => rangeUnionCheck fuel range branches
-          | none => false
-    | .atom .bool, .booleanEnum values => booleanCheck fuel [false, true] (.booleanEnum values)
-    | .booleanEnum values, .atom .bool => booleanCheck fuel values (.atom .bool)
-    | .booleanEnum values, .booleanEnum target => booleanCheck fuel values (.booleanEnum target)
-    | .booleanEnum values, .union branches => booleanCheck fuel values (.union branches)
-    | .integerEnum values, .union branches => enumUnionCheck fuel values branches
-    | .integerRange source, .atom .integer => source.includes IntegerRange.all
-    | .integerRange source, .atom .uint => source.includes IntegerRange.unsigned
-    | .atom .integer, .integerRange target => IntegerRange.all.includes target
-    | .atom .uint, .integerRange target => IntegerRange.unsigned.includes target
-    | .list a, .list b | .maybe a, .maybe b | .orFalse a, .orFalse b => check fuel a b
-    | .tuple as, .tuple bs => all₂ (check fuel) as bs
-    | .pair a b, .pair c d => check fuel a c && check fuel b d
-    | .map k a, .map k' b => (same fuel k k' && check fuel a b) || emptyCheck fuel k || emptyCheck fuel a
-    | .sum tags as, .sum tags' bs => decide (tags = tags') && all₂ (check fuel) as bs
-    | .union as, .union bs => all₂ (same fuel) as bs
-    | .union branches, target => branches.all (fun branch => check fuel branch target)
-    | .function outs ins, .function outs' ins' =>
-        all₂ (check fuel) outs outs' && all₂ (check fuel) ins' ins
-    | _, _ => false) || (emptySource (fuel + 1) a && emptyTarget (fuel + 1) b)
+    checkStep (check fuel) fuel a b || (emptySource (fuel + 1) a && emptyTarget (fuel + 1) b)
 
 /-- Callable alternatives cover one arrow exactly when every original branch
 passes the same bounded arrow judgment. Empty alternatives are vacuous, not a
@@ -149,7 +206,8 @@ procedure witness; zero fuel still refuses. Ordered Union targets stay separate.
 theorem check_union_function (fuel : Nat) (branches outputs inputs : List Ty) :
     check (fuel + 1) (.union branches) (.function outputs inputs) =
       branches.all (fun branch => check fuel branch (.function outputs inputs)) := by
-  simp only [check, emptySource, Bool.false_and, Bool.or_false]
+  dsimp only [check, checkStep, emptySource]
+  simp only [Bool.false_and, Bool.or_false]
 
 /-- Lift a Boolean comparison's soundness through exact positional matching. -/
 theorem all₂_sound (test : Ty → Ty → Bool) (sound : ∀ a b, test a b = true → Subtype a b)
@@ -172,12 +230,14 @@ theorem check_sound (fuel : Nat) (a b : Ty) (accepted : check fuel a b = true) :
   induction fuel generalizing a b with
   | zero => simp [check] at accepted
   | succ fuel ih =>
-    simp only [check, Bool.or_eq_true] at accepted
+    dsimp only [check] at accepted
+    simp only [Bool.or_eq_true] at accepted
     rcases accepted with accepted | empty
     -- Constructor reduction needs no simplifier search across the product of
     -- type constructors. Atom inclusion below consumes its Boolean evidence
     -- symbolically rather than enumerating every source/target atom pair.
-    · cases a <;> cases b <;> try dsimp only at accepted
+    · dsimp only [checkStep] at accepted
+      cases a <;> cases b <;> try dsimp only at accepted
       all_goals try { contradiction }
       all_goals try { exact .top _ }
       all_goals try { exact .list (ih _ _ accepted) }
@@ -264,7 +324,8 @@ theorem atom_inclusion (fuel : Nat) (source target : Atom)
   cases fuel with
   | zero => simp [check] at accepted
   | succ fuel =>
-    simp only [check, emptySource, emptyCheck, Bool.false_and, Bool.or_false, Bool.or_eq_true] at accepted
+    dsimp only [check, checkStep, emptySource, emptyCheck] at accepted
+    simp only [Bool.false_and, Bool.or_false, Bool.or_eq_true] at accepted
     rcases accepted with same | numeric
     · exact .inl (of_decide_eq_true same)
     · exact .inr (of_decide_eq_true numeric)
@@ -273,7 +334,7 @@ theorem atom_inclusion (fuel : Nat) (source target : Atom)
 theorem text_distinct (fuel : Nat) :
     check fuel (.atom .string) (.atom .symbol) = false ∧
       check fuel (.atom .symbol) (.atom .string) = false := by
-  cases fuel <;> simp [check, emptySource, emptyCheck]
+  cases fuel <;> dsimp only [check, checkStep, emptySource, emptyCheck] <;> simp
 
 /-- A changed Map key requires positive evidence that no source entry can exist.
 The source Map itself is inhabited by the empty table, never an empty Type. -/
@@ -283,9 +344,10 @@ theorem map_key_or_empty (fuel : Nat) (key key' value value' : Ty)
   cases fuel with
   | zero => simp [check] at accepted
   | succ fuel =>
+    dsimp only [check, checkStep, emptySource, emptyCheck] at accepted
     have branches : (same fuel key key' && check fuel value value') = true ∨
         emptyCheck fuel key = true ∨ emptyCheck fuel value = true := by
-      simpa [check, emptySource, emptyCheck, or_assoc] using accepted
+      simpa [or_assoc] using accepted
     rcases branches with ordinary | emptyKey | emptyValue
     · have both : same fuel key key' = true ∧ check fuel value value' = true := by
         simpa only [Bool.and_eq_true] using ordinary
@@ -309,7 +371,9 @@ theorem union_branches_invariant (fuel : Nat) (as bs : List Ty)
     (accepted : check fuel (.union as) (.union bs) = true) : as = bs := by
   cases fuel with
   | zero => simp [check] at accepted
-  | succ fuel => exact all₂_equal _ (same_sound fuel) _ _ (by simpa only [check, emptySource, Bool.false_and, Bool.or_false] using accepted)
+  | succ fuel =>
+    dsimp only [check, checkStep, emptySource] at accepted
+    exact all₂_equal _ (same_sound fuel) _ _ (by simpa only [Bool.false_and, Bool.or_false] using accepted)
 
 /-- A Sum's finite tag skeleton is retained exactly; parser admission additionally
 requires distinct tags and one payload for each tag before this algebra is built. -/
@@ -318,10 +382,13 @@ theorem sum_tags_invariant (fuel : Nat) (tags tags' : List Nat) (as bs : List Ty
   cases fuel with
   | zero => simp [check] at accepted
   | succ fuel =>
+    dsimp only [check, checkStep, emptySource, emptyCheck] at accepted
     have both : decide (tags = tags') = true ∧ all₂ (check fuel) as bs = true := by
-      simpa only [check, emptySource, emptyCheck, Bool.false_and, Bool.or_false, Bool.and_eq_true] using accepted
+      simpa only [Bool.false_and, Bool.or_false, Bool.and_eq_true] using accepted
     exact of_decide_eq_true both.1
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- Semantic replacement is an explicit model premise. A bare Scheme procedure?
 recognizer does not satisfy the arrow law; its behavioral interpretation must. -/
 structure Interpretation (Value : Type) where

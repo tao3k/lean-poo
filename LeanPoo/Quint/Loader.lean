@@ -193,13 +193,14 @@ structure QntFileAnalysis where
 /-- True iff `name` follows standard red-team negative-mutant module naming
 (`neg_*`, `neg<digit>*_*`, `mutant_*`, `bad_*`, `bug_*`). -/
 def isNegativeModuleName (name : String) : Bool :=
-  match name.toList with
-  | 'n' :: 'e' :: 'g' :: '_' :: _ => true
-  | 'n' :: 'e' :: 'g' :: d :: rest => d.isDigit && rest.contains '_'
-  | 'm' :: 'u' :: 't' :: 'a' :: 'n' :: 't' :: '_' :: _ => true
-  | 'b' :: 'a' :: 'd' :: '_' :: _ => true
-  | 'b' :: 'u' :: 'g' :: '_' :: _ => true
-  | _ => false
+  name.startsWith "neg_" ||
+  name.startsWith "mutant_" ||
+  name.startsWith "bad_" ||
+  name.startsWith "bug_" ||
+  (name.startsWith "neg" &&
+    match name.toList.drop 3 with
+    | d :: rest => d.isDigit && rest.contains '_'
+    | [] => false)
 
 /-- True iff a module-level `val` or `def` identifier is a safety invariant
 candidate (excluding `invalid` and ALL_CAPS configuration constants). -/
