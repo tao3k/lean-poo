@@ -1,0 +1,281 @@
+import LeanPoo.Challenge.Audit
+import LeanPoo.Business.Quantitative
+
+/-!
+  Quantitative Conservation, Dual-Sided Anti-Storm & Phase-Barrier Matrix
+  Challenge Prototypes (`LeanPoo.Challenge.Quantitative`).
+
+  Extends `LeanPoo.Challenge.Audit` via open POO mixins (`addStage`,
+  `sealedExtend`, `PrototypeRegistry`) without breaking any existing stage:
+  1. `crossPoolConservation`: refutes cross-pool double-counting (e.g. billing
+     off-heap C-malloc still memory into movable msection targets) with an
+     explicit counterexample witness `(label, baseVal, perturbedVal, delta)`.
+  2. `dualSidedGate`: challenges threshold/escalation gates from BOTH sides —
+     rejecting storming steady-state false positives, silent-leak false
+     negatives, AND one-sided specs that fail to kill mutants on both sides
+     (`.translatorTrap`).
+  3. `phaseBarrierMatrix`: enforces complete Cartesian `(Operation × Phase)`
+     barrier coverage paired with optional host source `CallsiteGuardSpec`
+     landing checks (failing closed with `.openGap` on any uncovered cell).
+
+  Every theorem is proved strictly inside the Lean 4 kernel (`0 sorryAx`,
+  `0 native_decide`).
+-/
+
+namespace LeanPoo.Challenge
+
+open Lean (Json)
+open LeanPoo.Business
+open LeanPoo.Verification
+
+/-! ## 1. Cross-Pool Conservation / Non-Double-Counting Challenge -/
+
+/-- Decidable probe checking that perturbing external Pool B occupancy by
+`delta` leaves Pool A target sizing AND free headroom strictly unchanged. -/
+structure PoolIsolationSample where
+  label : String
+  delta : Int
+  poolADemandBase : Int
+  poolADemandPerturbed : Int
+  freeHeadroomBase : Int
+  freeHeadroomPerturbed : Int
+  deriving DecidableEq, Repr
+
+/-- A single sample passes iff Pool A demand and free headroom are invariant
+under the Pool B perturbation and free headroom remains non-negative. -/
+def PoolIsolationSample.passes (s : PoolIsolationSample) : Bool :=
+  (s.poolADemandBase == s.poolADemandPerturbed) &&
+    (s.freeHeadroomBase == s.freeHeadroomPerturbed) &&
+    decide (0 ≤ s.freeHeadroomBase)
+
+/-- Evaluate a suite of cross-pool conservation samples fail-closed:
+empty suite → `.vacuous`; any failing sample → `.refuted` with exact diff. -/
+def evalPoolIsolationSamples (suiteName : String)
+    (samples : List PoolIsolationSample) : Verdict :=
+  if samples.isEmpty then
+    .vacuous s!"cross-pool conservation suite '{suiteName}' has no perturbation samples"
+  else
+    match samples.find? fun s => !s.passes with
+    | some bad =>
+        .refuted s!"cross-pool-conservation:{suiteName}"
+          (Json.mkObj
+            [ ("sample", .str bad.label),
+              ("delta", Lean.toJson bad.delta),
+              ("poolADemandBase", Lean.toJson bad.poolADemandBase),
+              ("poolADemandPerturbed", Lean.toJson bad.poolADemandPerturbed),
+              ("freeHeadroomBase", Lean.toJson bad.freeHeadroomBase),
+              ("freeHeadroomPerturbed", Lean.toJson bad.freeHeadroomPerturbed) ])
+    | none =>
+        .passed (Json.mkObj
+          [ ("suite", .str suiteName),
+            ("samplesChecked", Lean.toJson samples.length) ])
+
+/-- Construct a `PoolIsolationSample` directly from a `PoolIsolationLaw`. -/
+def PoolIsolationSample.ofLaw {State : Type} (law : PoolIsolationLaw State)
+    (label : String) (s : State) (Δ : Int) : PoolIsolationSample :=
+  let s' := law.perturbPoolB s Δ
+  { label := label
+    delta := Δ
+    poolADemandBase := law.poolADemand s
+    poolADemandPerturbed := law.poolADemand s'
+    freeHeadroomBase := law.freeHeadroom s
+    freeHeadroomPerturbed := law.freeHeadroom s' }
+
+/-- Kernel soundness: every sample generated from a proved `PoolIsolationLaw`
+with `0 ≤ Δ` and `0 ≤ law.freeHeadroom s` passes `PoolIsolationSample.passes`. -/
+theorem PoolIsolationSample.ofLaw_passes {State : Type}
+    (law : PoolIsolationLaw State) (label : String) (s : State) (Δ : Int)
+    (hΔ : 0 ≤ Δ) (hFree : 0 ≤ law.freeHeadroom s) :
+    (PoolIsolationSample.ofLaw law label s Δ).passes = true := by
+  unfold PoolIsolationSample.ofLaw PoolIsolationSample.passes
+  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq]
+  exact ⟨⟨(law.demand_invariant s Δ hΔ).symm, (law.headroom_cancels s Δ hΔ).symm⟩, hFree⟩
+
+/-- Kernel soundness: `evalPoolIsolationSamples` returns `.passed` iff the
+suite is non-empty and every sample passes. -/
+theorem evalPoolIsolationSamples_passed_iff (suiteName : String)
+    (samples : List PoolIsolationSample) :
+    (evalPoolIsolationSamples suiteName samples).isPassed = true ↔
+      samples ≠ [] ∧ ∀ s ∈ samples, s.passes = true := by
+  unfold evalPoolIsolationSamples
+  cases samples with
+  | nil => simp [Verdict.isPassed]
+  | cons hd tl =>
+      simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, ne_eq, reduceCtorEq,
+        not_false_eq_true, true_and]
+      cases hFind : (hd :: tl).find? (fun s => !s.passes) with
+      | some bad =>
+          simp only [Verdict.isPassed, Bool.false_eq_true, false_iff]
+          intro hAll
+          have hMem := List.mem_of_find?_eq_some hFind
+          have hPred := List.find?_some hFind
+          simp only [Bool.not_eq_true'] at hPred
+          have hT := hAll bad hMem
+          rw [hT] at hPred
+          cases hPred
+      | none =>
+          simp only [Verdict.isPassed, true_iff]
+          intro s hMem
+          have hFalse := List.find?_eq_none.mp hFind s hMem
+          cases hP : s.passes
+          · simp [hP] at hFalse
+          · rfl
+
+/-- Open POO prototype adding a cross-pool conservation stage to any pipeline. -/
+def crossPoolConservation {Target : Type} (stageName : String)
+    (samples : List PoolIsolationSample) : Mixin Target :=
+  addStage
+    { name := stageName
+      category := "quantitative-conservation"
+      sealed := true
+      run := fun _ _ => evalPoolIsolationSamples stageName samples }
+
+/-! ## 2. Dual-Sided Anti-Storm & Anti-Leak Gate Challenge -/
+
+/-- Decidable witness entry for one side of a dual-sided gate challenge. -/
+structure GateWitness where
+  label : String
+  actualEscalate : Bool
+  deriving DecidableEq, Repr
+
+/-- Complete dual-sided challenge bundle for an escalation / GC-mode gate:
+- `steadyWitnesses`: MUST all evaluate to `false` (no pause/escalation storm).
+- `criticalWitnesses`: MUST all evaluate to `true` (no silent leak/OOM).
+- `stormMutantKilled`: at least one over-triggering storm mutant was refuted.
+- `leakMutantKilled`: at least one under-triggering leak mutant was refuted. -/
+structure DualSidedGateBundle where
+  gateName : String
+  steadyWitnesses : List GateWitness
+  criticalWitnesses : List GateWitness
+  stormMutantKilled : Bool
+  leakMutantKilled : Bool
+  deriving DecidableEq, Repr
+
+/-- Fail-closed evaluator enforcing dual-sided non-vacuity, anti-storm,
+anti-leak, and two-sided mutant coverage. -/
+def evalDualSidedGate (b : DualSidedGateBundle) : Verdict :=
+  if b.steadyWitnesses.isEmpty || b.criticalWitnesses.isEmpty then
+    .vacuous s!"dual-sided gate '{b.gateName}' must provide both steady-state and critical-pressure witnesses"
+  else
+    match b.steadyWitnesses.find? fun w => w.actualEscalate with
+    | some badStorm =>
+        .refuted s!"dual-sided-anti-storm:{b.gateName}"
+          (Json.mkObj
+            [ ("witness", .str badStorm.label),
+              ("expectedEscalate", .bool false),
+              ("actualEscalate", .bool true) ])
+    | none =>
+        match b.criticalWitnesses.find? fun w => !w.actualEscalate with
+        | some badLeak =>
+            .refuted s!"dual-sided-anti-leak:{b.gateName}"
+              (Json.mkObj
+                [ ("witness", .str badLeak.label),
+                  ("expectedEscalate", .bool true),
+                  ("actualEscalate", .bool false) ])
+        | none =>
+            let missingMutants : List String :=
+              (if b.stormMutantKilled then [] else [s!"{b.gateName}:missing-storm-mutant"]) ++
+              (if b.leakMutantKilled then [] else [s!"{b.gateName}:missing-leak-mutant"])
+            if !missingMutants.isEmpty then
+              .translatorTrap
+                s!"dual-sided gate '{b.gateName}' must kill mutants on BOTH sides (storm and leak)"
+                missingMutants
+            else
+              .passed (Json.mkObj
+                [ ("gate", .str b.gateName),
+                  ("steadyWitnesses", Lean.toJson b.steadyWitnesses.length),
+                  ("criticalWitnesses", Lean.toJson b.criticalWitnesses.length),
+                  ("dualMutantsKilled", .bool true) ])
+
+/-- Kernel soundness: a one-sided gate suite that omits either a killed storm
+mutant or a killed leak mutant can NEVER pass `evalDualSidedGate`. -/
+theorem evalDualSidedGate_requires_both_mutants (b : DualSidedGateBundle)
+    (hPass : (evalDualSidedGate b).isPassed = true) :
+    b.stormMutantKilled = true ∧ b.leakMutantKilled = true := by
+  unfold evalDualSidedGate at hPass
+  split at hPass
+  · simp [Verdict.isPassed] at hPass
+  · cases hS : b.steadyWitnesses.find? (fun w => w.actualEscalate) with
+    | some _ => simp [hS, Verdict.isPassed] at hPass
+    | none =>
+        simp only [hS] at hPass
+        cases hC : b.criticalWitnesses.find? (fun w => !w.actualEscalate) with
+        | some _ => simp [hC, Verdict.isPassed] at hPass
+        | none =>
+            simp only [hC] at hPass
+            cases hSt : b.stormMutantKilled <;> cases hLk : b.leakMutantKilled <;>
+              simp [hSt, hLk, Verdict.isPassed] at hPass ⊢
+
+/-- Open POO prototype adding a dual-sided anti-storm/anti-leak gate stage. -/
+def dualSidedGate {Target : Type} (stageName : String)
+    (bundle : DualSidedGateBundle) : Mixin Target :=
+  addStage
+    { name := stageName
+      category := "dual-sided-gate"
+      sealed := true
+      run := fun _ _ => evalDualSidedGate bundle }
+
+/-! ## 3. Cartesian `(Operation × Phase)` Barrier Obligation Matrix Challenge -/
+
+/-- Decidable host-bound phase-barrier obligation matrix combining an algebraic
+`PhaseObligationMatrix String String` with optional host C/source probes. -/
+structure PhaseBarrierMatrixBundle where
+  matrixName : String
+  matrix : PhaseObligationMatrix String String
+  hostGuards : List HostGuardProbe := []
+
+/-- Collect every uncovered `(op, phase)` cell and every failing host callsite
+guard into canonical gap tags. -/
+def collectPhaseMatrixGaps (b : PhaseBarrierMatrixBundle) : List String :=
+  let cellGaps := b.matrix.missingCells.map fun pair =>
+    s!"missing-phase-barrier:{b.matrixName}:{pair.1}@{pair.2}"
+  let hostGaps := b.hostGuards.flatMap fun g =>
+    (evalCallsiteGuardOnText g.spec g.sourceText).map fun pair =>
+      s!"host-matrix-guard:{g.label}:{g.filePath}:{pair.1}:{pair.2}"
+  cellGaps ++ hostGaps
+
+/-- Fail-closed evaluator for Cartesian `(Operation × Phase)` barrier coverage. -/
+def evalPhaseBarrierMatrix (b : PhaseBarrierMatrixBundle) : Verdict :=
+  if b.matrix.ops.isEmpty || b.matrix.phases.isEmpty then
+    .vacuous s!"phase-barrier matrix '{b.matrixName}' has empty operations or phases"
+  else
+    match collectPhaseMatrixGaps b with
+    | [] =>
+        .passed (Json.mkObj
+          [ ("matrix", .str b.matrixName),
+            ("ops", Lean.toJson b.matrix.ops.length),
+            ("phases", Lean.toJson b.matrix.phases.length),
+            ("hostGuards", Lean.toJson b.hostGuards.length) ])
+    | g :: rest =>
+        .openGap (g :: rest)
+
+/-- Kernel completeness: whenever `evalPhaseBarrierMatrix` passes, EVERY
+required `(op, phase)` cell in the Cartesian product is enforced. -/
+theorem evalPhaseBarrierMatrix_enforces_all (b : PhaseBarrierMatrixBundle)
+    (hPass : (evalPhaseBarrierMatrix b).isPassed = true) :
+    ∀ op ∈ b.matrix.ops, ∀ ph ∈ b.matrix.phases,
+      b.matrix.requires op ph = true → b.matrix.enforces op ph = true := by
+  unfold evalPhaseBarrierMatrix at hPass
+  split at hPass
+  · simp [Verdict.isPassed] at hPass
+  · cases hGaps : collectPhaseMatrixGaps b with
+    | cons _ _ => simp [hGaps, Verdict.isPassed] at hPass
+    | nil =>
+        unfold collectPhaseMatrixGaps at hGaps
+        have hCellsNil : b.matrix.missingCells = [] := by
+          have hMapNil : (b.matrix.missingCells.map fun pair =>
+              s!"missing-phase-barrier:{b.matrixName}:{pair.1}@{pair.2}") = [] :=
+            (List.append_eq_nil_iff.mp hGaps).1
+          exact List.map_eq_nil_iff.mp hMapNil
+        exact (b.matrix.missingCells_nil_iff.mp hCellsNil)
+
+/-- Open POO prototype adding a Cartesian phase-barrier matrix stage. -/
+def phaseBarrierMatrix {Target : Type} (stageName : String)
+    (bundle : PhaseBarrierMatrixBundle) : Mixin Target :=
+  addStage
+    { name := stageName
+      category := "phase-barrier-matrix"
+      sealed := true
+      run := fun _ _ => evalPhaseBarrierMatrix bundle }
+
+end LeanPoo.Challenge

@@ -517,9 +517,11 @@ import LeanPoo.Business.Modular
 import LeanPoo.Business.Governance
 import LeanPoo.Business.Reconfiguration
 import LeanPoo.Business.Strategy
+import LeanPoo.Business.Quantitative
 import LeanPoo.Challenge.Contract
 import LeanPoo.Challenge.Refutation
 import LeanPoo.Challenge.Audit
+import LeanPoo.Challenge.Quantitative
 import LeanPoo.Challenge.Synthesis
 import LeanPoo.Challenge.Strengthening
 import LeanPoo.Challenge.Oracle
