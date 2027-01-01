@@ -146,18 +146,24 @@ private def lineMatchesForbidden (p : OwnershipSourceProbe) (line : String) : Bo
   !p.allowLineExceptions.any (fun ex => !ex.isEmpty && strContainsSub line ex)
 
 /-- Scan all occurrences of `p.functionAnchor` in `p.sourceText`, returning
-`(anchorMatchCount, list of (1-indexed lineNum, lineText) violations)`. -/
+`(anchorMatchCount, list of (1-indexed lineNum, lineText) violations)`.
+When `p.functionAnchor` is empty (`""`), scans the entire file once in O(N). -/
 def scanOwnershipSourceProbe (p : OwnershipSourceProbe) :
     Nat × List (Nat × String) :=
   let lines := p.sourceText.splitOn "\n"
   let indexed := (List.range lines.length).zip lines
-  let anchorIdxs := indexed.filterMap fun (idx, line) =>
-    if strContainsSub line p.functionAnchor then some idx else none
-  let violations := anchorIdxs.flatMap fun startIdx =>
-    let window := (indexed.drop startIdx).take (p.windowLines + 1)
-    window.filterMap fun (idx, line) =>
+  if p.functionAnchor.isEmpty then
+    let violations := indexed.filterMap fun (idx, line) =>
       if lineMatchesForbidden p line then some (idx + 1, line.trimAscii.toString) else none
-  (anchorIdxs.length, violations)
+    (if lines.isEmpty then 0 else 1, violations)
+  else
+    let anchorIdxs := indexed.filterMap fun (idx, line) =>
+      if strContainsSub line p.functionAnchor then some idx else none
+    let violations := anchorIdxs.flatMap fun startIdx =>
+      let window := (indexed.drop startIdx).take (p.windowLines + 1)
+      window.filterMap fun (idx, line) =>
+        if lineMatchesForbidden p line then some (idx + 1, line.trimAscii.toString) else none
+    (anchorIdxs.length, violations)
 
 /-- Combined ownership audit bundle covering structured `OwnershipDiscipline`
 access sites AND live host `OwnershipSourceProbe`s. -/
@@ -412,7 +418,7 @@ private def jStrArr (j : Json) (k : String) : List String :=
 private def decodeOwnershipSourceProbeJ (j : Json) : Except String OwnershipSourceProbe := do
   let label ← jReqStr j "label"
   let sourceText ← jReqStr j "sourceText"
-  let anchor ← jReqStr j "functionAnchor"
+  let anchor := jOptStr j "functionAnchor" ""
   let forbidden := jStrArr j "forbiddenLineTokens"
   if forbidden.isEmpty then .error s!"ownershipProbes[{label}]: empty 'forbiddenLineTokens'"
   .ok
@@ -423,7 +429,7 @@ private def decodeOwnershipSourceProbeJ (j : Json) : Except String OwnershipSour
       windowLines := jOptNat j "windowLines" 120
       forbiddenLineTokens := forbidden
       allowLineExceptions := jStrArr j "allowLineExceptions"
-      requireAnchorMatch := jOptBool j "requireAnchorMatch" true }
+      requireAnchorMatch := jOptBool j "requireAnchorMatch" (!anchor.isEmpty) }
 
 private def decodePartitionJ (j : Json) : Except String IntervalPartition := do
   let label ← jReqStr j "label"
@@ -521,8 +527,52 @@ def partitionCoverageFromMetadata : Mixin Target :=
             | .ok samples => evalPartitionCoverage target.name samples
         | _ => .vacuous s!"target '{target.name}' metadata has no 'partitionSamples' array" }
 
-/-- Metadata-driven `"pareto-envelope"` prototype reading `"paretoSamples"`
-from `target.metadata`. -/
+private def decodeParetoBudgetJ (bj : Json) : ParetoBudget :=
+  { minThroughputOpsPerSec := jOptNat bj "minThroughputOpsPerSec" 0
+    maxP99PauseUs := jOptNat bj "maxP99PauseUs" 0
+    maxPauseUs := jOptNat bj "maxPauseUs" 0
+    maxPeakRssKiB := jOptNat bj "maxPeakRssKiB" 0
+    maxGcStormCount := jOptNat bj "maxGcStormCount" 0
+    maxMajorGcCount := jOptNat bj "maxMajorGcCount" 0 }
+
+private def decodeParetoBudgetRuleJ (j : Json) : Except String (String × ParetoBudget) := do
+  let pfx ← jReqStr j "labelPrefix"
+  let bj := match j.getObjVal? "budget" with | .ok v => v | .error _ => j
+  .ok (pfx, decodeParetoBudgetJ bj)
+
+private def decodeParetoReportsJ (metaJson : Json) : Except String (List ParetoSample) := do
+  let rawReports : List Json ← match metaJson.getObjVal? "paretoReports" with
+    | .ok (.arr xs) => .ok xs.toList
+    | _ =>
+        match metaJson.getObjVal? "paretoReport" with
+        | .ok rep => .ok [rep]
+        | .error _ => .error "missing 'paretoSamples', 'paretoReport', or 'paretoReports'"
+  let rules ← match metaJson.getObjVal? "paretoBudgets" with
+    | .ok (.arr xs) => xs.toList.mapM decodeParetoBudgetRuleJ
+    | _ => .ok []
+  let defaultBudget? := match metaJson.getObjVal? "defaultParetoBudget" with
+    | .ok bj => some (decodeParetoBudgetJ bj)
+    | .error _ => none
+  let mut samples : List ParetoSample := []
+  for rep in rawReports do
+    let wls ← match rep.getObjVal? "workloads" with
+      | .ok (.arr xs) => xs.toList.mapM decodeParetoPointJ
+      | _ => .error "paretoReport: missing 'workloads' array"
+    for obs in wls do
+      let budget? :=
+        (rules.find? fun (pfx, _) => strContainsSub obs.label pfx).map Prod.snd
+        <|> defaultBudget?
+      match budget? with
+      | none =>
+          throw s!"paretoReport: no matching budget in 'paretoBudgets' or 'defaultParetoBudget' for workload '{obs.label}'"
+      | some b =>
+          samples := samples ++ [{ budget := b, observed := obs }]
+  .ok samples
+
+/-- Metadata-driven `"pareto-envelope"` prototype reading either explicit
+`"paretoSamples"` OR live benchmark JSON reports (`"paretoReport"` /
+`"paretoReports"`, loadable directly via `{"$jsonFile": "..."}`) paired with
+`"paretoBudgets"` prefix rules / `"defaultParetoBudget"`. -/
 def paretoEnvelopeFromMetadata : Mixin Target :=
   addStage
     { name := "pareto-envelope"
@@ -534,7 +584,15 @@ def paretoEnvelopeFromMetadata : Mixin Target :=
             match xs.toList.mapM decodeParetoSampleJ with
             | .error err => .rejected "pareto-json-invalid" err target.metadata
             | .ok samples => evalParetoEnvelope target.name samples
-        | _ => .vacuous s!"target '{target.name}' metadata has no 'paretoSamples' array" }
+        | _ =>
+            match decodeParetoReportsJ target.metadata with
+            | .ok samples => evalParetoEnvelope target.name samples
+            | .error err =>
+                if (target.metadata.getObjVal? "paretoReport").isOk ||
+                   (target.metadata.getObjVal? "paretoReports").isOk then
+                  .rejected "pareto-json-invalid" err target.metadata
+                else
+                  .vacuous s!"target '{target.name}' metadata has no 'paretoSamples' or 'paretoReport(s)'" }
 
 /-- Metadata-driven `"interference-matrix"` prototype reading
 `"interferenceMatrix"` from `target.metadata`. -/

@@ -489,7 +489,7 @@ theorem InterferenceMatrix.toQntSpec_invariants_eq (m : InterferenceMatrix)
     (ov : Option String) :
     (m.toQntSpec ov).invariants =
       [{ name := "no_concurrent_data_race", expr := QntExpr.not (.var "raceDetected") }] := by
-  simp only [InterferenceMatrix.toQntSpec, QntSpec.stack, MOP.stackProto,
+  simp only [InterferenceMatrix.toQntSpec, QntSpec.stack,
     QntSpec.addVars, QntSpec.addActions, QntSpec.addInvariants, QntSpec.empty,
     List.foldr, LeanPoo.Prototype.compose, LeanPoo.Prototype.identity, List.nil_append]
 

@@ -197,9 +197,18 @@ def composeConfigChainE (baseJson : Json := defaultConfigJson)
   let merged ← overlays.foldlM (fun acc ov => jsonCheckedMergeE acc ov ctx) baseJson
   .ok (interpolateProtoPaths "self" merged merged)
 
-/-- Recursively resolve any generic `{"$file": "<path>"}` node inside arbitrary
-JSON prototypes against an optional `rootDir?` into a JSON string of that file's
-live disk content — works uniformly for both built-in and user-defined slots. -/
+private def resolveRelOrAbsPath (rootDir? : Option System.FilePath) (rel : String) :
+    System.FilePath :=
+  let p := System.FilePath.mk rel
+  if p.isAbsolute then p
+  else match rootDir? with
+    | some r => r / p
+    | none => p
+
+/-- Recursively resolve any generic `{"$file": "<path>"}` node (raw UTF-8 text
+string) or `{"$jsonFile": "<path>"}` node (parsed JSON document) inside
+arbitrary JSON prototypes against an optional `rootDir?` — works uniformly for
+both built-in and user-defined slots (source files, benchmark reports, etc.). -/
 def resolveFileRefsIO (rootDir? : Option System.FilePath := none) :
     Nat → Json → IO (Except String Json)
   | 0, j => pure (.ok j)
@@ -213,14 +222,23 @@ def resolveFileRefsIO (rootDir? : Option System.FilePath := none) :
   | fuel + 1, .obj m => do
       match m.toList with
       | [("$file", .str rel)] =>
-          let fullPath := match rootDir? with
-            | some r => r / rel
-            | none => System.FilePath.mk rel
+          let fullPath := resolveRelOrAbsPath rootDir? rel
           try
             let text ← IO.FS.readFile fullPath
             pure (.ok (.str text))
           catch e =>
             pure (.error s!"failed to load $file '{fullPath}': {e}")
+      | [("$jsonFile", .str rel)] =>
+          let fullPath := resolveRelOrAbsPath rootDir? rel
+          try
+            let text ← IO.FS.readFile fullPath
+            match Json.parse text with
+            | .error err =>
+                pure (.error s!"failed to parse $jsonFile '{fullPath}': {err}")
+            | .ok parsed =>
+                resolveFileRefsIO rootDir? fuel parsed
+          catch e =>
+            pure (.error s!"failed to load $jsonFile '{fullPath}': {e}")
       | entries =>
           let mut out : List (String × Json) := []
           for (k, v) in entries do

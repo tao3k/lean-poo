@@ -327,4 +327,57 @@ theorem mop_qnt_drop_mutants_keep_oracle :
       composedMopMatrix.toQntSpec.invariants.map LeanPoo.Quint.QntInv.name :=
   fun ms hMem => InterferenceMatrix.deriveDropSyncMutants_preserves_invariants composedMopMatrix ms hMem
 
+/-! ## 7. Whole-File Ownership Scanning & Direct Raw Pareto Report Ingestion -/
+
+private def wholeFileCleanProbe : OwnershipSourceProbe :=
+  { label := "whole-file-clean"
+    sourceText := "void f() {\n  atomic_cas(&x, 0, 1);\n}\nvoid g() {\n  atomic_store(&y, 2);\n}"
+    functionAnchor := ""
+    forbiddenLineTokens := ["STILL_MARK", "&="] }
+
+private def wholeFileDirtyProbe : OwnershipSourceProbe :=
+  { label := "whole-file-dirty"
+    sourceText := "void f() {\n  atomic_cas(&x, 0, 1);\n}\nvoid hidden_helper() {\n  base[STILL_MARK] &= ~1;\n}"
+    functionAnchor := ""
+    forbiddenLineTokens := ["STILL_MARK", "&="] }
+
+#guard (scanOwnershipSourceProbe wholeFileCleanProbe).1 == 1
+#guard (scanOwnershipSourceProbe wholeFileCleanProbe).2.isEmpty == true
+#guard (scanOwnershipSourceProbe wholeFileDirtyProbe).2.length == 1
+
+private def rawParetoReportOverlay (storms : Nat) : Lean.Json :=
+  Lean.Json.mkObj
+    [ ("prototypes+", Lean.Json.arr #[.str "pareto-envelope"])
+    , ("paretoBudgets", Lean.Json.arr
+        #[ Lean.Json.mkObj
+            [ ("labelPrefix", .str "poo-graph")
+            , ("minThroughputOpsPerSec", .num 2000000)
+            , ("maxP99PauseUs", .num 15000)
+            , ("maxPauseUs", .num 25000)
+            , ("maxPeakRssKiB", .num 131072)
+            , ("maxGcStormCount", .num 0)
+            , ("maxMajorGcCount", .num 20) ] ])
+    , ("paretoReport", Lean.Json.mkObj
+        [ ("processors", .num 4)
+        , ("workloads", Lean.Json.arr
+            #[ Lean.Json.mkObj
+                [ ("label", .str "poo-graph-100k-p4")
+                , ("throughputOpsPerSec", .num 3740401)
+                , ("p50PauseUs", .num 780)
+                , ("p95PauseUs", .num 5577)
+                , ("p99PauseUs", .num 6659)
+                , ("maxPauseUs", .num 6676)
+                , ("peakRssKiB", .num 53140)
+                , ("gcStormCount", Lean.toJson storms)
+                , ("majorGcCount", .num 6)
+                , ("minorGcCount", .num 6) ] ]) ]) ]
+
+#guard match runJsonPrototypeChain defaultPipeline minimalPassTarget [rawParetoReportOverlay 0] with
+  | .ok rep => rep.overallPassed
+  | .error _ => false
+
+#guard match runJsonPrototypeChain defaultPipeline minimalPassTarget [rawParetoReportOverlay 3] with
+  | .ok rep => !rep.overallPassed
+  | .error _ => false
+
 end Tests.ChallengeConcurrencyAndPareto
