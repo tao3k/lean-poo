@@ -103,4 +103,17 @@ private def ffiPlanResp : Json := quintPlanOrchestrationJson sampleIr sampleCfgJ
 #guard ((ffiPlanResp.getObjVal? "plan").toOption.bind fun p =>
   (p.getObjValAs? Nat "stageCount").toOption) == some 2
 
+-- 4. Rust evaluator capability probe fallback & Apalache server pool JSON roundtrip
+#guard resolveZeroCliRuntimeBackend .zeroCliRust false == .zeroCliTs
+#guard resolveZeroCliRuntimeBackend .zeroCliRust true == .zeroCliRust
+#guard resolveZeroCliRuntimeBackend .zeroCliTs false == .zeroCliTs
+#guard resolveZeroCliRuntimeBackend .tlc false == .tlc
+
+private def cfgRoundtrip : Except String OrchestratorConfig :=
+  Lean.fromJson? (Lean.toJson { fullEscalationCfg with useApalacheServerPool := false })
+
+#guard match cfgRoundtrip with
+  | .ok c => c.useApalacheServerPool == false && c.enableApalacheEscalation == true
+  | .error _ => false
+
 end Tests.QuintOrchestrator

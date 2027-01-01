@@ -170,14 +170,37 @@ private def getFloatD (j : Lean.Json) (field : String) : Float :=
   | .ok (.num n) => n.toFloat
   | _ => 0.0
 
-/-- Decode a `Lean.Json` worker `ping` response frame directly. -/
-def decodePingResponseJsonE (j : Lean.Json) : Except String (String × String) := do
+/-- Capabilities reported by the persistent Zero-CLI Quint worker. -/
+structure BridgeCapabilities where
+  runtime : String
+  quintPackageDir : String
+  rustEvaluatorAvailable : Bool := false
+  rustEvaluatorVersion : String := "unknown"
+  deriving DecidableEq, Repr
+
+instance : Lean.ToJson BridgeCapabilities where
+  toJson c :=
+    Lean.Json.mkObj
+      [ ("runtime", .str c.runtime),
+        ("quintPackageDir", .str c.quintPackageDir),
+        ("rustEvaluatorAvailable", Lean.toJson c.rustEvaluatorAvailable),
+        ("rustEvaluatorVersion", .str c.rustEvaluatorVersion) ]
+
+/-- Decode a `Lean.Json` worker `ping` response into full `BridgeCapabilities`. -/
+def decodeCapabilitiesResponseJsonE (j : Lean.Json) : Except String BridgeCapabilities := do
   match j.getObjValAs? Bool "ok" with
   | .ok true =>
-      let runtime := (j.getObjValAs? String "runtime").toOption.getD "unknown"
-      let pkgDir := (j.getObjValAs? String "quintPackageDir").toOption.getD ""
-      pure (runtime, pkgDir)
+      pure
+        { runtime := (j.getObjValAs? String "runtime").toOption.getD "unknown"
+          quintPackageDir := (j.getObjValAs? String "quintPackageDir").toOption.getD ""
+          rustEvaluatorAvailable := (j.getObjValAs? Bool "rustEvaluatorAvailable").toOption.getD false
+          rustEvaluatorVersion := (j.getObjValAs? String "rustEvaluatorVersion").toOption.getD "unknown" }
   | _ => .error (formatWorkerErrors j)
+
+/-- Decode a `Lean.Json` worker `ping` response frame directly. -/
+def decodePingResponseJsonE (j : Lean.Json) : Except String (String × String) := do
+  let cap ← decodeCapabilitiesResponseJsonE j
+  pure (cap.runtime, cap.quintPackageDir)
 
 /-- Decode a `Lean.Json` worker `typecheck` response frame in a single pass
 (native nested `ir` object -> `QntIrDocument`). -/
@@ -333,13 +356,21 @@ def QuintBridgeSession.withSession {α : Type}
       finally
         sess.close
 
-/-- Warm up `@informalsystems/quint` in memory and verify worker readiness. -/
-def QuintBridgeSession.ping (s : QuintBridgeSession) :
-    IO (Except String (String × String)) := do
+/-- Warm up `@informalsystems/quint` and probe worker runtime & native Rust
+evaluator availability without triggering network downloads. -/
+def QuintBridgeSession.probeCapabilities (s : QuintBridgeSession) :
+    IO (Except String BridgeCapabilities) := do
   let id ← allocReqId s
   match ← sendRpcJson s (encodePingRequest id s.cfg) with
   | .error e => pure (.error e)
-  | .ok frame => pure (decodePingResponseJsonE frame)
+  | .ok frame => pure (decodeCapabilitiesResponseJsonE frame)
+
+/-- Warm up `@informalsystems/quint` in memory and verify worker readiness. -/
+def QuintBridgeSession.ping (s : QuintBridgeSession) :
+    IO (Except String (String × String)) := do
+  match ← s.probeCapabilities with
+  | .error e => pure (.error e)
+  | .ok cap => pure (.ok (cap.runtime, cap.quintPackageDir))
 
 /-- Typecheck & effect-check Quint source completely in memory (0 CLI spawns). -/
 def QuintBridgeSession.typecheckSource (s : QuintBridgeSession)

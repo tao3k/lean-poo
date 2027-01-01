@@ -13,6 +13,7 @@ import readline from "node:readline";
 import {
   discoverQuintPackageDir,
   loadQuintRuntime,
+  detectRustEvaluator,
   typecheckSource,
   simulateSource,
 } from "./quint_bridge.mjs";
@@ -35,6 +36,7 @@ async function handleRequest(req) {
       case "ping": {
         const pkgDir = discoverQuintPackageDir(req.quintPackageDir);
         const rt = loadQuintRuntime(pkgDir);
+        const rust = detectRustEvaluator(pkgDir);
         return {
           rt,
           frame: {
@@ -43,6 +45,8 @@ async function handleRequest(req) {
             op: "ping",
             runtime: typeof Bun !== "undefined" ? `bun-${Bun.version}` : `node-${process.version}`,
             quintPackageDir: pkgDir,
+            rustEvaluatorAvailable: rust.available,
+            rustEvaluatorVersion: rust.version,
           },
         };
       }

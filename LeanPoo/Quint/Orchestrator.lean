@@ -82,6 +82,7 @@ structure OrchestratorConfig where
   tlcTimeoutSec : Nat := 60
   apalacheMaxSteps : Nat := 10
   apalacheServerEndpoint : Option String := none
+  useApalacheServerPool : Bool := true
   deriving DecidableEq, Repr
 
 instance : Lean.ToJson OrchestratorConfig where
@@ -100,7 +101,8 @@ instance : Lean.ToJson OrchestratorConfig where
         ("apalacheMaxSteps", Lean.toJson c.apalacheMaxSteps),
         ("apalacheServerEndpoint", match c.apalacheServerEndpoint with
           | some ep => .str ep
-          | none => .null) ]
+          | none => .null),
+        ("useApalacheServerPool", Lean.toJson c.useApalacheServerPool) ]
 
 instance : Lean.FromJson OrchestratorConfig where
   fromJson? j := do
@@ -121,7 +123,8 @@ instance : Lean.FromJson OrchestratorConfig where
         seed := (j.getObjValAs? Nat "seed").toOption.getD d.seed
         tlcTimeoutSec := (j.getObjValAs? Nat "tlcTimeoutSec").toOption.getD d.tlcTimeoutSec
         apalacheMaxSteps := (j.getObjValAs? Nat "apalacheMaxSteps").toOption.getD d.apalacheMaxSteps
-        apalacheServerEndpoint := ep? }
+        apalacheServerEndpoint := ep?
+        useApalacheServerPool := (j.getObjValAs? Bool "useApalacheServerPool").toOption.getD d.useApalacheServerPool }
 
 /-- A single scheduled backend stage in an `OrchestrationPlan`. -/
 structure BackendStage where
@@ -218,6 +221,15 @@ def planOrchestration (cfg : OrchestratorConfig) (feat : QntIrFeatures) :
 def shouldContinueAfterStatus (stopOnFirstViolation : Bool) (status : String) : Bool :=
   !(stopOnFirstViolation && status == "violation")
 
+/-- Resolve the concrete Zero-CLI runtime backend given whether Quint's local
+native Rust `quint_evaluator` binary is available. Falls back deterministically
+to `.zeroCliTs` when `.zeroCliRust` is requested without a local Rust binary. -/
+def resolveZeroCliRuntimeBackend (requested : VerificationBackend) (rustAvailable : Bool) :
+    VerificationBackend :=
+  match requested with
+  | .zeroCliRust => if rustAvailable then .zeroCliRust else .zeroCliTs
+  | other => other
+
 /-! ## 3. Kernel-Proved Orchestration Soundness Theorems (`0 sorryAx`) -/
 
 /-- `VerificationBackend` string codec roundtrips exactly for every backend. -/
@@ -261,6 +273,15 @@ theorem plan_respects_nonlinear_no_smt (cfg : OrchestratorConfig) (feat : QntIrF
 theorem early_exit_stops_after_violation :
     shouldContinueAfterStatus true "violation" = false := rfl
 
+/-- When the native Rust evaluator is unavailable, `.zeroCliRust` deterministically
+falls back to `.zeroCliTs`. -/
+theorem resolveZeroCli_falls_back_when_rust_unavailable :
+    resolveZeroCliRuntimeBackend .zeroCliRust false = .zeroCliTs := rfl
+
+/-- `.zeroCliTs` is invariant under Rust availability probing. -/
+theorem resolveZeroCli_preserves_ts (rustAvail : Bool) :
+    resolveZeroCliRuntimeBackend .zeroCliTs rustAvail = .zeroCliTs := rfl
+
 /-! ## 4. Unified Live Multi-Backend Runtime Executor -/
 
 /-- Outcome of a single backend stage execution. -/
@@ -268,6 +289,7 @@ structure StageOutcome where
   backend : VerificationBackend
   status : String
   skipped : Bool := false
+  fallbackFrom : Option VerificationBackend := none
   samples : Nat := 0
   stepDiffCount : Nat := 0
   hasWitness : Bool := false
@@ -281,6 +303,9 @@ instance : Lean.ToJson StageOutcome where
       [ ("backend", Lean.toJson o.backend),
         ("status", .str o.status),
         ("skipped", Lean.toJson o.skipped),
+        ("fallbackFrom", match o.fallbackFrom with
+          | some b => Lean.toJson b
+          | none => .null),
         ("samples", Lean.toJson o.samples),
         ("stepDiffCount", Lean.toJson o.stepDiffCount),
         ("hasWitness", Lean.toJson o.hasWitness),
@@ -368,18 +393,96 @@ private def runQuintCliBackend (backend : VerificationBackend)
   finally
     try IO.FS.removeDirAll workDir catch _ => pure ()
 
+/-- Run a Zero-CLI stage via `sess`, transparently falling back from
+`.zeroCliRust` to `.zeroCliTs` if the native Rust evaluator is unavailable or
+fails with a runtime/i64 error (`QNT601`). -/
+private def runZeroCliStage (sess : QuintBridgeSession) (policy : IrAuditPolicy)
+    (src name baseDir mainName init step invariant : String)
+    (cfg : OrchestratorConfig) (stage : BackendStage) (rustAvailable : Bool) :
+    IO StageOutcome := do
+  let effective := resolveZeroCliRuntimeBackend stage.backend rustAvailable
+  let fallbackInit? : Option VerificationBackend :=
+    if effective != stage.backend then some stage.backend else none
+  let mkReq (b : BridgeSimBackend) : BridgeSimRequest :=
+    { source := src
+      sourceName := name
+      baseDir := baseDir
+      main := mainName
+      init := init
+      step := step
+      invariant := invariant
+      maxSamples := stage.maxSamples
+      maxSteps := stage.maxSteps
+      seed := cfg.seed
+      backend := b }
+  let primaryB : BridgeSimBackend := if effective == .zeroCliRust then .rust else .ts
+  match ← sess.auditAndSimulate policy (mkReq primaryB) with
+  | .ok rep =>
+      if effective == .zeroCliRust && rep.simStatus == "error" then
+        -- Single guarded BigInt fallback from Rust evaluator to TS evaluator.
+        match ← sess.auditAndSimulate policy (mkReq .ts) with
+        | .ok repTs =>
+            pure
+              { backend := .zeroCliTs
+                status := repTs.simStatus
+                fallbackFrom := some .zeroCliRust
+                samples := repTs.samples
+                stepDiffCount := repTs.stepDiffs.length
+                hasWitness := repTs.witness?.isSome
+                elapsedMs := rep.elapsedMs + repTs.elapsedMs
+                detail := s!"{stage.rationale} (fallback from zero-cli-rust)" }
+        | .error errTs =>
+            pure { backend := .zeroCliTs, status := "error", fallbackFrom := some .zeroCliRust, detail := errTs }
+      else
+        pure
+          { backend := effective
+            status := rep.simStatus
+            fallbackFrom := fallbackInit?
+            samples := rep.samples
+            stepDiffCount := rep.stepDiffs.length
+            hasWitness := rep.witness?.isSome
+            elapsedMs := rep.elapsedMs
+            detail :=
+              if fallbackInit?.isSome then
+                s!"{stage.rationale} (rust evaluator unavailable; fell back to zero-cli-ts)"
+              else
+                stage.rationale }
+  | .error err =>
+      if effective == .zeroCliRust then
+        match ← sess.auditAndSimulate policy (mkReq .ts) with
+        | .ok repTs =>
+            pure
+              { backend := .zeroCliTs
+                status := repTs.simStatus
+                fallbackFrom := some .zeroCliRust
+                samples := repTs.samples
+                stepDiffCount := repTs.stepDiffs.length
+                hasWitness := repTs.witness?.isSome
+                elapsedMs := repTs.elapsedMs
+                detail := s!"{stage.rationale} (fallback after rust error: {err})" }
+        | .error errTs =>
+            pure { backend := .zeroCliTs, status := "error", fallbackFrom := some .zeroCliRust, detail := errTs }
+      else
+        pure { backend := effective, status := "error", fallbackFrom := fallbackInit?, detail := err }
+
 /-- Execute the full unified multi-backend orchestration pipeline on an
 authoritative `.qnt` file:
-1. Typecheck & extract `QntIrFeatures` + `auditIrModule` in-memory via `sess`.
+1. Probe worker capabilities (including local Rust evaluator availability) and
+   typecheck / extract `QntIrFeatures` + `auditIrModule` in-memory via `sess`.
 2. Derive deterministic `OrchestrationPlan` via `planOrchestration`.
 3. Execute stages in order (Zero-CLI TS/Rust via `sess`, TLC / Apalache escalation
-   when configured), short-circuiting immediately when `stopOnFirstViolation = true`
-   and a verified counterexample is found. -/
+   with optional bounded Apalache server pool lease ONLY when reached),
+   short-circuiting immediately when `stopOnFirstViolation = true` and a verified
+   counterexample is found. -/
 def runFile (sess : QuintBridgeSession)
     (cfg : OrchestratorConfig) (policy : IrAuditPolicy)
     (qntPath : System.FilePath) (main : String)
     (init : String := "init") (step : String := "step")
     (invariant : String := "true") : IO (Except String OrchestrationReport) := do
+  let rustAvailable ←
+    match ← sess.probeCapabilities with
+    | .ok cap => pure cap.rustEvaluatorAvailable
+    | .error _ => pure false
   let src ← IO.FS.readFile qntPath
   let baseDir := (qntPath.parent.map System.FilePath.toString).getD "."
   let name := qntPath.fileName.getD qntPath.toString
@@ -409,34 +512,16 @@ def runFile (sess : QuintBridgeSession)
               let outcome ←
                 match stage.backend with
                 | .zeroCliTs | .zeroCliRust =>
-                    let b : BridgeSimBackend :=
-                      if stage.backend == .zeroCliRust then .rust else .ts
-                    let req : BridgeSimRequest :=
-                      { source := src
-                        sourceName := name
-                        baseDir := baseDir
-                        main := m.name
-                        init := init
-                        step := step
-                        invariant := invariant
-                        maxSamples := stage.maxSamples
-                        maxSteps := stage.maxSteps
-                        seed := cfg.seed
-                        backend := b }
-                    match ← sess.auditAndSimulate policy req with
-                    | .error err =>
-                        pure { backend := stage.backend, status := "error", detail := err }
-                    | .ok rep =>
-                        pure
-                          { backend := stage.backend
-                            status := rep.simStatus
-                            samples := rep.samples
-                            stepDiffCount := rep.stepDiffs.length
-                            hasWitness := rep.witness?.isSome
-                            elapsedMs := rep.elapsedMs
-                            detail := stage.rationale }
-                | .tlc | .apalache =>
-                    runQuintCliBackend stage.backend qntPath m.name init step invariant cfg
+                    runZeroCliStage sess policy src name baseDir m.name init step invariant cfg stage rustAvailable
+                | .tlc =>
+                    runQuintCliBackend .tlc qntPath m.name init step invariant cfg
+                | .apalache =>
+                    if cfg.apalacheServerEndpoint.isSome || !cfg.useApalacheServerPool then
+                      runQuintCliBackend .apalache qntPath m.name init step invariant cfg
+                    else
+                      LeanPoo.Quint.withApalacheEndpoint {} fun ep? =>
+                        runQuintCliBackend .apalache qntPath m.name init step invariant
+                          { cfg with apalacheServerEndpoint := ep? }
               outcomes := outcomes ++ [outcome]
               finalStatus := outcome.status
               if !shouldContinueAfterStatus cfg.stopOnFirstViolation outcome.status then
@@ -450,5 +535,42 @@ def runFile (sess : QuintBridgeSession)
               plan := plan
               outcomes := outcomes
               earlyExited := earlyExited })
+
+/-- Declarative batch job specification for `runFilesBatch`. -/
+structure OrchestrationJob where
+  label : String
+  qntPath : System.FilePath
+  main : String
+  init : String := "init"
+  step : String := "step"
+  invariant : String := "true"
+  policy : IrAuditPolicy := {}
+  config : OrchestratorConfig := {}
+
+/-- Execute a batch of `OrchestrationJob` items reusing a single persistent
+`QuintBridgeSession` (and a single bounded Apalache server pool endpoint when
+any job enables Apalache escalation without an explicit endpoint). -/
+def runFilesBatch (jobs : List OrchestrationJob)
+    (bridgeCfg : QuintBridgeConfig := {}) :
+    IO (Except String (List (String × Except String OrchestrationReport))) := do
+  let needsPool := jobs.any fun j =>
+    j.config.enableApalacheEscalation &&
+    j.config.useApalacheServerPool &&
+    j.config.apalacheServerEndpoint.isNone
+  let runAll (ep? : Option String) : IO (Except String (List (String × Except String OrchestrationReport))) :=
+    QuintBridgeSession.withSession bridgeCfg fun sess => do
+      let mut acc : List (String × Except String OrchestrationReport) := []
+      for j in jobs do
+        let effectiveCfg :=
+          match j.config.apalacheServerEndpoint with
+          | some _ => j.config
+          | none => { j.config with apalacheServerEndpoint := ep?, useApalacheServerPool := false }
+        let res ← runFile sess effectiveCfg j.policy j.qntPath j.main j.init j.step j.invariant
+        acc := acc ++ [(j.label, res)]
+      pure acc
+  if needsPool then
+    LeanPoo.Quint.withApalacheEndpoint {} runAll
+  else
+    runAll none
 
 end LeanPoo.Quint.Orchestrator

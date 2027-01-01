@@ -73,6 +73,8 @@ export function loadQuintRuntime(explicitDir) {
   const index = require(path.join(srcDir, "index.js"));
   const { Evaluator } = require(path.join(srcDir, "runtime", "impl", "evaluator.js"));
   const { CommandWrapper } = require(path.join(srcDir, "rust", "commandWrapper.js"));
+  const { QUINT_EVALUATOR_VERSION } = require(path.join(srcDir, "rust", "binaryManager.js"));
+  const { rustEvaluatorDir } = require(path.join(srcDir, "config.js"));
   const { newTraceRecorder } = require(path.join(srcDir, "runtime", "trace.js"));
   const { newRng } = require(path.join(srcDir, "rng.js"));
   const { toItf } = require(path.join(srcDir, "itf.js"));
@@ -85,6 +87,8 @@ export function loadQuintRuntime(explicitDir) {
     index,
     Evaluator,
     CommandWrapper,
+    QUINT_EVALUATOR_VERSION,
+    rustEvaluatorDir,
     newTraceRecorder,
     newRng,
     toItf,
@@ -94,6 +98,23 @@ export function loadQuintRuntime(explicitDir) {
     JSONbig,
   };
   return cachedQuint;
+}
+
+/**
+ * Pure local filesystem probe for Quint's native Rust `quint_evaluator` binary
+ * (never triggers network downloads).
+ */
+export function detectRustEvaluator(explicitDir) {
+  const rt = loadQuintRuntime(explicitDir);
+  const version = rt.QUINT_EVALUATOR_VERSION ?? "unknown";
+  const exeName = process.platform === "win32" ? "quint_evaluator.exe" : "quint_evaluator";
+  const dir = rt.rustEvaluatorDir(version);
+  const exePath = path.join(dir, exeName);
+  return {
+    available: fs.existsSync(exePath),
+    version,
+    path: exePath,
+  };
 }
 
 /**
@@ -261,24 +282,26 @@ export async function simulateSource(source, options = {}) {
   let outcome;
   if (backend === "rust") {
     const cw = new rt.CommandWrapper(0);
-    outcome = await cw.simulate(
-      {
-        modules: [],
-        table: parsed.table,
-        main: mainName,
-        init: initRes.value,
-        step: stepRes.value,
-        invariants: [invRes.value],
-        witnesses: [],
-      },
-      sourceName,
-      maxSamples,
-      maxSteps,
-      1,
-      1,
-      seed,
-      true,
-      onTrace
+    outcome = await withSilencedProgress(() =>
+      cw.simulate(
+        {
+          modules: [],
+          table: parsed.table,
+          main: mainName,
+          init: initRes.value,
+          step: stepRes.value,
+          invariants: [invRes.value],
+          witnesses: [],
+        },
+        sourceName,
+        maxSamples,
+        maxSteps,
+        1,
+        1,
+        seed,
+        true,
+        onTrace
+      )
     );
   } else {
     const rng = rt.newRng(seed);
