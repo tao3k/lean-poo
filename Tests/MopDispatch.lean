@@ -666,6 +666,68 @@ theorem orthogonal_contract_accepts_postfork_mutation :
       (by simp [boundedCostContract, Formula.Holds, RuntimeAction.cost])
   exact ⟨receipt, hOk, hRes⟩
 
+/-- Functional short-form `SimplePolicy.all` binary generic: admits an action
+only if EVERY applicable C4 ancestor/specialization returns `true`. -/
+def functionalAdmissionGeneric : MOP.SimpleGeneric (ExecContext × RuntimeAction) Bool Bool :=
+  (MOP.SimpleGeneric.binary SimplePolicy.all).extend
+    [ MOP.item2 "Context" "Action" (fun _ => true),
+      MOP.item2 "Restricted" "Mutation" (fun _ => false),
+      MOP.itemWhen2 "Interactive" "Mutation" (fun (_, act) => act.cost > 5) (fun _ => false),
+      MOP.aroundSimple2 "SignalSafe" "AtomicBump" (fun _ _ => true) ]
+
+#guard functionalAdmissionGeneric.eval (.postFork, .mutation 2) == false
+#guard functionalAdmissionGeneric.eval (.interactive, .mutation 2) == true
+#guard functionalAdmissionGeneric.eval (.interactive, .mutation 8) == false
+#guard functionalAdmissionGeneric.eval (.signalSafe, .atomicBump) == true
+
+theorem functionalAdmission_postFork_denied :
+    functionalAdmissionGeneric.eval (.postFork, .mutation 2) = false := by
+  have hRef : functionalAdmissionGeneric.generic.referenceCall (.postFork, .mutation 2) = .ok false := by
+    simp [functionalAdmissionGeneric, MOP.SimpleGeneric.extend, MOP.stackProto,
+      Prototype.compose, Prototype.identity, MOP.SimpleGeneric.binary,
+      MOP.SimpleGeneric.combine, MOP.item2, MOP.itemWhen2, MOP.aroundSimple2, MOP.on2,
+      C4Dispatch.precedence, Multimethod.referenceCall,
+      MethodIndex.prepend, MethodIndex.empty, MethodIndex.reference, MethodIndex.tuples,
+      MethodIndex.child?, alter_node_nil, alter_node_cons, lookup_node_nil, lookup_node_cons,
+      MethodCandidate.selected, MethodCandidate.applies, MethodCandidate.method,
+      MOP.SimpleGeneric.Methods.prepend, MOP.SimpleGeneric.effective,
+      MOP.SimpleGeneric.evalItems, MOP.SimpleGeneric.evalItemsTail,
+      MOP.Generic.callChain, SimplePolicy.all, RuntimeAction.cost,
+      BEq.beq, instBEqSpecializer.beq]
+  have hEq := functionalAdmissionGeneric.eval_eq_referenceCall (.postFork, .mutation 2)
+  rw [hRef] at hEq
+  exact (Except.ok.inj hEq).symm
+
+/-- Orthogonal `Contract.conjoin` composes an independent ceiling contract on
+top of `boundedCostContract` without modifying `functionalCostGeneric`. -/
+def tightCeilingContract :
+    Contract Unit (ExecContext × RuntimeAction) Nat where
+  input :=
+    { name := "cost-at-most-10"
+      holds := fun pair => pair.2.cost ≤ 10
+      decide := fun _ => inferInstance }
+  output :=
+    { name := "within-15"
+      holds := fun n => n ≤ 15
+      decide := fun _ => inferInstance }
+  meaning := fun _ _ n => n ≤ 15
+  decide := fun _ _ _ => inferInstance
+  rule := .atom ()
+
+theorem orthogonal_conjoined_contract_rejects_excess_output :
+    (boundedCostContract.conjoin tightCeilingContract).invoke
+      (functionalCostGeneric.asExecutor (Error := String))
+      (.postFork, .mutation 5) = .error (.output "within-20 ∧ within-15") := by
+  have hExec : (functionalCostGeneric.asExecutor (Error := String)) (.postFork, .mutation 5) =
+      .ok (16, ()) := by
+    simp [MOP.Generic.asExecutor, functionalCostGeneric_postFork_mutation]
+  exact Contract.invoke_output (boundedCostContract.conjoin tightCeilingContract)
+    (functionalCostGeneric.asExecutor (Error := String))
+    (.postFork, .mutation 5) 16 ()
+    ⟨by simp [boundedCostContract], by simp [tightCeilingContract, RuntimeAction.cost]⟩
+    hExec
+    (by simp [Contract.conjoin, Predicate.both, tightCeilingContract])
+
 end FunctionalGenericTests
 
 /-! ## 8. Axiom Purity Verification (Zero `sorryAx`, Zero `native_decide`) -/
@@ -687,10 +749,16 @@ end FunctionalGenericTests
 #print axioms LeanPoo.Object.MOP.Generic.callChain_stop
 #print axioms LeanPoo.Object.MOP.Generic.effective_around_veto
 #print axioms LeanPoo.Object.MOP.Generic.eval_eq_referenceCall
+#print axioms LeanPoo.Object.MOP.SimpleGeneric.evalItems_eq_reduce
+#print axioms LeanPoo.Object.MOP.SimpleGeneric.evalItems_all_eq_true_iff
+#print axioms LeanPoo.Object.MOP.SimpleGeneric.eval_eq_referenceCall
+#print axioms LeanPoo.Functional.DeclarativeMetadata.Contract.conjoin_accepts
 #print axioms functionalCostGeneric_postFork_mutation
 #print axioms functionalCostGeneric_signalSafe_sync
+#print axioms functionalAdmission_postFork_denied
 #print axioms orthogonal_contract_rejects_signal_sync
 #print axioms orthogonal_contract_accepts_postfork_mutation
+#print axioms orthogonal_conjoined_contract_rejects_excess_output
 #print axioms LeanPoo.Proof.DispatchProtocol.cachedPolicy_trace_sound
 #print axioms LeanPoo.Object.DispatchTable.call_correct
 

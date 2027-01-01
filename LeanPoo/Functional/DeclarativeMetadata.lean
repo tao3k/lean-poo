@@ -335,4 +335,169 @@ theorem Contract.wrap_source (contract : Contract Atom Args Result)
     contract.wrap execute args = .error (.source error) := by
   simp [Contract.wrap, contract.invoke_source execute args error input called, Except.map]
 
+/-! ## Orthogonal Contract Composition & Monotonic Prototype Refinement
+
+Mirrors Scheme POO's orthogonal contract conjunction (`diagnostic-all`,
+`ObjectContract.` refinement) without coupling contracts to any dispatch
+mechanism. Every combinator monotonically strengthens an existing `Contract`
+(or conjoins two independent contracts) over arbitrary callables. -/
+
+/-- Reindex propositional formula atoms along an injective or arbitrary map. -/
+def Formula.map {Atom₁ Atom₂ : Type} (f : Atom₁ → Atom₂) : Formula Atom₁ → Formula Atom₂
+  | .truth => .truth
+  | .atom key => .atom (f key)
+  | .both l r => .both (l.map f) (r.map f)
+  | .either l r => .either (l.map f) (r.map f)
+  | .implies p c => .implies (p.map f) (c.map f)
+  | .deny b => .deny (b.map f)
+
+/-- Mapping formula atoms commutes exactly with semantic evaluation. -/
+theorem Formula.holds_map {Atom₁ Atom₂ : Type} (f : Atom₁ → Atom₂)
+    (meaning : Atom₂ → Prop) (formula : Formula Atom₁) :
+    (formula.map f).Holds meaning ↔ formula.Holds (fun a => meaning (f a)) := by
+  induction formula with
+  | truth => rfl
+  | atom _ => rfl
+  | both _ _ ihl ihr => exact and_congr ihl ihr
+  | either _ _ ihl ihr => exact or_congr ihl ihr
+  | implies _ _ ihp ihc => exact imp_congr ihp ihc
+  | deny _ ih => exact not_congr ih
+
+/-- Conjoin two decidable predicates into a single tighter predicate. -/
+def Predicate.both {Value : Type u} (left right : Predicate Value)
+    (name : String := left.name ++ " ∧ " ++ right.name) : Predicate Value where
+  name := name
+  holds := fun v => left.holds v ∧ right.holds v
+  decide := fun v =>
+    letI := left.decide v
+    letI := right.decide v
+    inferInstance
+
+/-- Monotonically tighten a contract's input precondition without touching its
+executor, output predicate, or dependent rule. -/
+def Contract.refineInput (contract : Contract Atom Args Result)
+    (extra : Predicate Args) : Contract Atom Args Result :=
+  { contract with input := contract.input.both extra }
+
+/-- Monotonically tighten a contract's output postcondition without touching its
+executor, input predicate, or dependent rule. -/
+def Contract.refineOutput (contract : Contract Atom Args Result)
+    (extra : Predicate Result) : Contract Atom Args Result :=
+  { contract with output := contract.output.both extra }
+
+/-- Monotonically conjoin an additional dependent formula onto a contract's rule. -/
+def Contract.refineRule (contract : Contract Atom Args Result)
+    (extra : Formula Atom) : Contract Atom Args Result :=
+  { contract with rule := .both contract.rule extra }
+
+/-- Apply an ordered list of monotonic contract refinements (outermost-last,
+matching prototype extension chaining). -/
+def Contract.extend (base : Contract Atom Args Result)
+    (refinements : List (Contract Atom Args Result → Contract Atom Args Result)) :
+    Contract Atom Args Result :=
+  refinements.foldl (fun acc refine => refine acc) base
+
+/-- Orthogonally conjoin two independent contracts over the same `(Args, Result)`
+carrier into a single joint contract over `Sum AtomL AtomR`. -/
+def Contract.conjoin {AtomL AtomR Args Result : Type}
+    (left : Contract AtomL Args Result)
+    (right : Contract AtomR Args Result) :
+    Contract (Sum AtomL AtomR) Args Result where
+  input := left.input.both right.input
+  output := left.output.both right.output
+  meaning := fun atom args result =>
+    match atom with
+    | .inl a => left.meaning a args result
+    | .inr b => right.meaning b args result
+  decide := fun atom args result =>
+    match atom with
+    | .inl a => left.decide a args result
+    | .inr b => right.decide b args result
+  rule := .both (left.rule.map .inl) (right.rule.map .inr)
+
+theorem Contract.refineInput_rejects_base (contract : Contract Atom Args Result)
+    (extra : Predicate Args)
+    (execute : Args → Except Error (Result × State)) (args : Args)
+    (invalid : ¬ contract.input.holds args) :
+    (contract.refineInput extra).invoke execute args =
+      .error (.input (contract.input.both extra).name) :=
+  (contract.refineInput extra).invoke_input execute args (fun h => invalid h.1)
+
+theorem Contract.refineInput_rejects_extra (contract : Contract Atom Args Result)
+    (extra : Predicate Args)
+    (execute : Args → Except Error (Result × State)) (args : Args)
+    (invalid : ¬ extra.holds args) :
+    (contract.refineInput extra).invoke execute args =
+      .error (.input (contract.input.both extra).name) :=
+  (contract.refineInput extra).invoke_input execute args (fun h => invalid h.2)
+
+theorem Contract.refineOutput_rejects_extra (contract : Contract Atom Args Result)
+    (extra : Predicate Result)
+    (execute : Args → Except Error (Result × State)) (args : Args)
+    (result : Result) (state : State)
+    (input : contract.input.holds args)
+    (called : execute args = .ok (result, state))
+    (invalid : ¬ extra.holds result) :
+    (contract.refineOutput extra).invoke execute args =
+      .error (.output (contract.output.both extra).name) :=
+  (contract.refineOutput extra).invoke_output execute args result state input called
+    (fun h => invalid h.2)
+
+theorem Contract.refineRule_rejects_extra (contract : Contract Atom Args Result)
+    (extra : Formula Atom)
+    (execute : Args → Except Error (Result × State)) (args : Args)
+    (result : Result) (state : State)
+    (input : contract.input.holds args)
+    (called : execute args = .ok (result, state))
+    (output : contract.output.holds result)
+    (invalid : ¬ extra.Holds (fun atom => contract.meaning atom args result)) :
+    (contract.refineRule extra).invoke execute args = .error .logic :=
+  (contract.refineRule extra).invoke_logic execute args result state input called output
+    (fun h => invalid h.2)
+
+/-- A conjoined contract accepts an execution result iff both constituent
+contracts independently accept its input, output, and dependent rule. -/
+theorem Contract.conjoin_accepts {AtomL AtomR Args Result Error State : Type}
+    (left : Contract AtomL Args Result)
+    (right : Contract AtomR Args Result)
+    (execute : Args → Except Error (Result × State))
+    (args : Args) (result : Result) (state : State)
+    (hInL : left.input.holds args) (hInR : right.input.holds args)
+    (called : execute args = .ok (result, state))
+    (hOutL : left.output.holds result) (hOutR : right.output.holds result)
+    (hRuleL : left.rule.Holds (fun a => left.meaning a args result))
+    (hRuleR : right.rule.Holds (fun b => right.meaning b args result)) :
+    ∃ receipt,
+      (left.conjoin right).invoke execute args = .ok receipt ∧
+      receipt.result = result ∧ receipt.state = state := by
+  apply (left.conjoin right).invoke_accepts execute args result state
+    ⟨hInL, hInR⟩ called ⟨hOutL, hOutR⟩
+  constructor
+  · exact (Formula.holds_map Sum.inl _ left.rule).mpr hRuleL
+  · exact (Formula.holds_map Sum.inr _ right.rule).mpr hRuleR
+
+theorem Contract.conjoin_rejects_left_input {AtomL AtomR Args Result Error State : Type}
+    (left : Contract AtomL Args Result)
+    (right : Contract AtomR Args Result)
+    (execute : Args → Except Error (Result × State)) (args : Args)
+    (invalid : ¬ left.input.holds args) :
+    (left.conjoin right).invoke execute args =
+      .error (.input (left.input.both right.input).name) :=
+  (left.conjoin right).invoke_input execute args (fun h => invalid h.1)
+
+theorem Contract.conjoin_rejects_right_logic {AtomL AtomR Args Result Error State : Type}
+    (left : Contract AtomL Args Result)
+    (right : Contract AtomR Args Result)
+    (execute : Args → Except Error (Result × State))
+    (args : Args) (result : Result) (state : State)
+    (hInL : left.input.holds args) (hInR : right.input.holds args)
+    (called : execute args = .ok (result, state))
+    (hOutL : left.output.holds result) (hOutR : right.output.holds result)
+    (invalid : ¬ right.rule.Holds (fun b => right.meaning b args result)) :
+    (left.conjoin right).invoke execute args = .error .logic := by
+  apply (left.conjoin right).invoke_logic execute args result state
+    ⟨hInL, hInR⟩ called ⟨hOutL, hOutR⟩
+  intro hBoth
+  exact invalid ((Formula.holds_map Sum.inr _ right.rule).mp hBoth.2)
+
 end LeanPoo.Functional.DeclarativeMetadata

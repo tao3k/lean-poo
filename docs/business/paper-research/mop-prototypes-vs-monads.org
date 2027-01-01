@@ -77,22 +77,66 @@ friction points immediately appear:
 ** Why Contracts Must Remain Orthogonal to MOP (Lesson from =gerbil-poo=)
 
 A tempting mistake in Lean is to embed pre/post contract fields directly inside
-a MOP generic-function structure. In =gerbil-poo=, *contracts and MOP are
-strictly orthogonal layers*:
+a MOP generic-function structure. Both Design-by-Contract foundations (Meyer
+IEEE Computer'92), higher-order behavioral contract blame theory (Findler &
+Felleisen ICFP'02), and =gerbil-poo='s runtime separation confirm why
+*contracts and MOP must remain strictly orthogonal layers*:
 
 - *MOP (=mop/methods/dispatch.ss=, =mop/clos/=, =LeanPoo.Object.MOP=)* ::
   Resolves C4 precedence, selects applicable methods, and combines =:around= /
-  =:primary= / =:refine= (or effectful =:before= / =:after=) — completely
-  unaware of validation contracts.
+  =:primary= / =:refine= (via =MOP.Generic=), short-form =SimplePolicy= items
+  (=and=, =or=, =list=, =+=, =append=, =max=, =min=, =progn= via
+  =MOP.SimpleGeneric=), or effectful =:before= / =:after= — completely unaware
+  of validation contracts.
 - *Contracts (=types/object-contract.ss=, =mop/declarative-metadata.ss=, =mop/contract-family.ss=, =LeanPoo.Functional.ObjectContract=, =LeanPoo.Functional.DeclarativeMetadata.Contract=)* ::
   Check structural shape (=ObjectContract.=) or wrap /any/ callable invoker
   with =input= predicates, =output= predicates, and dependent =Formula= rules
-  (=Contract.invoke= / =metadata.wrap=).
+  (=Contract.invoke= / =metadata.wrap=). Independent contracts compose
+  monotonically via =Contract.refineInput=, =Contract.refineOutput=,
+  =Contract.refineRule=, =Contract.extend=, and =Contract.conjoin= without
+  touching the underlying dispatch engine.
 
-Because contracts wrap callables from the outside, the exact same =Contract=
-governs plain functions, =MOP.Generic.eval=, =GenericFamily= services, and
-host C11 FFI boundaries without polluting the dispatch engine or duplicating
-contract checks.
+Compare this with encoding contracts inside a Lean =ExceptT= monad transformer
+stack:
+1. *Blame attribution stays crisp (=Failure.input= / =Failure.source= / =Failure.output= / =Failure.logic=)* ::
+   Under =ExceptT=, caller-side precondition failures, callee-side execution
+   errors, and postcondition/invariant violations collapse into one ad-hoc sum
+   type that must be lifted across every transformer layer. Under orthogonal
+   =DeclarativeMetadata.Contract=, input rejection is provably prioritized
+   before invocation (=Contract.invoke_input=), inner execution errors are
+   preserved intact (=Contract.invoke_source=), and output/logic rejection
+   retains zero tentative state (=Contract.publish_refuses=).
+2. *Reusable across every callable boundary* ::
+   Because contracts wrap callables from the outside, the exact same
+   =Contract=—and any =Contract.conjoin= composition of two contracts—governs
+   plain functions, =MOP.Generic.eval=, =MOP.SimpleGeneric.eval=,
+   =GenericFamily= services, and host C11 FFI boundaries without polluting MOP
+   internals or duplicating checks.
+
+** CLOS Method Combinations vs. Extensible Effects & Freer Monads
+
+Modern functional programming mitigates monad-transformer stack rigidity via
+coproduct functors (Swierstra JFP'08) and freer monads / open-union algebraic
+effect handlers (Plotkin & Pretnar ESOP'09; Kiselyov & Ishii Haskell'15). Even
+against extensible effects, functional CLOS method combinations
+(=MOP.Generic= + =MOP.SimpleGeneric=) occupy a distinct, complementary niche:
+
+- *Algebraic Effect Handlers / Freer Monads* excel when an operation yields a
+  delimited continuation to an /enclosing dynamic handler/ (backtracking,
+  non-determinism, coroutines, transactional rollback, async I/O).
+- *Functional CLOS Method Combinations* excel when multiple independent
+  domain/tenant modules contribute /C4-ordered specializations over a product
+  of argument prototypes/ and combine them declaratively:
+  - Standard functional combination (=MOP.Generic=: =:around= → =:primary= →
+    =:refine=) composes ordered overrides and post-result refinements.
+  - Short-form combination (=MOP.SimpleGeneric= over =SimplePolicy=: =all=,
+    =any=, =sum=, =collect=, =append=, =maximum=, =minimum=, =last=) mirrors
+    =gerbil-poo='s =clos-execute-short-operator=, with kernel-proved
+    short-circuit equivalence (=SimpleGeneric.evalItems_eq_reduce=) and
+    conjunctive denial monotonicity (=SimpleGeneric.evalItems_all_eq_true_iff=:
+    every applicable C4 ancestor/specialization must return =true=).
+  - Neither requires a free-monad AST, effect row polymorphism, or interpreter
+    fuel—keeping Lean kernel proofs direct, structural, and =0 sorryAx=.
 
 * Honest Comparison: Monads vs. Monadic MOP vs. Functional MOP + Contracts :comparison:
 :PROPERTIES:
@@ -151,9 +195,11 @@ combinations) alongside algebraic effect theory (Plotkin & Pretnar ESOP'09),
 =LeanPoo= resolves both tensions via four strictly orthogonal layers:
 
 1. *Functional & Effectful MOP (=LeanPoo.Object.MOP=)* ::
-   Unified canonical MOP module offering total, arity-safe, monad-free C4
-   multiple dispatch (=MOP.Generic=, =:around=, =:primary=, =:refine=,
-   =Generic.extend=) alongside monadic =MOP.standard1=/=standard2= when genuine
+   Modular canonical MOP package (=LeanPoo/Object/MOP/Core.lean=,
+   =Generic.lean=, =SimpleGeneric.lean=, re-exported via =MOP.lean=) offering
+   total, arity-safe, monad-free C4 multiple dispatch (=MOP.Generic=,
+   =MOP.SimpleGeneric=, =:around=, =:primary=, =:refine=, =SimplePolicy= items,
+   =extend=) alongside monadic =MOP.standard1=/=standard2= when genuine
    stateful =:before=/=:after= effects exist — with zero embedded contracts.
 2. *Orthogonal Contracts (=LeanPoo.Functional.ObjectContract=, =DeclarativeMetadata.Contract=, =LeanPoo.Business=)* ::
    Value contracts, dependent input/output/logic =Contract= wrappers, and
@@ -189,10 +235,17 @@ Verified with =0 sorryAx= and =0 native_decide= in
    =Generic.callChain_stop= and =Generic.effective_around_veto= prove that an
    =:around= method omitting =next ()= blocks every =:primary= and =:refine=
    layer.
-4. *Orthogonal Contract Enforcement* ::
-   =Contract.invoke_input= / =Contract.invoke_accepts= apply directly to
-   =MOP.Generic.asExecutor=, rejecting invalid inputs before dispatch runs and
-   checking outputs/logic afterward without modifying MOP internals.
+4. *Functional Short-Form Policy Combination (=MOP.SimpleGeneric=)* ::
+   =SimpleGeneric.evalItems_eq_reduce=, =SimpleGeneric.evalItems_all_eq_true_iff=,
+   =SimpleGeneric.effective_around_veto=, and =SimpleGeneric.eval_eq_referenceCall=
+   verify lazy short-circuiting C4 short-form dispatch without any monad wrapper.
+5. *Orthogonal Contract Composition & Enforcement (=DeclarativeMetadata.Contract=)* ::
+   =Contract.refineInput_rejects_base=, =Contract.refineInput_rejects_extra=,
+   =Contract.refineOutput_rejects_extra=, =Contract.refineRule_rejects_extra=,
+   =Contract.conjoin_accepts=, =Contract.conjoin_rejects_left_input=, and
+   =Contract.conjoin_rejects_right_logic= prove monotonic contract refinement
+   and joint blame enforcement orthogonally over =MOP.Generic.asExecutor= and
+   =MOP.SimpleGeneric.asExecutor=.
 
 * Honest Self-Critique & Open Design Frontiers                      :critique:
 :PROPERTIES:
