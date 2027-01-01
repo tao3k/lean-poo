@@ -6,7 +6,7 @@
 #+PROPERTY: header-args :eval no
 #+LANGUAGE: en
 
-[[file:resources-fairness-and-delegation.org][← Track VI: Linear Resources, Fairness & Policy Equivalence]] · [[file:README.org][Paper Research Hub]] · [[file:references.org][Next: Verified Bibliography →]]
+[[file:resources-fairness-and-delegation.org][← Track VI: Linear Resources, Fairness & Policy Equivalence]] · [[file:README.org][Paper Research Hub]] · [[file:quorum-leases-and-sagas.org][Next: Track VIII — Quorums, Leases & Pivot Sagas →]]
 
 #+begin_quote
 *Problem-Space Scope:* Tracks I–VI formalized single-component invariants,

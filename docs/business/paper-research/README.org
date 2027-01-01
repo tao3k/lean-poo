@@ -17,24 +17,25 @@ systems, and formal methods. This research suite maps that problem space into
 five orthogonal mathematical dimensions (extended with compositional,
 commutativity, conformance, information-flow, liveness, heterogeneous
 refinement, linear resource, fairness/budget, policy-equivalence, delegation
-attenuation, recovery persistence, and shared-state rely-guarantee dimensions
-across Tracks IV–VII), derives minimal
+attenuation, recovery persistence, shared-state rely-guarantee, weighted
+threshold quorums, bounded-skew leases, and pivot-split saga dimensions
+across Tracks IV–VIII), derives minimal
 general algebraic abstractions (not domain-hardcoded features) for
 =LeanPoo.Business=, and documents the genuinely open research frontiers that
 remain active across academia and industry.
 #+end_quote
 
-* The Seventeen-Dimensional CS Problem Space                  :problem_space:
+* The Twenty-Dimensional CS Problem Space                     :problem_space:
 :PROPERTIES:
 :CUSTOM_ID: problem-space
 :SCOPE:     Academia (PL, Security, DB, Distributed Systems, FM) + Industry (Web/API, Payments, IAM, DeFi, Cloud)
-:CORPUS:    60+ peer-reviewed landmark papers (1966–2025) + industrial post-mortems & standards
+:CORPUS:    75+ peer-reviewed landmark papers (1966–2025) + industrial post-mortems & standards
 :END:
 
 Across web commerce, identity federation, database-backed APIs, cloud
 authorization, distributed storage, microservices, and decentralized finance,
 business-logic failures are not random implementation typos. They cluster into
-*seventeen fundamental computer-science dimensions*:
+*twenty fundamental computer-science dimensions*:
 
 1. *Dimension I — Cross-Boundary Semantic Alignment (Trust & Context)* ::
    When a single logical transaction spans multiple principals or administrative
@@ -113,6 +114,19 @@ business-logic failures are not random implementation typos. They cluster into
     Concurrent components sharing authoritative state require non-circular
     semantic rely-guarantee contracts so local invariant proofs and runtime
     monitors compose over interleaved executions without whole-system re-proof.
+18. *Dimension XVIII — Weighted Threshold Quorums & Collusion Resistance* ::
+    Multi-principal approvals are vulnerable to duplicate-signer replay,
+    ineligible/proposer weight inflation, and split-brain quorums unless
+    quorums enforce principal distinctness, dynamic eligibility, and majority
+    weight intersection.
+19. *Dimension XIX — Asynchronous Revocation Staleness & Bounded-Skew Leases* ::
+    Geo-distributed policy caches suffer unbounded ghost windows under clock
+    drift unless leases formalize symmetric uncertainty bounds and prove exact
+    post-expiry rejection envelopes (or zero-staleness conservative margins).
+20. *Dimension XX — Pivot-Split Multi-Stage Sagas & Isolation Anomalies* ::
+    Long-running multi-service workflows require three-phase
+    compensable–pivot–retriable closure so pre-pivot aborts restore abstract
+    state with monotone history while post-pivot commitments never revert.
 
 * Modular Research Architecture                                   :index:nav:
 :PROPERTIES:
@@ -130,7 +144,8 @@ business-logic failures are not random implementation typos. They cluster into
 | 5 | [[file:information-flow-progress-and-simulation.org][Track V: Information Flow, Constructive Progress & Simulation Refinement]] | Dimensions IX–XI (2-trace relational non-interference & declassification, well-founded progress & monotone clocks, heterogeneous stuttering refinement & partial-observation logs) | Pnueli (FOCS'77), Goguen & Meseguer (S&P'82), Owicki & Lamport (TOPLAS'82), Lynch & Vaandrager (I&C'95), Zdancewic & Myers (CSFW'01), Sabelfeld & Myers (JSAC'03), Barthe et al. (CSFW'04), Sabelfeld & Sands (JCS'09), Clarkson & Schneider (JCS'10), Paraskevopoulou et al. (ITP'15), Padon et al. (PLDI'16, POPL'18), Cutler et al. (OOPSLA'24) | =StepNonInterference= / =RelationalNonInterference= (unwinding), =MonotoneProjection= & =WellFoundedProgress=, =SimulationRefines= (stuttering), =validateObservedTrace= |
 | 6 | [[file:resources-fairness-and-delegation.org][Track VI: Linear Resources, Temporal Fairness & Policy Equivalence]] | Dimensions XII–XIV (linear capabilities & non-resurrection, fair-scheduling convergence & windowed budgets, history separation of duties & policy refactoring equivalence) | Alpern & Schneider (IPL'85), Francez (Springer'86), Girard (TCS'87), Wadler (IFIP'90), Lamport (TOPLAS'94), Sandhu et al. (Computer'96), Simon & Zurko (CSFW'97), Gligor et al. (S&P'98), Li et al. (S&P'02), Fisler et al. (ICSE'05), Miller (PhD'06), Pang et al. (ATC'19), Coblenz et al. (TOPLAS'20), Dill et al. (CAV'22) | =CapabilityLifecycleLaw=, =FairStepProgress=, =WindowBudgetLaw= (via =NonIncreasingPotential=), =HistorySeparationLaw=, =PolicyEquiv= & =withSealedGuards_semantic_equiv= |
 | 7 | [[file:delegation-recovery-and-rely-guarantee.org][Track VII: Delegation Attenuation, Recovery Persistence & Rely-Guarantee]] | Dimensions XV–XVII (transitive ancestor revocation & hierarchical sub-budgets, fail-closed quarantine & history-preserving compensation, semantic shared-state rely-guarantee composition) | Dennis & Van Horn (CACM'66), Gray (LNCS'78), Jones (TOPLAS'83), Pnueli (1985), Hardy (OSR'88), Lampson et al. (TOCS'92), Mohan et al. (TODS'92), Abadi & Lamport (TOPLAS'93, '95), Aura (LNCS'99), Giannakopoulou et al. (ASE'02), Cobleigh et al. (TACAS'03), Butler et al. (LNCS'05), Shapiro et al. (SSS'11), Birgisson et al. (NDSS'14) | =LineageOf=, =AncestorRevocationLaw=, =HierarchicalBudgetLaw=, =QuarantineLaw=, =CompensablePairLaw=, =RelyGuaranteeContract= & =BusinessSpec.composeRelyGuarantee= |
-| 8 | [[file:references.org][Verified Academic Bibliography]] | Citation & BibTeX registry | All 60+ primary peer-reviewed citations | Verifiable academic grounding |
+| 8 | [[file:quorum-leases-and-sagas.org][Track VIII: Threshold Quorums, Bounded-Skew Leases & Pivot-Split Sagas]] | Dimensions XVIII–XX (weighted distinct-principal quorums & intersection, physical clock-skew lease envelopes & zero-staleness margins, compensable–pivot–retriable saga closure) | Lamport (CACM'78), Shamir (CACM'79), Gifford (SOSP'79), Gray & Cheriton (SOSP'89), Mehrotra et al. (ICDCS'92), Gray & Reuter (1993), Berenson et al. (SIGMOD'95), Alonso et al. (ICDE'96), Malkhi & Reiter (DC'98), Adya et al. (ICDE'00), Crampton (SACMAT'03), Helland (CIDR'07), Li et al. (TISSEC'07), Corbett et al. (OSDI'12) | =WeightedQuorumLaw=, =quorum_intersection_of_majority=, =BoundedLeaseLaw=, =StrictUncertaintyLeaseLaw=, =SagaPhase=, =PivotSagaLaw= |
+| 9 | [[file:references.org][Verified Academic Bibliography]] | Citation & BibTeX registry | All 75+ primary peer-reviewed citations | Verifiable academic grounding |
 
 * From Problem Space to Minimal Orthogonal Algebra                 :taxonomy:
 :PROPERTIES:
@@ -165,6 +180,9 @@ underlying mathematical structures*.
 | *Transitive Delegation & Hierarchical Sub-Budgets* (\(\text{anc} \preceq \text{leaf}\)) | Capabilities (CACM'66), Confused Deputy (OSR'88), speaks-for (TOCS'92), delegation certs (LNCS'99), Macaroons (NDSS'14), sub-allocation splitting | =LineageOf=, =AncestorRevocationLaw=, =HierarchicalBudgetLaw= | =blocks_descendant_trace=, =revocation_cascade_trace=, =descendant_bounded_by_initial_ancestor_cap= |
 | *Fail-Closed Quarantine & Compensable History* (\(\text{obs}(s_2)=\text{obs}(s_0) \wedge s_0 \le_H s_2\)) | WAL/ARIES recovery (LNCS'78, TODS'92), compensating LRTs (LNCS'05), monotone CRDT latches (SSS'11), crash-restart containment | =QuarantineLaw=, =CompensablePairLaw= | =persists_trace=, =blocks_restricted_trace=, =pair_restores_obs_preserves_history=, =embedded_compensation_preserves_obs= |
 | *Semantic Shared-State Rely-Guarantee* (\(G_1 \Rightarrow R_2 \wedge G_2 \Rightarrow R_1\)) | Rely-Guarantee (TOPLAS'83), modular temporal reasoning (1985), conjoining specs (TOPLAS'93,'95), assumption generation (ASE'02, TACAS'03) | =RelyGuaranteeContract=, =RelyGuaranteeDischarge=, =BusinessSpec.composeRelyGuarantee= | =composeRelyGuarantee_trace_sound=, =composeRelyGuarantee_preserves_shared_preorder=, =BusinessRefines.composeRelyGuarantee=, =RuntimeMonitor.composeRelyGuarantee= |
+| *Weighted Threshold Quorum* (\(\text{Nodup}(Q) \wedge \sum_{p \in Q} w(p) \ge T\)) | Threshold sharing (CACM'79), weighted voting (SOSP'79), Byzantine quorums (DC'98), RBAC/SoD constraints (CSFW'97, SACMAT'03, TISSEC'07) | =WeightedQuorumLaw=, =weightedQuorumGuard=, =totalWeight= | =weightedQuorum_blocks_single_below_threshold=, =quorum_intersection_of_majority=, =preserves_weightedQuorum= |
+| *Bounded-Skew Lease Envelope* (\(|t_L - t_A| \le \epsilon\)) | Distributed clocks (CACM'78), cache leases (SOSP'89), TrueTime uncertainty bounds (OSDI'12), geo-replicated revocation caches | =BoundedLeaseLaw=, =StrictUncertaintyLeaseLaw=, =leaseValidityGuard= | =boundedLease_auth_envelope=, =boundedLease_trace_rejects_past_envelope=, =strictLease_zero_staleness= |
+| *Three-Phase Pivot Saga Closure* (\(\text{Comp} \to \text{Pivot} \to \text{Done}\)) | Multidatabase sagas (ICDCS'92, ICDE'96), TP models (1993), weak isolation (SIGMOD'95, ICDE'00), beyond-2PC services (CIDR'07) | =SagaPhase=, =PivotSagaLaw= | =pivot_never_reverts_trace=, =pivot_commitment_persists_trace=, =abort_trace_restores_obs_preserves_history= |
 
 * Open Research Frontiers (Active Unsolved Problems)              :frontiers:
 :PROPERTIES:

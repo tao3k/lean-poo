@@ -685,3 +685,123 @@ peer-reviewed publication. Citation keys match section anchors across
   year      = {2014}
 }
 #+end_src
+
+* Track VIII: Threshold Quorums, Bounded-Skew Leases & Pivot Sagas :bib:track8:
+:PROPERTIES:
+:CUSTOM_ID: bib-track8
+:END:
+
+#+NAME: bib:track8-entries
+#+CAPTION: Verified BibTeX entries for Track VIII (Threshold Quorums, Separation of Duty, Physical Clocks/Leases, Weak Isolation & Multi-Stage Sagas)
+#+begin_src bibtex
+@article{lamport1978clocks,
+  author    = {Leslie Lamport},
+  title     = {Time, Clocks, and the Ordering of Events in a Distributed System},
+  journal   = {Communications of the ACM},
+  volume    = {21},
+  number    = {7},
+  pages     = {558--565},
+  year      = {1978}
+}
+
+@article{shamir1979secret,
+  author    = {Adi Shamir},
+  title     = {How to Share a Secret},
+  journal   = {Communications of the ACM},
+  volume    = {22},
+  number    = {11},
+  pages     = {612--613},
+  year      = {1979}
+}
+
+@inproceedings{gifford1979weighted,
+  author    = {David K. Gifford},
+  title     = {Weighted Voting for Replicated Data},
+  booktitle = {Proceedings of the 7th ACM Symposium on Operating Systems Principles (SOSP)},
+  pages     = {150--162},
+  year      = {1979}
+}
+
+@inproceedings{gray1989leases,
+  author    = {Cary G. Gray and David R. Cheriton},
+  title     = {Leases: An Efficient Fault-Tolerant Mechanism for Distributed File Cache Consistency},
+  booktitle = {Proceedings of the 12th ACM Symposium on Operating Systems Principles (SOSP)},
+  pages     = {202--210},
+  year      = {1989}
+}
+
+@inproceedings{mehrotra1992multidatabase,
+  author    = {Sharad Mehrotra and Rajeev Rastogi and Henry F. Korth and Abraham Silberschatz},
+  title     = {A Transaction Model for Multidatabase Systems},
+  booktitle = {Proceedings of the 12th International Conference on Distributed Computing Systems (ICDCS)},
+  year      = {1992}
+}
+
+@book{gray1993transaction,
+  author    = {Jim Gray and Andreas Reuter},
+  title     = {Transaction Processing: Concepts and Techniques},
+  publisher = {Morgan Kaufmann},
+  year      = {1993}
+}
+
+@inproceedings{berenson1995critique,
+  author    = {Hal Berenson and Phil Bernstein and Jim Gray and Jim Melton and Elizabeth O'Neil and Patrick O'Neil},
+  title     = {A Critique of ANSI SQL Isolation Levels},
+  booktitle = {Proceedings of the 1995 ACM SIGMOD International Conference on Management of Data},
+  pages     = {1--10},
+  year      = {1995}
+}
+
+@inproceedings{alonso1996workflow,
+  author    = {Gustavo Alonso and Divyakant Agrawal and Amr El Abbadi and Mohan Kamath and Roger G{\"u}nth{\"o}r and C. Mohan},
+  title     = {Advanced Transaction Models in Workflow Contexts},
+  booktitle = {Proceedings of the 12th International Conference on Data Engineering (ICDE)},
+  year      = {1996}
+}
+
+@article{malkhi1998byzantine,
+  author    = {Dahlia Malkhi and Michael K. Reiter},
+  title     = {Byzantine Quorum Systems},
+  journal   = {Distributed Computing},
+  volume    = {11},
+  number    = {4},
+  pages     = {203--213},
+  year      = {1998}
+}
+
+@inproceedings{adya2000isolation,
+  author    = {Atul Adya and Barbara Liskov and Patrick O'Neil},
+  title     = {Generalized Isolation Level Definitions},
+  booktitle = {Proceedings of the 16th International Conference on Data Engineering (ICDE)},
+  year      = {2000}
+}
+
+@inproceedings{crampton2003rbac,
+  author    = {Jason Crampton},
+  title     = {Specifying and Enforcing Constraints in Role-Based Access Control},
+  booktitle = {Proceedings of the 8th ACM Symposium on Access Control Models and Technologies (SACMAT)},
+  pages     = {43--50},
+  year      = {2003}
+}
+
+@inproceedings{helland2007beyond,
+  author    = {Pat Helland},
+  title     = {Life beyond Distributed Transactions: an Apostate's Opinion},
+  booktitle = {Proceedings of the 3rd Biennial Conference on Innovative Data Systems Research (CIDR)},
+  year      = {2007}
+}
+
+@article{li2007sod,
+  author    = {Ninghui Li and Mahesh V. Tripunitara and Ziad Bizri},
+  title     = {On Mutually Exclusive Roles and Separation-of-Duty},
+  journal   = {ACM Transactions on Information and System Security (TISSEC)},
+  year      = {2007}
+}
+
+@inproceedings{corbett2012spanner,
+  author    = {James C. Corbett and Jeffrey Dean and Michael Epstein and Andrew Fikes and Christopher Frost and J. J. Furman and Sanjay Ghemawat and Andrey Gubarev and Christopher Heiser and Peter Hochschild and Wilson Hsieh and Sebastian Kanthak and Eugene Kogan and Hongyi Li and Alexander Lloyd and Sergey Melnik and David Mwaura and David Nagle and Sean Quinlan and Rajesh Rao and Lindsay Rolig and Yasushi Saito and Michal Szymaniak and Christopher Taylor and Ruth Wang and Dale Woodford},
+  title     = {Spanner: Google's Globally-Distributed Database},
+  booktitle = {Proceedings of the 10th USENIX Symposium on Operating Systems Design and Implementation (OSDI)},
+  year      = {2012}
+}
+#+end_src

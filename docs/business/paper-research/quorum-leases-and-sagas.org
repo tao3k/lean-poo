@@ -1,0 +1,259 @@
+#+TITLE: Track VIII: Threshold Quorums, Bounded-Skew Leases & Pivot-Split Sagas
+#+SUBTITLE: Dimensions XVIII–XX — Collusion-Resistant Governance, Asynchronous Revocation Windows & Three-Phase Workflow Closure
+#+CATEGORY: leanpoo-paper-research
+#+STARTUP: overview indent align
+#+OPTIONS: toc:2 num:t ^:nil
+#+PROPERTY: header-args :eval no
+#+LANGUAGE: en
+
+[[file:README.org][← Problem-Space Research Index]] · [[file:delegation-recovery-and-rely-guarantee.org][← Track VII: Delegation, Recovery & Rely-Guarantee]] · [[file:references.org][Verified Bibliography →]]
+
+#+begin_quote
+*Scope:* Track VII closed transitive delegation revocation, fail-closed
+quarantine persistence, single-pair compensable recovery, and shared-state
+rely-guarantee composition. Three fundamental distributed-governance problems
+remain directly exposed across industrial treasury controls, geo-replicated
+policy enforcement, and multi-service payment/fulfillment pipelines:
+1. *Duplicate-vote and collusion-prone threshold approvals* (Dimension XVIII),
+2. *Asynchronous revocation staleness under physical clock skew* (Dimension XIX), and
+3. *Three-phase compensable–pivot–retriable workflow closure* (Dimension XX).
+This document maps those three dimensions to minimal, domain-neutral algebraic
+laws in =LeanPoo.Business.Governance=.
+#+end_quote
+
+* Dimension XVIII: Weighted Threshold Quorums & Collusion Resistance :dim18:
+:PROPERTIES:
+:CUSTOM_ID: dim18-quorums
+:LITERATURE: Shamir CACM'79, Gifford SOSP'79, Simon & Zurko CSFW'97, Malkhi & Reiter DC'98, Crampton SACMAT'03, Li/Tripunitara/Bizri TISSEC'07
+:ABSTRACTION: WeightedQuorumLaw, totalWeight, quorum_intersection_of_majority
+:END:
+
+** Empirical & Academic Failure Pattern
+
+High-impact business actions—treasury releases, policy root updates, emergency
+unpause operations, multi-signature key rotations—rarely rely on a single
+principal. Yet production approval checks repeatedly fail through three
+algebraic defects:
+
+1. *Duplicate-Signer / Self-Replay Inflation* ::
+   An approval endpoint sums weights across a raw list of signatures without
+   enforcing principal distinctness (=Nodup=), allowing a single compromised
+   signer with weight \(w < T\) to submit the same approval \(\lceil T/w \rceil\)
+   times and cross threshold \(T\).
+2. *Ineligible or Proposer-Collusion Approvals* ::
+   Static RBAC role membership checks overlook dynamic eligibility—allowing a
+   revoked reviewer, suspended account, or the transaction proposer itself
+   (violating dynamic separation of duty; Simon & Zurko CSFW'97, Crampton
+   SACMAT'03, Li/Tripunitara/Bizri TISSEC'07) to contribute quorum weight.
+3. *Disjoint Split-Brain Quorums* ::
+   When read/write or competing governance quorums fail Gifford's weighted
+   intersection invariant (\(w(Q_1) + w(Q_2) > w(U)\); Gifford SOSP'79,
+   Malkhi & Reiter DC'98), two conflicting decisions can simultaneously claim
+   quorum validity without sharing a single honest witness principal.
+
+** Foundational Literature Grounding
+
+- *Shamir (CACM 1979)* introduced \((k, n)\) threshold schemes, establishing the
+  canonical boundary that any coalition strictly below threshold \(k\) has zero
+  authority while any distinct \(k\)-subset succeeds.
+- *Gifford (SOSP 1979)* generalized unweighted thresholds to weighted voting
+  quorums where every pair of quorums whose combined weight exceeds total
+  universe weight must intersect in at least one common participant.
+- *Malkhi & Reiter (Distributed Computing 1998)* formalized Byzantine quorum
+  systems, showing that intersection consistency must survive arbitrary
+  malicious behavior by bounded faulty subsets.
+- *Simon & Zurko (CSFW 1997)*, *Crampton (SACMAT 2003)*, and *Li, Tripunitara &
+  Bizri (ACM TISSEC 2007)* formalized multi-principal separation-of-duty
+  constraints and proved that naive static role checks fail to enforce dynamic
+  object-level and multi-principal governance invariants.
+
+** General Library Abstraction (=WeightedQuorumLaw=)
+
+=LeanPoo.Business.Governance= captures weighted multi-principal governance as a
+single domain-neutral law parameterized over any decidable principal type
+=Principal= and weight function =weight : Principal → Nat=:
+
+- =WeightedQuorumLaw spec weight threshold quorumRequired approvers eligible= ::
+  Every authorized transition =s -[e]-> s'= where =quorumRequired s e= holds must
+  carry an approval list =approvers s e= satisfying:
+  1. =(approvers s e).Nodup= (eliminating duplicate-signer replay),
+  2. =∀ p ∈ approvers s e, eligible s p= (enforcing dynamic eligibility /
+     proposer exclusion / revocation filtering), and
+  3. =totalWeight weight (approvers s e) ≥ threshold=.
+- Constructive Kernel Theorems (Zero SMT, Zero =Classical.choice=) ::
+  - =weightedQuorum_blocks_single_below_threshold=: if =weight p < threshold=,
+    no approval set drawn solely from ={p}= can satisfy the quorum.
+  - =weightedQuorum_forbids_ineligible=: any principal failing =eligible s p= is
+    provably absent from =approvers s e=.
+  - =quorum_intersection_of_majority=: for any duplicate-free finite universe
+    =U= and duplicate-free subsets =q1, q2 ⊆ U=, if
+    =totalWeight w q1 + totalWeight w q2 > totalWeight w U=, then
+    =∃ p, p ∈ q1 ∧ p ∈ q2=.
+  - =BusinessRefines.preserves_weightedQuorum= and
+    =RuntimeMonitor.enforceTrace_preserves_weightedQuorum=: O(1) transfer across
+    prototype refinement stacks and executable runtime monitors.
+
+* Dimension XIX: Asynchronous Revocation Staleness & Bounded-Skew Leases :dim19:
+:PROPERTIES:
+:CUSTOM_ID: dim19-leases
+:LITERATURE: Lamport CACM'78, Gray & Cheriton SOSP'89, Corbett et al. OSDI'12 (Spanner)
+:ABSTRACTION: BoundedLeaseLaw, StrictUncertaintyLeaseLaw, leaseValidityGuard
+:END:
+
+** Empirical & Academic Failure Pattern
+
+Track VII's =AncestorRevocationLaw= certifies synchronous revocation against an
+authoritative state snapshot. In geo-distributed production systems, however,
+policy enforcement points (PEPs), edge gateways, and microservice workers cache
+capabilities or authorization leases locally while clocks drift by up to
+\(\epsilon\) relative to authoritative time:
+
+1. *Unbounded Post-Revocation Ghost Windows* ::
+   Caching tokens without an explicit lease expiry or skew margin permits
+   revoked tokens to execute indefinitely after network partitions.
+2. *Optimistic Local-Clock Leakage* ::
+   Checking only =localTime s ≤ expiry= under bounded clock skew
+   \(|t_{\text{local}} - t_{\text{auth}}| \le \epsilon\) still permits an
+   operation up to \(t_{\text{auth}} \le \text{expiry} + \epsilon\). Systems
+   that ignore \(\epsilon\) miscalculate worst-case exposure windows.
+3. *Zero-Leakage Uncertainty Margin (Commit-Wait / Conservative Leases)* ::
+   Conversely, high-assurance release boundaries require strict zero-staleness
+   after authoritative expiry: checking =localTime s + skewBound ≤ expiry=
+   guarantees \(t_{\text{auth}} \le \text{expiry}\) strictly even under worst-case
+   clock lag (mirroring Spanner's TrueTime uncertainty interval).
+
+** Foundational Literature Grounding
+
+- *Lamport (CACM 1978)* established why distributed nodes cannot assume
+  globally synchronized physical clocks without explicit causal ordering or
+  synchronization bounds.
+- *Gray & Cheriton (SOSP 1989)* introduced time-bounded *leases* to achieve
+  fault-tolerant consistency across partitioned caches with an explicit upper
+  bound on stale-access duration.
+- *Corbett et al. (OSDI 2012)* formalized physical clock uncertainty intervals
+  \([\text{earliest}, \text{latest}]\) with error bound \(\epsilon\) in
+  Spanner's TrueTime API, showing that waiting or budgeting by \(\epsilon\) turns
+  physical clock drift into a mathematically provable external-consistency
+  guarantee.
+
+** General Library Abstraction (=BoundedLeaseLaw= & =StrictUncertaintyLeaseLaw=)
+
+=LeanPoo.Business.Governance= models the two exact lease disciplines over
+natural-number timestamps (avoiding integer subtraction pitfalls):
+
+- =BoundedLeaseLaw spec localTime authTime skewBound leaseRequired leaseExpiry= ::
+  Under the state invariant
+  =localTime s ≤ authTime s + skewBound ∧ authTime s ≤ localTime s + skewBound=
+  and local check =localTime s ≤ leaseExpiry s e=:
+  - =boundedLease_auth_envelope=: every authorized lease-gated step satisfies
+    =authTime s ≤ leaseExpiry s e + skewBound= (exact staleness upper bound).
+  - =boundedLease_rejects_past_envelope=: whenever
+    =authTime s > leaseExpiry s e + skewBound=, authorization is provably
+    impossible.
+  - =boundedLease_trace_rejects_past_envelope=: when =authTime= is monotone
+    (=MonotoneProjection=), once authoritative time passes =expiry + skewBound=,
+    no step in any subsequent =AuthorizedTrace= can authorize a lease with that
+    expiry.
+- =StrictUncertaintyLeaseLaw= ::
+  Strengthens the local check to =localTime s + skewBound ≤ leaseExpiry s e=,
+  proving =strictLease_zero_staleness=: every authorized step satisfies
+  =authTime s ≤ leaseExpiry s e= with zero post-expiry leakage!
+- Both laws lift in O(1) through =BusinessRefines= and =RuntimeMonitor=.
+
+* Dimension XX: Pivot-Split Multi-Stage Sagas & Isolation Anomalies :dim20:
+:PROPERTIES:
+:CUSTOM_ID: dim20-sagas
+:LITERATURE: Mehrotra et al. ICDCS'92, Gray & Reuter 1993, Berenson et al. SIGMOD'95, Alonso et al. ICDE'96, Adya et al. ICDE'00, Helland CIDR'07
+:ABSTRACTION: SagaPhase, PivotSagaLaw
+:END:
+
+** Empirical & Academic Failure Pattern
+
+Track VII's =CompensablePairLaw= models a single reversible forward/compensate
+step pair. Production long-running transactions—cross-bank settlements, order
+fulfillment with irreversible physical/on-chain release, multi-provider cloud
+provisioning—rarely stay globally reversible forever. Instead, they split into
+*three structural phases* around an irreversible *pivot step*:
+
+1. *Compensable Prefix* (=.compensable=): reservations, holds, and pre-authorizations
+   that can still be aborted/compensated to restore observable commitments while
+   preserving monotone audit/nonce history.
+2. *Irreversible Pivot & Retriable Suffix* (=.pivoted= → =.completed=): once the
+   external commitment fires (e.g., wire release, signed transfer broadcast,
+   irreversible inventory dispatch), rolling back to =.compensable= or =.aborted=
+   is a *catastrophic business-logic vulnerability* (causing double-refunds,
+   unbacked payouts, or phantom cancellations).
+3. *Weak-Isolation Write-Skew Across Phases*: under snapshot isolation or
+   read-committed concurrency (Berenson et al. SIGMOD'95; Adya, Liskov & O'Neil
+   ICDE'00), a concurrent cancellation arriving just after the pivot can observe
+   stale pre-pivot state unless phase transitions are monotonically fenced.
+
+** Foundational Literature Grounding
+
+- *Mehrotra, Rastogi, Korth & Silberschatz (ICDCS 1992)* introduced the
+  canonical multidatabase decomposition into *compensatable*, *pivot*, and
+  *retriable* subtransactions, proving global atomicity when at most one pivot
+  separates compensatable prefixes from retriable suffixes.
+- *Gray & Reuter (1993)* systematized transaction processing models, durable
+  commit points, and workflow recovery semantics.
+- *Alonso et al. (ICDE 1996)* analyzed how real workflow engines generalize
+  database transaction models with explicit compensation and exception graphs.
+- *Berenson et al. (SIGMOD 1995)* and *Adya, Liskov & O'Neil (ICDE 2000)*
+  exposed weak-isolation anomalies (write skew, anti-dependency cycles) that
+  break multi-step invariants unless state transitions enforce monotonic phase
+  or version fencing.
+- *Helland (CIDR 2007)* argued that internet-scale services abandon distributed
+  2PC in favor of single-entity atomic state machines, idempotent messages, and
+  explicit multi-stage workflow states.
+
+** General Library Abstraction (=PivotSagaLaw=)
+
+=LeanPoo.Business.Governance= captures the Mehrotra/Alonso/Helland three-phase
+workflow closure as a compact, domain-neutral law over
+=inductive SagaPhase | compensable | pivoted | completed | aborted=:
+
+- =PivotSagaLaw spec phase obs baselineObs histLE committed= ::
+  1. =histLE= is reflexive and transitive, and every authorized step preserves
+     =histLE s s'= (monotone durable audit/nonce/revocation log).
+  2. =pivot_irreversible=: from =.pivoted= or =.completed=, no authorized step
+     can move to =.compensable= or =.aborted=.
+  3. =completed_terminal= & =aborted_terminal=: terminal phases never regress.
+  4. =pivot_establishes_committed= & =committed_persists=: crossing into
+     =.pivoted= or =.completed= establishes =committed s=, which persists across
+     all subsequent steps.
+  5. =abort_restores_baseline=: any authorized transition entering =.aborted=
+     restores =obs s' = baselineObs=.
+- Constructive Kernel Theorems ::
+  - =trace_history_monotone=: arbitrary traces advance =histLE=.
+  - =pivot_never_reverts_trace=: once past the pivot, no finite trace can ever
+    abort or return to =.compensable=.
+  - =pivot_commitment_persists_trace=: once committed, =committed= persists
+    across arbitrary traces.
+  - =abort_trace_restores_obs_preserves_history=: any trace ending in =.aborted=
+    (from a compensable initial state) restores =baselineObs= while retaining
+    full monotone history =histLE s0 sFinal=.
+  - =BusinessRefines.preserves_pivotSaga= and
+    =RuntimeMonitor.enforceTrace_preserves_pivotSaga=: O(1) refinement and
+    runtime-monitor preservation.
+
+* Open Frontiers Highlighted by Track VIII                        :frontiers:
+:PROPERTIES:
+:CUSTOM_ID: track8-frontiers
+:END:
+
+1. *Dynamic Weight Reconfiguration & Quorum Epoch Handover* ::
+   =WeightedQuorumLaw= verifies quorum distinctness, eligibility, and intersection
+   within a fixed weight assignment. Formalizing safe live reconfiguration where
+   validator/signer sets change across epochs (requiring joint-consensus overlap
+   between old and new configurations) remains a rich distributed-governance
+   frontier.
+2. *Adaptive Clock-Drift Fault Injection & Hybrid Logical Clocks* ::
+   =BoundedLeaseLaw= certifies exact staleness envelopes assuming physical clock
+   skew remains within =skewBound=. Modeling sudden NTP/clock-jump faults and
+   fusing physical uncertainty bounds with causal Hybrid Logical Clocks is an
+   active distributed-systems verification area.
+3. *Branching Saga DAGs With Parallel Compensable Arms* ::
+   =PivotSagaLaw= models a linearizable compensable–pivot–retriable lifecycle.
+   Generalizing pivot closure to dynamically branching DAG workflows with
+   multiple concurrent compensable arms that must join atomically before a
+   shared pivot remains an open compositional-workflow frontier.
