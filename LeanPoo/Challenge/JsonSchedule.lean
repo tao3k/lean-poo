@@ -29,6 +29,7 @@
 -/
 
 import LeanPoo.Challenge.Audit
+import LeanPoo.Challenge.Concurrency
 
 namespace LeanPoo.Challenge
 
@@ -238,6 +239,11 @@ private def extractOptStrListE (j : Json) (k ctx : String) : Except String (List
         | _ => .error s!"{ctx}: '{k}' must be a string array"
   | .ok _ => .error s!"{ctx}: '{k}' must be a string array"
 
+/-- Default open prototype registry for JSON-POO self-scheduling, combining
+`builtinRegistry` with `concurrencyRegistry` (extensible via list prepend). -/
+def defaultScheduleRegistry : PrototypeRegistry Target :=
+  builtinRegistry ++ concurrencyRegistry
+
 /-- Materialize a multi-layer JSON prototype chain on top of `defaultConfigJson`
 under C4 enforcement, resolving ANY prototype names from `registry` (and optional
 `"pipelineName"` / `"tags"`), preserving all sealed stages and monotonic budget
@@ -245,7 +251,7 @@ floors via `sealedExtend`. -/
 def applyJsonPrototypeChain
     (base : Pipeline Target := defaultPipeline)
     (overlays : List Json)
-    (registry : PrototypeRegistry Target := builtinRegistry)
+    (registry : PrototypeRegistry Target := defaultScheduleRegistry)
     (ctx : String := "challenge-proto") : Except String (Pipeline Target × Json) := do
   let merged ← composeConfigChainE defaultConfigJson overlays ctx
   let pipe0 ← materializeMergedConfigE base merged registry ctx
@@ -264,7 +270,7 @@ def runJsonPrototypeChain
     (base : Pipeline Target := defaultPipeline)
     (baseTarget : Target)
     (overlays : List Json)
-    (registry : PrototypeRegistry Target := builtinRegistry)
+    (registry : PrototypeRegistry Target := defaultScheduleRegistry)
     (hydrators : HydratorRegistry := builtinHydrators)
     (ctx : String := "challenge-proto") : Except String Report := do
   let (pipe, merged) ← applyJsonPrototypeChain base overlays registry ctx
@@ -278,7 +284,7 @@ def runJsonPrototypeChainIO
     (baseTarget : Target)
     (overlays : List Json)
     (rootDir? : Option System.FilePath := none)
-    (registry : PrototypeRegistry Target := builtinRegistry)
+    (registry : PrototypeRegistry Target := defaultScheduleRegistry)
     (hydrators : HydratorRegistry := builtinHydrators)
     (ctx : String := "challenge-proto") : IO (Except String Report) := do
   let mut resolved : List Json := []
@@ -295,7 +301,7 @@ users or LLMs can discover available prototypes, hydrator slots, sealed stages,
 and C4 default policy contracts at runtime without hardcoded stage menus. -/
 def capabilitiesJson
     (base : Pipeline Target := defaultPipeline)
-    (registry : PrototypeRegistry Target := builtinRegistry)
+    (registry : PrototypeRegistry Target := defaultScheduleRegistry)
     (hydrators : HydratorRegistry := builtinHydrators) : Json :=
   let sealedStages := (base.stages.filter fun s => s.sealed).map fun s => Json.str s.name
   Json.mkObj
