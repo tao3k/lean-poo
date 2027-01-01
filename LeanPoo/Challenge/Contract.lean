@@ -27,6 +27,7 @@
 import Lean.Data.Json
 import LeanPoo.Prototype.MVP
 import LeanPoo.Quint.Config
+import LeanPoo.Verification.ContractClosureModel
 
 namespace LeanPoo.Challenge
 
@@ -410,6 +411,28 @@ theorem run_rejected_blocks_pass {Target : Type}
     (hRej : st.run p.budget target = .rejected kind reason ev) :
     (p.run target).overallPassed = false :=
   run_rejects_failing_stage p target st hMem (by simp [hRej, Verdict.isPassed])
+
+/-- One semantic mutant challenging whether a specification/oracle actually
+catches injected design flaws (anti-translator verification). -/
+structure MutantProbe where
+  name : String
+  mandatory : Bool := true
+  killed : Bool
+  detail : String := ""
+  deriving DecidableEq, Repr
+
+/-- One host-code callsite-guard check binding formal preconditions to concrete
+host source text (e.g. Scheme, C, Rust). -/
+structure HostGuardProbe where
+  label : String
+  spec : LeanPoo.Verification.CallsiteGuardSpec
+  sourceText : String
+  filePath : String := "<host>"
+  deriving DecidableEq, Repr
+
+/-- Open POO prototype mixin appending or updating a stage via `upsertStage`. -/
+def addStage {Target : Type} (st : Stage Target) : Mixin Target :=
+  fun _ inherited => { inherited with stages := upsertStage inherited.stages st }
 
 /-- **Anti-Spoofing Monotonicity Theorem**: if any `sealed` stage `st` of `base`
 fails on `target` at the extended budget, then NO prototype stack `protos`

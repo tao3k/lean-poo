@@ -20,6 +20,7 @@
 -/
 
 import LeanPoo.Challenge.Synthesis
+import LeanPoo.Challenge.Audit
 
 namespace Tests.ChallengeSynthesis
 

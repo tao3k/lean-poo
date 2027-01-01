@@ -1,4 +1,5 @@
 import LeanPoo.Business.Interface
+import LeanPoo.Verification.BackwardSearch
 
 /-!
   Functional Prototype Combinators & Incremental Proof-Reuse Theorems
@@ -24,6 +25,7 @@ namespace LeanPoo.Business
 open LeanPoo.Prototype
 open LeanPoo.Proof
 open LeanPoo.Functional.Transformation
+open LeanPoo.Verification
 
 /-! ## 1. Monotonic Business Prototype Mixins -/
 
@@ -409,5 +411,114 @@ theorem proRataDustDistribution_conserved (pool : Nat) (weights : List Nat) :
     (proRataDustDistribution pool weights).1.sum +
       (proRataDustDistribution pool weights).2 = pool :=
   proRataSweep_conserved pool pool weights.sum weights
+
+/-! ## Threat-Driven Backward State-Space Refutation & Assume-Guarantee Closure -/
+
+/-- Synthesize a shortest concrete `AttackTrace` from `sys.isInit` into any
+state triggering one of `spec.threats` using `LeanPoo.Verification.backwardSearch`. -/
+def refuteBusinessThreats {S A : Type} [DecidableEq S]
+    (spec : BusinessSpec S A)
+    (sys : BackwardSystem S A)
+    (states : List S)
+    (maxDepth : Nat)
+    (maxExpanded : Nat := 256) : BackwardRefuteResult S A :=
+  let badStates := states.filter spec.anyThreatActive
+  backwardSearch sys badStates maxDepth maxExpanded
+
+/-- Every `AttackTrace` returned by `refuteBusinessThreats` starts in an initial
+state, obeys `sys.stepRel` at every step, and ends in a state where at least
+one inherited `ThreatGoal` is active. -/
+theorem refuteBusinessThreats_sound {S A : Type} [DecidableEq S]
+    (spec : BusinessSpec S A)
+    (sys : BackwardSystem S A)
+    (states : List S)
+    (maxDepth maxExpanded : Nat)
+    (tr : AttackTrace S A)
+    (hRes : refuteBusinessThreats spec sys states maxDepth maxExpanded = .refuted tr) :
+    sys.isInit tr.initial = true ∧
+      tr.valid sys.stepRel ∧
+      spec.anyThreatActive tr.finalState = true := by
+  unfold refuteBusinessThreats at hRes
+  have ⟨hInit, hValid, hMem⟩ := backwardSearch_sound sys (states.filter spec.anyThreatActive)
+    maxDepth maxExpanded _ tr hRes
+  have hThreat := (List.mem_filter.mp hMem).2
+  exact ⟨hInit, hValid, hThreat⟩
+
+/-- **Constructive Business Threat Refutation**: if `refuteBusinessThreats`
+returns `.refuted tr`, then safety (`∀ s, Reachable → anyThreatActive s = false`)
+is provably FALSE inside Lean's kernel. -/
+theorem refuteBusinessThreats_disproves_safety {S A : Type} [DecidableEq S]
+    (spec : BusinessSpec S A)
+    (sys : BackwardSystem S A)
+    (states : List S)
+    (maxDepth maxExpanded : Nat)
+    (tr : AttackTrace S A)
+    (hRes : refuteBusinessThreats spec sys states maxDepth maxExpanded = .refuted tr) :
+    ¬ (∀ s, Reachable sys.isInit sys.stepRel s → spec.anyThreatActive s = false) := by
+  unfold refuteBusinessThreats at hRes
+  apply backwardSearch_refutes_invariant sys (states.filter spec.anyThreatActive)
+    (fun s => spec.anyThreatActive s = false) maxDepth maxExpanded _ tr _ hRes
+  intro s hs hFalse
+  have hTrue := (List.mem_filter.mp hs).2
+  rw [hFalse] at hTrue
+  cases hTrue
+
+/-- Check Assume-Guarantee closure across a ranked list of service contract nodes
+against a set of verified passing blocking premises. -/
+def checkBusinessClosure (nodes : List ContractNodeSpec)
+    (dischargedPremises : List String) : List (String × String) :=
+  checkAssumeGuaranteeNodes nodes dischargedPremises
+
+/-- All premises guaranteed by at least one node in `nodes`. -/
+def allGuaranteedPremises (nodes : List ContractNodeSpec) : List String :=
+  nodes.flatMap fun n => n.guarantees
+
+/-- Open assume-guarantee boundary frontier (`Assumes \ Guarantees`): returns
+every `(node.id, assumption)` required by a contract node that is not
+discharged by any node's `guarantees` in `nodes`. Every returned pair represents
+an external environment obligation lying outside the composed proof scope. -/
+def openAssumptions (nodes : List ContractNodeSpec) : List (String × String) :=
+  let backed := allGuaranteedPremises nodes
+  nodes.flatMap fun n =>
+    (n.assumes.filter fun a => !(backed.contains a)).map fun a => (n.id, a)
+
+/-- Exact completeness of `openAssumptions`: the open frontier is empty if and
+only if every assumption of every contract node is discharged by some node's
+`guarantees`. -/
+theorem openAssumptions_empty_iff (nodes : List ContractNodeSpec) :
+    openAssumptions nodes = [] ↔
+      ∀ n ∈ nodes, ∀ a ∈ n.assumes, ∃ m ∈ nodes, a ∈ m.guarantees := by
+  unfold openAssumptions allGuaranteedPremises
+  rw [List.eq_nil_iff_forall_not_mem]
+  constructor
+  · intro hEmpty n hn a ha
+    cases hC : (nodes.flatMap fun m => m.guarantees).contains a
+    · exfalso
+      apply hEmpty (n.id, a)
+      dsimp only
+      rw [List.mem_flatMap]
+      refine ⟨n, hn, ?_⟩
+      rw [List.mem_map]
+      refine ⟨a, ?_, rfl⟩
+      rw [List.mem_filter]
+      refine ⟨ha, ?_⟩
+      rw [hC]; rfl
+    · have hMem : a ∈ nodes.flatMap fun m => m.guarantees := by
+        simpa [List.contains_iff_mem] using hC
+      exact List.mem_flatMap.mp hMem
+  · intro hAll pair hMem
+    dsimp only at hMem
+    rw [List.mem_flatMap] at hMem
+    rcases hMem with ⟨n, hn, hMap⟩
+    rw [List.mem_map] at hMap
+    rcases hMap with ⟨a, hFilt, _⟩
+    rw [List.mem_filter] at hFilt
+    rcases hFilt with ⟨ha, hNotBacked⟩
+    have hMemBacked : a ∈ nodes.flatMap fun m => m.guarantees :=
+      List.mem_flatMap.mpr (hAll n hn a ha)
+    have hContains : (nodes.flatMap fun m => m.guarantees).contains a = true :=
+      List.contains_iff_mem.mpr hMemBacked
+    rw [hContains] at hNotBacked
+    cases hNotBacked
 
 end LeanPoo.Business

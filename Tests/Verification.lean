@@ -2,6 +2,7 @@ import LeanPoo.Verification.Feature
 import LeanPoo.Verification.Manifest
 import LeanPoo.Verification.ManifestProto
 import LeanPoo.Verification.BackwardSearch
+import LeanPoo.Verification.AdversarialSearch
 import LeanPoo.Verification.SourceMutation
 import LeanPoo.Verification.Discovery
 import LeanPoo.Verification.RefinementPremisesModel

@@ -43,15 +43,6 @@ open LeanPoo.Quint.Orchestrator
 
 /-! ## 1. Unified Open Challenge Target -/
 
-/-- One semantic mutant challenging whether a specification/oracle actually
-catches injected design flaws (anti-translator verification). -/
-structure MutantProbe where
-  name : String
-  mandatory : Bool := true
-  killed : Bool
-  detail : String := ""
-  deriving DecidableEq, Repr
-
 /-- Lift a `FaultCaseVerdict` from `ConformanceModel` into a `MutantProbe`. -/
 def MutantProbe.ofFaultVerdict (v : FaultCaseVerdict) (mandatory : Bool := true) :
     MutantProbe :=
@@ -213,15 +204,6 @@ def QuintExecutionReceipt.ofOrchestration
     mutantsTotal := mutantsTotal
     mutantsKilled := mutantsKilled }
 
-/-- One host-code callsite-guard check binding formal preconditions to concrete
-host source text (e.g. Scheme, C, Rust). -/
-structure HostGuardProbe where
-  label : String
-  spec : CallsiteGuardSpec
-  sourceText : String
-  filePath : String := "<host>"
-  deriving DecidableEq, Repr
-
 /-- Domain-agnostic, open target bundle challenged by a `Pipeline`.
 Callers may also attach arbitrary domain-specific data in `metadata` or custom
 probes in `extraProbes` for bespoke prototype stages. -/
@@ -355,10 +337,6 @@ def relationalRefuteStage : Stage Target :=
 
 def differentialProbeStage : Stage Target :=
   { name := "differential-probe", category := "differential-oracle", sealed := false, run := evalDifferentialProbe }
-
-/-- Open prototype mixin inserting any `Stage Target` via `upsertStage`. -/
-def addStage {Target : Type} (st : Stage Target) : Mixin Target :=
-  fun _ inherited => { inherited with stages := upsertStage inherited.stages st }
 
 /-- Non-vacuity proof-self-challenge prototype (`sealed`). -/
 def nonVacuity : Mixin Target := addStage nonVacuityStage

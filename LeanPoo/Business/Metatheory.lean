@@ -1,5 +1,4 @@
 import LeanPoo.Business.Syntax
-import LeanPoo.Business.Projection
 
 /-!
   Formal Scientific Metatheory of the POO-Based Lean-Prolog Declarative DSL

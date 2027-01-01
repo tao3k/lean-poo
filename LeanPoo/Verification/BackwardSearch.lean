@@ -1,5 +1,4 @@
 import Lean.Data.Json
-import LeanPoo.Functional.EmpiricalRefutation
 
 /-!
   Kernel-Verified Backward State-Space Search & Counterexample Refutation
@@ -26,8 +25,6 @@ import LeanPoo.Functional.EmpiricalRefutation
 -/
 
 namespace LeanPoo.Verification
-
-open LeanPoo.Functional.EmpiricalRefutation
 
 /-! ## 1. Forward Reachability & Concrete Attack Traces -/
 
@@ -289,38 +286,7 @@ theorem backwardSearch_depth_zero_finds_init_bad {S A : Type} [DecidableEq S]
   rw [hPos]
   simp [backwardSearchGo, hInit]
 
-/-! ## 4. Bridge to `LeanPoo.Functional.EmpiricalRefutation` -/
-
-/-- Lift a `BackwardRefuteResult` into a first-class `ProbeObservation` for
-`RefutationReceipt` admission. When `expectRefuted = true` (non-vacuity check
-on a mutated/weakened model or corner reachability check), finding a trace
-satisfies the probe; when `expectRefuted = false` (safety check), exhausting
-without refutation satisfies the probe (while `budgetExceeded` fails closed!). -/
-def BackwardRefuteResult.toProbeObservation {S A : Type}
-    (probeId targetDigest : String) (expectRefuted : Bool)
-    (res : BackwardRefuteResult S A) : ProbeObservation :=
-  let probe : AdversarialProbe :=
-    { probeId := probeId
-      kind := .backwardRefutation
-      expectedRejection := expectRefuted }
-  match res with
-  | .refuted _ =>
-      { probe := probe, executed := true, targetDigestObserved := targetDigest,
-        observedRejected := true }
-  | .exhausted _ =>
-      { probe := probe, executed := true, targetDigestObserved := targetDigest,
-        observedRejected := false }
-  | .budgetExceeded _ =>
-      { probe := probe, executed := false, targetDigestObserved := targetDigest,
-        observedRejected := !expectRefuted }
-
-/-- A budget-exceeded backward search NEVER satisfies a `ProbeObservation`
-(fail-closed resource boundary). -/
-theorem backwardSearch_budgetExceeded_fails_closed {S A : Type}
-    (probeId targetDigest : String) (expectRefuted : Bool) (n : Nat) :
-    ((BackwardRefuteResult.budgetExceeded n : BackwardRefuteResult S A).toProbeObservation
-      probeId targetDigest expectRefuted).satisfied targetDigest = false := by
-  simp [BackwardRefuteResult.toProbeObservation, ProbeObservation.satisfied]
+/-! ## 4. JSON Export for Cross-Language Replay -/
 
 /-- Serialize a synthesized `AttackTrace` into language-agnostic JSON
 (`{"initial": ..., "length": N, "steps": [{"action": ..., "state": ...}, ...]}`)

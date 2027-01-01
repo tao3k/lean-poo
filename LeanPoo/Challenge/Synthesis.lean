@@ -31,7 +31,8 @@
   `0 native_decide`).
 -/
 
-import LeanPoo.Challenge.Audit
+import LeanPoo.Challenge.Contract
+import LeanPoo.Business.Combinators
 
 namespace LeanPoo.Challenge
 
