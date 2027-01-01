@@ -10,11 +10,6 @@ from pathlib import Path
 import subprocess
 import sys
 
-try:
-    from .process_guard import collect
-except ImportError:
-    from process_guard import collect
-
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -27,13 +22,14 @@ def org_documents(root):
 
 
 def parse_documents(paths, command='pandoc', seconds=90):
-    """Use independent file scopes and the existing bounded process-group guard."""
-    command = [command, '--sandbox', '--from=org', '--to=json', '--file-scope',
-               '--output=/dev/null', *map(str, paths)]
-    process = subprocess.Popen(command, stdout=subprocess.PIPE,
-                               stderr=subprocess.STDOUT, start_new_session=True)
-    code, _ = collect(process, lambda line: sys.stdout.buffer.write(line), seconds)
-    return code
+    """Use independent file scopes with a bounded subprocess timeout."""
+    cmd = [command, '--sandbox', '--from=org', '--to=json', '--file-scope',
+           '--output=/dev/null', *map(str, paths)]
+    try:
+        result = subprocess.run(cmd, timeout=seconds)
+        return result.returncode
+    except subprocess.TimeoutExpired:
+        return 124
 
 
 def main():

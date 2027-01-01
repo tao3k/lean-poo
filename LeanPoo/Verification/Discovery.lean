@@ -182,23 +182,35 @@ private def pathStemLower (p : String) : String :=
 private def hasSubstr (haystack needle : String) : Bool :=
   !needle.isEmpty && (haystack.splitOn needle).length > 1
 
+private def splitAffinityTokens (s : String) : List String :=
+  (s.splitOn "-").filter fun tok =>
+    tok.length >= 3 && tok != "objects" && tok != "types" && tok != "interface"
+
 /-- Lower score = tighter affinity between a production module `src` and an
-existing test file `testFile` (prefers basename match, then subsystem dir match,
-then unit/PBT tests over heavy E2E integration tests). -/
+existing test file `testFile` (prefers exact stem match, then stem/parent-dir
+token overlap, then subsystem dir match, then unit/PBT over heavy E2E tests). -/
 def oracleAffinityScore (src testFile : String) : Nat :=
   let tLow := testFile.toLower
   let stem := pathStemLower src
   let parts := (src.splitOn "/").map String.toLower
   let topDir := parts.headD ""
   let subDir := (parts.drop 1).headD ""
-  let stemBonus := if hasSubstr tLow stem then 0 else 40
+  let parentDir := (parts.dropLast.reverse).headD ""
+  let stemHits := ((splitAffinityTokens stem).filter (fun tok => hasSubstr tLow tok)).length
+  let parentHits := ((splitAffinityTokens parentDir).filter (fun tok => hasSubstr tLow tok)).length
+  let stemBonus :=
+    if hasSubstr tLow stem then 0
+    else 40 - min 36 (stemHits * 12)
+  let parentBonus :=
+    if !parentDir.isEmpty && hasSubstr tLow parentDir then 0
+    else 24 - min 20 (parentHits * 10)
   let subBonus := if !subDir.isEmpty && hasSubstr tLow subDir then 0 else 20
   let topBonus := if !topDir.isEmpty && hasSubstr tLow topDir then 0 else 10
   let suitePenalty :=
     if tLow.startsWith "t/conformance/" then 0
     else if hasSubstr tLow "pbt" || hasSubstr tLow "unit" then 5
     else 10
-  stemBonus + subBonus + topBonus + suitePenalty
+  stemBonus + parentBonus + subBonus + topBonus + suitePenalty
 
 private def buildOneBinding (testImports : List (String × List String)) (src : String) :
     Option ProductionOracleBinding :=
@@ -432,11 +444,39 @@ private def runOneDiscoveredMutationTarget (policy : GuardPolicy) (rootDir : Sys
       let mut logs : Array String := #[]
       let tmpDir ← makeMutTempDir s!"leanpoo-verify-mut-{taskIdx}"
       let mut verdicts : Array SourceMutantVerdict := #[]
+      let fallbackCands := (candidates.filter (fun c => c != oracleTest)).take 2
+      let mut fallbackChecked : Bool := false
+      let mut fallbackReady : Array (String × Array String) := #[]
       try
         let mut idx : Nat := 0
         for m in mutants do
-          let (mv, rss, mLogs) ← runGerbilSourceMutant policy rootDir tmpDir idx m oracleCmd oracleArgs
+          let (mv0, rss, mLogs0) ← runGerbilSourceMutant policy rootDir tmpDir idx m oracleCmd oracleArgs
           if rss > peak then peak := rss
+          let mut mv := mv0
+          let mut mLogs := mLogs0
+          -- Only if a mutant survives the primary oracle, verify against up to 2
+          -- next-highest-affinity passing candidate oracles (zero extra cost on kills).
+          if !mv.passed && !fallbackCands.isEmpty then
+            if !fallbackChecked then
+              fallbackChecked := true
+              for fc in fallbackCands do
+                let fcFp := rootDir / fc
+                if ← fcFp.pathExists then
+                  let fcArgs := oraclePrefixArgs.push fc
+                  let fcBase ← runGuardedProcess policy oracleCmd fcArgs (some rootDir)
+                  if fcBase.peakRssMb > peak then peak := fcBase.peakRssMb
+                  if fcBase.exitCode == 0 && !fcBase.timedOut && !fcBase.oomKilled then
+                    fallbackReady := fallbackReady.push (fc, fcArgs)
+            let mut fIdx : Nat := 0
+            for (fc, fcArgs) in fallbackReady do
+              if !mv.passed then
+                let (fmv, frss, fmLogs) ←
+                  runGerbilSourceMutant policy rootDir tmpDir (idx * 10 + fIdx + 100) m oracleCmd fcArgs
+                if frss > peak then peak := frss
+                if fmv.passed then
+                  mv := fmv
+                  mLogs := fmLogs.push s!"[MUTATE-KILLED-FALLBACK] src={b.sourcePath} mutant={m.name} oracle={fc}"
+              fIdx := fIdx + 1
           logs := logs ++ mLogs
           verdicts := verdicts.push mv
           idx := idx + 1
@@ -518,7 +558,7 @@ def runVerifyMutationsCli (args : List String) : IO UInt32 := do
         throw (IO.userError s!"Unknown --verify-mutations CLI flag: {other}")
   let (rootStr, pkgPrefix, oracleCmd, oraclePrefix, testDirs, onlyFilters, compiledLibDir?, cacheDir?,
        maxFiles, mutantsPerFile, workers, timeoutMs, maxRssMb, listOnly, noCache, strict, quiet) ←
-    parse "." "" "gxtest" #[] #[] #[] none none 0 2 4 60000 1024 false false false false args
+    parse "." "" "gxtest" #[] #[] #[] none none 0 2 4 60000 2048 false false false false args
   if pkgPrefix.isEmpty || testDirs.isEmpty then
     IO.eprintln "Usage: leanpoo-verify --verify-mutations --pkg-prefix <pkg> --test-dir <dir>... [--root <dir>] [--compiled-lib-dir <dir>] [--oracle-cmd gxtest] [--only <substr>...] [--max-files N] [--mutants-per-file K] [--cache-dir <dir>] [--workers N] [--list] [--strict]"
     return 2

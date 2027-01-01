@@ -1,0 +1,121 @@
+#+TITLE: Universal Zero-CLI Quint and libLeanPoo In-Process FFI Bridge
+#+AUTHOR: LeanPoo Team
+#+OPTIONS: toc:3 num:t ^:nil
+#+STARTUP: overview indent
+
+* Architecture Overview
+:PROPERTIES:
+:CUSTOM_ID: overview
+:END:
+
+Every verification domain in =LeanPoo= — protocol refinement, C3/C4 prototype
+caches, lock-order concurrency models, Linux kernel state machines, and
+financial/business specifications — benefits from eliminating per-invocation
+=quint= CLI cold-boot overhead (~600 ms of Node + =antlr4ts= startup and temp
+file I/O per spec).
+
+The bridge is strictly domain-agnostic and lives outside =LeanPoo.Business=:
+
+#+BEGIN_SRC text
+  Host A: Bun / Node / Python / Rust / Go / Gerbil
+    |-- In-memory `@informalsystems/quint` (parse + analyzeModules + TS/Rust sim)
+    |-- Direct C11 FFI (`dlopen` -> `libLeanPooCAbi.{dylib,so}`)
+    |     `-- `ffi/leanpoo_cabi.c` -> `libLeanPoo_LeanPoo.{dylib,so}`
+    |           `-- `LeanPoo.FFI.QuintExports` (`Lean.Data.Json` core)
+    `-- Zero CLI spawns, zero temp files, < 1 ms FFI boundary cost
+
+  Host B: Lean 4 (`LeanPoo.Quint.Bridge`)
+    |-- One persistent worker (`ffi/quint_worker.mjs`, bracketed `withSession`)
+    |-- Single-pass native nested `Lean.Data.Json` NDJSON frames (`ir`, `itf`)
+    `-- Direct `FromJson` decoding into `QntIrDocument` + `ItfTrace`
+#+END_SRC
+
+* Component Inventory
+:PROPERTIES:
+:CUSTOM_ID: components
+:END:
+
+| Layer | File | Responsibility |
+|-------+------+----------------|
+| Universal Lean FFI Core | =LeanPoo/FFI/QuintExports.lean= | Pure =Lean.Data.Json= (=FromJson=/=ToJson=) IR feature extraction, frame-aware effect audit, C3/C4 policy materialization, and ITF witness synthesis (=*_json= + UTF-8 boundary exports) |
+| Persistent Lean Bridge | =LeanPoo/Quint/Bridge.lean= | Bracketed =QuintBridgeSession.withSession=, single-pass =Lean.Data.Json= NDJSON codec, and kernel-proved backend roundtrip theorems |
+| Public C11 Headers | =include/leanpoo_quint_ffi.h=, =include/leanpoo_ffi.h= | Standalone plain C11 string-ABI header (no =<lean/lean.h>= required) plus direct =lean_object*= declarations |
+| C11 Shared Library Shim | =ffi/leanpoo_cabi.c= | Thread-safe =pthread_once= + =lean_initialize_runtime_module()= wrapper compiled via =just build-ffi= into =libLeanPooCAbi.{dylib,so}= |
+| In-Process JS/Bun Bridge | =ffi/quint_bridge.mjs= | Dynamic =@informalsystems/quint= discovery, in-memory =typecheckSource= / =simulateSource= (=ts= and =rust= backends), and =bun:ffi= client |
+| Persistent NDJSON Worker | =ffi/quint_worker.mjs= | Long-lived worker emitting native nested JSON objects (=ir=, =itf=) in a single serialization pass (zero JSON-in-String escaping) |
+| Empirical Benchmark | =ffi/bench_zero_cli.mjs= | Cross-domain CLI vs Zero-CLI benchmark runnable via =just bench-quint-zero-cli= |
+
+* Single-Pass =Lean.Data.Json= Contract
+:PROPERTIES:
+:CUSTOM_ID: data-json-contract
+:END:
+
+All Lean-internal interfaces and NDJSON worker frames use structured
+=Lean.Data.Json= (=Lean.Json=, =Lean.ToJson=, =Lean.FromJson=, and =json%=):
+
+- =ffi/quint_worker.mjs= serializes each response frame *once* with Quint's
+  =json-bigint= + =replacer=, embedding =ir= and =itf= as native JSON objects
+  rather than escaped JSON strings.
+- =LeanPoo.Quint.Bridge.decodeTypecheckResponseJsonE= and
+  =decodeSimulateResponseJsonE= decode =frame.getObjVal? "ir"= and
+  =frame.getObjVal? "itf"= directly via =Lean.fromJson?= in a single pass.
+- =LeanPoo.FFI.QuintExports= exposes pure =Lean.Json= entrypoints
+  (=quintExtractFeaturesJson=, =quintAuditIrJson=, =quintMaterializePolicyJson=,
+  =quintParseItfJson=) alongside thin UTF-8 boundary adapters for =libLeanPooCAbi=.
+
+* Empirical Benchmarks (macOS arm64, Quint 0.33.0, Lean 4.34.0)
+:PROPERTIES:
+:CUSTOM_ID: benchmarks
+:END:
+
+Measured live via =just bench-quint-zero-cli= across three independent
+verification domains (200 samples, 10 steps, seed 42):
+
+| Spec | Domain | Traditional CLI | Zero-CLI TS (In-Proc) | Zero-CLI Rust Eval | =libLeanPooCAbi= (=auditIr= / =parseItf=) | Speedup (TS / Rust) |
+|------+--------+-----------------+-----------------------+--------------------+-------------------------------------------+---------------------|
+| =ProtocolLockOrder= | protocol/concurrency | 617.58 ms | 90.82 ms (cold JIT) | 35.48 ms | 0.90 ms / 0.17 ms | 6.8x / 17.4x |
+| =KernelCapLifecycle= | linux-kernel/security | 597.35 ms | 18.71 ms | 25.36 ms | 0.48 ms / 0.10 ms | 31.9x / 23.6x |
+| =NonlinearFeeSplit= | finance/clearing | 604.89 ms | 28.87 ms | 22.48 ms | 0.41 ms / 0.10 ms | 21.0x / 26.9x |
+| *3-Spec Aggregate* | *All Domains* | *1,819.82 ms* | *138.40 ms* | *83.32 ms* | *< 1.0 ms* | *13.1x / 21.8x* |
+
+From a Lean 4 host driving =LeanPoo.Quint.Bridge.QuintBridgeSession.withSession=
+(=bun-1.3.11= persistent worker, native nested =Lean.Data.Json=):
+
+- First spec (=LockProto=, cold JIT + parse + audit + sim + ITF diff): *84 ms*
+- Warm spec (=CapLife=, full closed loop including violation trace & 5 diffs): *23 ms* (~26x faster than CLI)
+
+* Build and Usage
+:PROPERTIES:
+:CUSTOM_ID: usage
+:END:
+
+#+BEGIN_SRC sh
+# Build `libLeanPoo_LeanPoo.{dylib,so}` + `libLeanPooCAbi.{dylib,so}`
+just build-ffi
+
+# Run the live cross-domain CLI vs Zero-CLI benchmark
+just bench-quint-zero-cli
+#+END_SRC
+
+* Unified Multi-Backend Orchestration (=LeanPoo.Quint.Orchestrator=)
+:PROPERTIES:
+:CUSTOM_ID: quint-unified-orchestrator
+:END:
+
+[[file:../LeanPoo/Quint/Orchestrator.lean][LeanPoo.Quint.Orchestrator]] provides
+a single domain-agnostic scheduling algebra and runtime executor unifying:
+
+- =zero-cli-ts= and =zero-cli-rust= (Stage 1 in-memory Zero-CLI simulation + IR
+  audit + ITF witness synthesis via =QuintBridgeSession=)
+- =tlc= (explicit-state exhaustive escalation, automatically selected over
+  Apalache SMT on nonlinear integer arithmetic — proved in
+  =plan_respects_nonlinear_no_smt= with =0 sorryAx=)
+- =apalache= (symbolic BMC escalation with optional persistent server endpoint)
+- Early-exit short-circuiting (=early_exit_stops_after_violation=): once Stage 1
+  produces a verified ITF counterexample witness, downstream exhaustive stages
+  are skipped immediately (=0 ms=).
+- Direct C11 FFI planner: =leanpoo_cabi_quint_plan_orchestration=
+  ([[file:../include/leanpoo_quint_ffi.h][leanpoo_quint_ffi.h]],
+  [[file:../ffi/quint_bridge.mjs][quint_bridge.mjs]] =ffi.planOrchestration=)
+  exposes deterministic multi-backend plans to Scheme, Bun, Python, and Rust
+  hosts in 3–12 ms.

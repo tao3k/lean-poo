@@ -1,0 +1,252 @@
+#+TITLE: Track VII: Delegation Attenuation, Recovery Persistence & Rely-Guarantee
+#+SUBTITLE: Transitive Revocation, Hierarchical Sub-Budgets, Fail-Closed Quarantine, Compensable History & Shared-State Compositional Discharge
+#+CATEGORY: leanpoo-paper-research
+#+STARTUP: overview indent align
+#+OPTIONS: toc:2 num:t ^:nil
+#+PROPERTY: header-args :eval no
+#+LANGUAGE: en
+
+[[file:resources-fairness-and-delegation.org][← Track VI: Linear Resources, Fairness & Policy Equivalence]] · [[file:README.org][Paper Research Hub]] · [[file:quorum-leases-and-sagas.org][Next: Track VIII — Quorums, Leases & Pivot Sagas →]]
+
+#+begin_quote
+*Problem-Space Scope:* Tracks I–VI formalized single-component invariants,
+disjoint parallel products (=S1 × S2=), 2-trace non-interference, linear
+capabilities, windowed budgets, and behavioral policy equivalence. Across
+distributed authorization systems, long-running sagas, crash-recovery
+pipelines, and shared-ledger multi-agent protocols, three further foundational
+computer-science problem classes dominate industrial and academic research:
+(1) *hierarchical authority attenuation and transitive revocation* (blocking
+confused-deputy escalation, stale-child execution after ancestor revocation,
+and delegation-splitting quota bypasses); (2) *crash-recovery persistence,
+fail-closed quarantine, and history-preserving compensation* (ensuring partial
+failure or rollback cannot clear containment locks or erase audit history); and
+(3) *semantic Rely-Guarantee composition over shared mutable state* (discharging
+concurrent component interference modularly without circularity or whole-system
+re-proof).
+#+end_quote
+
+* Dimension XV: Hierarchical Attenuation & Transitive Revocation :dim15:delegation:
+:PROPERTIES:
+:CUSTOM_ID: dim-delegation-attenuation
+:END:
+
+** Academic & Industrial Problem Space
+Modern cloud, microservice, and autonomous-agent systems rarely execute with a
+single flat principal. Authority is delegated transitively across chains of
+intermediaries—from root owners to orchestrators, services, and sub-agents—each
+carrying narrower contextual caveats and sub-allocated resource limits.
+Foundational literature identifies three recurring failure modes across
+delegation chains:
+
+- Ambient Authority & the Confused Deputy ::
+  Dennis & Van Horn (CACM 1966) introduced unforgeable capabilities to replace
+  implicit process authority, and Hardy (ACM SIGOPS OSR 1988) formalized the
+  *Confused Deputy* problem: an intermediary holding broader ambient authority
+  is tricked by a lesser-privileged caller into mutating protected state.
+- Transitive Delegation Without Cascade Revocation ::
+  Lampson, Abadi, Burrows, and Wobber (ACM TOCS 1992) established the
+  "speaks-for" calculus of distributed delegation, Aura (LNCS 1603, 1999)
+  analyzed decentralized SPKI-style delegation certificate chains, and
+  Birgisson et al. (NDSS 2014, *Macaroons*) introduced chained-HMAC contextual
+  caveats that strictly *attenuate* authority along a delegation path. In
+  practice, however, revoking a root or intermediate delegation often leaves
+  cached leaf tokens valid unless authorization checks quantify over the full
+  reflexive-transitive lineage.
+- Sub-Allocation Splitting (Delegation Quota Bypass) ::
+  When a parent mandate delegates sub-budgets to multiple descendants, verifying
+  only each leaf's local ceiling allows a set of descendants—or a chain of
+  re-delegated children—to collectively exceed the root allocation unless every
+  descendant's cumulative spend is dominated by every ancestor's spend and
+  non-increasing cap.
+
+#+NAME: tbl:delegation-failure-modes
+#+CAPTION: Fundamental delegation-chain failure modes and algebraic countermeasures
+| Failure Mode | Academic Lineage | Algebraic Countermeasure | Core Kernel Guarantee |
+|--------------+------------------+--------------------------+-----------------------|
+| Confused-deputy / privilege amplification | Dennis & Van Horn (CACM'66), Hardy (OSR'88), Birgisson et al. (NDSS'14) | Monotone guard attenuation (=BusinessRefines=) + non-increasing =cap= | Descendant caps can never exceed initial ancestor cap |
+| Orphaned leaf after ancestor revocation | Lampson et al. (TOCS'92), Aura (LNCS'99) | =LineageOf= closure + =AncestorRevocationLaw= / =ancestorRevocationGuard= | Revoking any ancestor permanently blocks every descendant across arbitrary traces |
+| Delegation-splitting quota bypass | Birgisson et al. (NDSS'14), capability-budget systems | =HierarchicalBudgetLaw= / =hierarchicalBudgetGuard= | \(\text{spent}(s_1,\text{leaf}) \le \text{spent}(s_1,\text{anc}) \le \text{cap}(s_0,\text{anc})\) |
+
+** Minimal Orthogonal Abstractions: Lineage Revocation & Hierarchical Budgets
+=LeanPoo.Business.Modular= formalizes two domain-neutral abstractions
+parameterized over an arbitrary authority identifier type =AuthId : Type= and
+lineage relation =inLineage : State → AuthId → AuthId → Prop= (paired with a
+reusable inductive reflexive-transitive closure =LineageOf=):
+
+1. *=AncestorRevocationLaw spec invokedAuth inLineage isRevoked=* ::
+   Captures monotone revocation, monotone lineage membership, and the
+   authorization rule blocking any effect whose =invokedAuth= has a revoked
+   ancestor (instantiated via =ancestorRevocationGuard=).
+   - =blocks_descendant_trace=: once =isRevoked s0 anc= and
+     =inLineage s0 anc leaf=, NO step in ANY subsequent =AuthorizedTrace= can
+     invoke =leaf=.
+   - =revocation_cascade_trace=: if an intermediate state in =pre ++ post=
+     records =isRevoked sMid anc= with =inLineage sMid anc leaf=, every step in
+     =post= is provably prevented from invoking =leaf=.
+   - Transfers in O(1) across =BusinessRefines= and lifts onto
+     =RuntimeMonitor.enforceTrace=.
+2. *=HierarchicalBudgetLaw spec inLineage spent cap=* ::
+   Captures non-negative spend, non-increasing (attenuated) ceilings
+   (=cap s' a ≤ cap s a=), per-node cap compliance (=spent s a ≤ cap s a=),
+   and lineage dominance (=inLineage s anc leaf → spent s leaf ≤ spent s anc=).
+   - =descendant_bounded_by_initial_ancestor_cap=: across ANY =AuthorizedTrace=
+     from =s0= to =s1=, every descendant's final cumulative spend is bounded by
+     every ancestor's *initial* cap: =spent s1 leaf ≤ cap s0 anc=.
+   - =cap_nonIncreasingPotential=: unifies cap attenuation directly with
+     Track II's =NonIncreasingPotential=.
+   - Provides reusable =hierarchicalBudgetGuard=, O(1) =BusinessRefines=
+     transfer, and =RuntimeMonitor.enforceTrace= preservation.
+
+* Dimension XVI: Crash Recovery, Quarantine & Compensable History :dim16:recovery:
+:PROPERTIES:
+:CUSTOM_ID: dim-recovery-quarantine
+:END:
+
+** Academic & Industrial Problem Space
+Real-world workflows fail midway through execution, restart from durable logs,
+reconcile asynchronous state, and run compensating rollbacks. Classic database,
+distributed-systems, and process-algebra literature exposes two structural
+vulnerabilities whenever recovery and rollback interact with security controls:
+
+- Recovery & Replay Resurrection (Fail-Open Containment) ::
+  Gray (LNCS 1978, *Notes on Data Base Operating Systems*) and Mohan et al.
+  (ACM TODS 1992, *ARIES*) established write-ahead logging, repeating-history
+  redo, and undo recovery so crashes preserve transactional atomicity. Yet when
+  application-level containment controls (circuit breakers, quarantine flags,
+  incident freezes) are stored separately from or reset during reconciliation
+  replays, a crash-restart or recovery step silently clears quarantine and
+  re-enables restricted actions. Shapiro et al. (SSS 2011, *CRDTs*) showed that
+  making critical safety state a *monotone join-semilattice* eliminates
+  merge/recovery regressions structurally.
+- History-Erasing Rollbacks (Compensation Amnesia) ::
+  Butler, Hoare, and Ferreira (LNCS 3525, 2005, *A Trace Semantics for
+  Long-Running Transactions*) gave compensating transactions a rigorous trace
+  semantics: unlike database physical undo, a business compensation is a *new
+  forward semantic action* that restores an abstract business state (e.g.,
+  releasing reserved capacity) without rewriting history. Naive rollback
+  implementations that revert the entire state snapshot inadvertently erase
+  consumed nonces, rate-limit counters, or audit logs, reopening replay and
+  double-spend windows.
+
+#+NAME: tbl:recovery-failure-modes
+#+CAPTION: Crash-recovery and compensation failure modes mapped to general library laws
+| Failure Mode | Academic Lineage | Algebraic Countermeasure | Core Kernel Guarantee |
+|--------------+------------------+--------------------------+-----------------------|
+| Quarantine reset during recovery/reconciliation | Gray (LNCS'78), Mohan et al. (TODS'92), Shapiro et al. (SSS'11) | =QuarantineLaw= + =quarantineGuard= (forbid-dominant monotone latch) | =persists_trace= & =blocks_restricted_trace= across all steps |
+| Compensation erasing audit/nonce history | Butler, Hoare & Ferreira (LNCS 3525, 2005) | =CompensablePairLaw= (projected =obs= restoration + preorder =historyLe=) | =obs s2 = obs s0 ∧ historyLe s0 s2= (restores view without erasing history) |
+
+** Minimal Orthogonal Abstractions: Quarantine Persistence & Compensable Pairs
+=LeanPoo.Business.Modular= provides two compact, zero-axiom abstractions:
+
+1. *=QuarantineLaw spec isQuarantined isRestricted=* ::
+   Requires that =isQuarantined= is an irreversible monotone latch across every
+   authorized transition (including recovery and reconciliation steps) while
+   blocking every =isRestricted= effect (leaving non-restricted observational
+   or settlement-inspection effects unimpeded).
+   - =quarantineGuard= builds the exact forbid-style =SealedGuard= denying
+     =isQuarantined s ∧ isRestricted e=.
+   - =persists_trace=, =blocks_restricted_trace=, and
+     =entry_blocks_later_restricted= certify fail-closed containment over
+     arbitrary traces, transferring in O(1) under =BusinessRefines= and lifting
+     onto =RuntimeMonitor.enforceTrace=.
+2. *=CompensablePairLaw spec obs historyLe fwd comp=* ::
+   Decouples *reversible abstract state* (=obs : State → Obs=) from *monotone
+   durable history* (=historyLe : State → State → Prop=, reflexive-transitive
+   and preserved by every step).
+   - =pair_restores_obs_preserves_history=: any authorized =[fwd, comp]= pair
+     restores =obs s2 = obs s0= while guaranteeing =historyLe s0 s2=.
+   - =embedded_compensation_preserves_obs=: inside any arbitrary trace
+     =pre ++ [fwd, comp] ++ post=, the post-compensation observation equals the
+     pre-forward observation while end-to-end history monotonicity holds across
+     the entire trace.
+
+* Dimension XVII: Semantic Rely-Guarantee Over Shared State      :dim17:rely_guarantee:
+:PROPERTIES:
+:CUSTOM_ID: dim-rely-guarantee
+:END:
+
+** Academic & Industrial Problem Space
+Track IV's =BusinessSpec.product= composes independent subsystems over
+*disjoint* state spaces (=S1 × S2=), giving free bilateral non-interference.
+However, real production systems frequently compose concurrent actors or
+control planes that mutate *shared state* (=State=) via interleaved effects
+(=E1 ⊕ E2=)—for example, an execution engine and a risk/reconciliation daemon
+sharing a single authoritative ledger, or two protocol roles sharing a single
+account/escrow record.
+
+Decades of concurrency and formal-methods research address how to verify such
+shared-state compositions modularly without exponential product proofs:
+
+- Rely-Guarantee Reasoning ::
+  Jones (ACM TOPLAS 1983) introduced *rely* conditions (constraints on state
+  transitions performed by the environment) and *guarantee* conditions
+  (constraints on state transitions performed by the component itself),
+  replacing monolithic global proofs with local stability and step checks.
+- Modular Temporal & Assume-Guarantee Composition ::
+  Pnueli (1985) formulated modular temporal assume-guarantee specifications;
+  Abadi & Lamport (ACM TOPLAS 1993, 1995) resolved circularity soundness for
+  safety properties via compositional conjunction; and Alur & Henzinger (FMSD
+  1999) unified synchronous and asynchronous assume-guarantee composition in
+  *Reactive Modules*.
+- Automated Assumption Generation ::
+  Giannakopoulou, Păsăreanu, and Barringer (ASE 2002) and Cobleigh,
+  Giannakopoulou, and Păsăreanu (TACAS 2003) automated assumption synthesis
+  via \(L^*\) learning to eliminate manual environment engineering in finite
+  model checking—highlighting the value of keeping semantic rely/guarantee
+  predicates explicit and first-class in the specification language.
+
+** Minimal Orthogonal Abstraction: Semantic Rely-Guarantee Product
+Track III introduced string-level =openAssumptions= (\(A \setminus G\)) for
+architectural contract closure. =LeanPoo.Business.Modular= upgrades this to
+*kernel-checked semantic =Prop=-level Rely-Guarantee composition* over shared
+state =State=:
+
+- =RelyGuaranteeContract spec rely guar= ::
+  Verified *locally* on a single component =spec=:
+  1. =inv_stable_under_rely=: whenever =spec.protocol.inv s= and =rely s s'=,
+     =spec.protocol.inv s'= holds.
+  2. =step_satisfies_guar=: every authorized transition =s -[e]-> s'= of =spec=
+     from a valid state satisfies =guar s s'=.
+- =RelyGuaranteeDischarge rely1 guar1 rely2 guar2= ::
+  Verifies the two non-circular cross-component obligations:
+  =∀ s s', guar1 s s' → rely2 s s'= and =∀ s s', guar2 s s' → rely1 s s'=.
+- =BusinessSpec.composeRelyGuarantee spec1 spec2 c1 c2 hDisch= ::
+  Constructs the shared-state interleaved specification
+  =BusinessSpec State (E1 ⊕ E2)= with joint invariant
+  =fun s => spec1.protocol.inv s ∧ spec2.protocol.inv s=, discharging
+  =Protocol.preserved= automatically in O(1) without touching either component's
+  internal transition proofs!
+- Compositional Theorems ::
+  - =composeRelyGuarantee_trace_sound=: arbitrary interleaved
+    =AuthorizedTrace=s preserve =spec1.protocol.inv ∧ spec2.protocol.inv=.
+  - =composeRelyGuarantee_preserves_shared_preorder=: any reflexive-transitive
+    relation =R : State → State → Prop= implied by both =guar1= and =guar2=
+    holds end-to-end across arbitrary interleaved traces.
+  - =BusinessRefines.composeRelyGuarantee=: independent component refinements
+    lift functorially to the shared-state composition.
+  - =RuntimeMonitor.composeRelyGuarantee=: two certified component monitors
+    compose directly into a certified shared-state runtime monitor!
+
+* Open Frontiers Highlighted by Track VII                         :frontiers:
+:PROPERTIES:
+:CUSTOM_ID: track7-frontiers
+:END:
+
+1. *Dynamic Multi-Hop Revocation Latency & Eventual Consistency* ::
+   =AncestorRevocationLaw= certifies atomic lineage-consistent revocation over
+   authoritative state. In geo-distributed systems where revocation lists
+   propagate asynchronously across caches (cf. Zanzibar / Macaroons), bounding
+   the exact staleness window between root revocation and leaf enforcement
+   requires combining lineage laws with bounded-drift clock models.
+2. *Automated Rely/Guarantee Synthesis & Counterexample-Guided Strengthening* ::
+   =RelyGuaranteeContract= verifies user-supplied =rely=/=guar= predicates
+   constructively inside the Lean 4 kernel with zero SMT instability. Coupling
+   offline Quint counterexamples or \(L^*\)-style assumption learning (Cobleigh
+   et al. TACAS'03) to automatically propose candidate =rely=/=guar= invariants
+   for kernel certification remains an active synthesis frontier.
+3. *Nested Multi-Stage Compensable Sagas With Partial Rollback* ::
+   =CompensablePairLaw= formalizes single-pair forward/compensate restoration
+   with monotone history. Extending this algebra to dynamically branching
+   multi-stage compensation graphs (e.g., partial-commit trees where some
+   branches are non-compensable pivot steps) is an active distributed-workflow
+   verification frontier.

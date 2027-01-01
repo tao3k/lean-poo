@@ -448,27 +448,31 @@ def renderLiveReceiptsModule (ns : String) (spdxHeader : Bool)
   let entryNames := idents.map fun i => s!"{i}Entry"
   let subjThms := idents.map fun i => s!"{i}_subject_bound"
   let entryThms := idents.map fun i => s!"{i}_entry_admitted"
-  let subjProof :=
-    if subjThms.isEmpty then "  rfl"
-    else "  simp [allLiveSubjects, " ++ String.intercalate ", " subjThms ++ "]"
-  let entryProof :=
-    if entryThms.isEmpty then "  rfl"
-    else "  simp [allLiveEntries, " ++ String.intercalate ", " entryThms ++ "]"
+  let rec balList (xs : List String) : String :=
+    if xs.length <= 16 then "[ " ++ String.intercalate ", " xs ++ " ]"
+    else let m := xs.length / 2; s!"({balList (xs.take m)} ++ {balList (xs.drop m)})"
+  termination_by xs.length
+  decreasing_by all_goals (simp only [List.length_take, List.length_drop]; omega)
+  let rec balProof (ts : List String) : String :=
+    if ts.length <= 16 then ts.foldr (fun t a => s!"list_all_cons_true {t} ({a})") "list_all_nil_true"
+    else let m := ts.length / 2; s!"list_all_append_true ({balProof (ts.take m)}) ({balProof (ts.drop m)})"
+  termination_by ts.length
+  decreasing_by all_goals (simp only [List.length_take, List.length_drop]; omega)
   let summary :=
     [ ""
     , "def allLiveSubjects : List CodeSubject :="
-    , "  [ " ++ String.intercalate ", " subjNames ++ " ]"
+    , "  " ++ balList subjNames
     , ""
     , "def allLiveEntries : List CodeBoundEntry :="
-    , "  [ " ++ String.intercalate ", " entryNames ++ " ]"
+    , "  " ++ balList entryNames
     , ""
     , "theorem all_live_subjects_bound :"
-    , "    allLiveSubjects.all CodeSubject.boundToRealCode = true := by"
-    , subjProof
+    , "    allLiveSubjects.all CodeSubject.boundToRealCode = true :="
+    , "  " ++ balProof subjThms
     , ""
     , "theorem all_live_entries_admitted :"
-    , "    allLiveEntries.all CodeBoundEntry.admitted = true := by"
-    , entryProof
+    , "    allLiveEntries.all CodeBoundEntry.admitted = true :="
+    , "  " ++ balProof entryThms
     , ""
     , s!"end {ns}"
     , "" ]

@@ -1,0 +1,270 @@
+#+TITLE: Scientific Foundation & Formal Metatheory of the POO-Based Declarative DSL
+#+SUBTITLE: Kernel-Checked Algebraic Laws, Trace Simulation, Zero-Brittleness & Prolog Forward–Backward Duality
+#+CATEGORY: leanpoo-business
+#+STARTUP: overview indent align
+#+OPTIONS: toc:2 num:t ^:nil
+#+PROPERTY: header-args :eval no
+#+LANGUAGE: en
+
+[[file:lean-prolog-dsl.org][← Lean-Prolog DSL]] · [[file:README.org][Business Hub]] · [[file:amplification-pipeline.org][Next: Vulnerability Amplification Pipeline →]]
+
+#+begin_quote
+*Scientific Mandate:* A verification DSL must never ask users to trust its
+elegance on faith. Every claimed advantage of our prototype-oriented
+Lean-Prolog DSL—order-independence, non-bypassability, zero-brittleness proof
+reuse, exact forward–backward duality, and non-vacuity—is *formally proved
+inside the Lean 4 kernel* in
+[[file:../../LeanPoo/Business/Metatheory.lean][LeanPoo/Business/Metatheory.lean]]
+and axiom-audited in
+[[file:../../Tests/BusinessMetatheory.lean][Tests/BusinessMetatheory.lean]]
+(=0 sorryAx=, =0 native_decide=, zero SMT).
+#+end_quote
+
+* Five Pillars of the DSL's Scientific Advantage               :theory:kernel:
+:PROPERTIES:
+:CUSTOM_ID: scientific-pillars
+:MODULE:    LeanPoo/Business/Metatheory.lean
+:AUDIT:     Tests/BusinessMetatheory.lean
+:END:
+
+Why does a *POO-based declarative Horn-clause DSL* fundamentally outperform
+both imperative OOP+SMT verifiers (Dafny) and ad-hoc rule engines? Because its
+semantics satisfies five machine-checked mathematical invariants:
+
+1. *Behavioral Refinement Preorder & Trace Simulation* ([[#refinement-preorder][§2]]) ::
+   Every declarative policy layer induces a formal behavioral refinement
+   \(C \sqsubseteq P\), guaranteeing trace inclusion and O(1) transfer of
+   /all/ safety properties while making Liskov precondition weakening
+   mathematically unprovable.
+2. *Zero-Brittleness Conservative Extension* ([[#conservative-extension][§3]]) ::
+   Arbitrary finite stacks of =sealed_guard:=, =idempotency:=, =threat:=, and
+   =contract:= clauses preserve =protocol.inv= and =protocol.transition=
+   *definitionally identically*, proving immunity to solver butterfly effects
+   during rapid business policy evolution.
+3. *Bounded Meet-Semilattice of Horn-Clause Guards* ([[#semilattice-laws][§4]]) ::
+   Unlike imperative OOP method overrides (where inheritance order silently
+   alters semantics), =sealed_rule= composition is *commutative*, *associative*,
+   and *idempotent*, with exact identity (\(\top\)) and absorber (\(\bot\))
+   elements—eliminating override-order hazards completely.
+4. *Prolog Forward–Backward Logical Duality* ([[#prolog-duality][§5]]) ::
+   Forward Lean-kernel invariant proofs and backward goal-directed Prolog
+   resolution (=refuteBusinessThreats= from =threat_query ?-=) are *exact
+   logical duals*: a forward proof precludes any backward refutation, and any
+   backward refutation constructively disproves the existence of /any/
+   inductive safety invariant—eliminating spurious counterexamples (=dafny#1628=).
+5. *Constructive Non-Vacuity* ([[#non-vacuity][§6]]) ::
+   Proves by explicit witness that =business_refine= specs do not achieve
+   "safety" by collapsing =authorized= to =False=: they simultaneously admit
+   valid transactions and reject forbidden ones.
+
+* Behavioral Refinement Preorder & Trace Simulation       :theory:simulation:
+:PROPERTIES:
+:CUSTOM_ID: refinement-preorder
+:THEOREMS:  BusinessRefines.refl, BusinessRefines.trans, BusinessRefines.trace_inclusion, BusinessRefines.transfers_trace_property, BusinessRefines.cannot_bypass_parent_sealedGuards
+:AXIOMS:    0 axioms (pure constructive type theory)
+:END:
+
+We formalize policy specialization as a four-part behavioral preorder
+\(C \sqsubseteq P\) (=BusinessRefines child parent=):
+
+#+NAME: src:business-refines
+#+CAPTION: Behavioral refinement preorder =BusinessRefines= (=LeanPoo/Business/Metatheory.lean=)
+#+begin_src lean
+structure BusinessRefines {State Effect : Type}
+    (child parent : BusinessSpec State Effect) : Prop where
+  inv_implies     : ∀ s, child.protocol.inv s → parent.protocol.inv s
+  auth_antitone   : ∀ s e, child.protocol.authorized s e → parent.protocol.authorized s e
+  trans_antitone  : ∀ s e s',
+    child.protocol.transition s e s' → parent.protocol.transition s e s'
+  threat_monotone : ∀ s,
+    parent.anyThreatActive s = true → child.anyThreatActive s = true
+#+end_src
+
+Notice the contravariant/covariant symmetry of this order:
+- *Admissible behavior is antitone* (=auth_antitone=, =trans_antitone=): a child
+  prototype may only /narrow/ what transitions are permitted.
+- *Adversarial vigilance is monotone* (=threat_monotone=): a child prototype
+  must /preserve or expand/ every parent red-team oracle (=$appendOnly=).
+
+Three zero-axiom theorems follow immediately:
+
+- =BusinessRefines.trace_inclusion= (Trace Simulation) ::
+  Every finite =AuthorizedTrace= admissible in =child= is a valid
+  =AuthorizedTrace= in =parent=.
+- =BusinessRefines.transfers_trace_property= (Universal O(1) Safety Transfer) ::
+  For /any/ trace predicate \(P(s_0, \tau, s_1)\), if =parent= satisfies \(P\)
+  on all traces, then =child= satisfies \(P\) on all traces in one line—zero
+  re-proof of base transitions.
+- =BusinessRefines.cannot_bypass_parent_sealedGuards= (Anti-Liskov Seal) ::
+  If \(C \sqsubseteq P\) and =parent.isSealedConsistent=, then every authorized
+  step of =child= satisfies =allSealedGuardsHold parent.sealedGuards=. Liskov
+  precondition weakening is structurally impossible across arbitrary refinement
+  depth.
+
+* Zero-Brittleness Conservative Extension              :theory:conservativity:
+:PROPERTIES:
+:CUSTOM_ID: conservative-extension
+:THEOREMS:  stackBusinessMixins_refines, stackBusinessMixins_conservative
+:AXIOMS:    0 axioms (pure constructive type theory)
+:END:
+
+We classify every DSL mixin into two formal families:
+
+- =PolicyMixin m= ::
+  Every application refines its inherited prototype regardless of late-bound
+  =self= (\(\forall \text{self}, \text{inh}.\; m\;\text{self}\;\text{inh} \sqsubseteq \text{inh}\)).
+  Includes all six combinators (=withSealedGuard=, =withIdempotency=,
+  =withThreat=, =withAssumeGuarantee=, =withConservation=, =withStrengthenedInv=).
+- =ConservativeMixin m= ::
+  A =PolicyMixin= that additionally preserves =protocol.inv= and
+  =protocol.transition= *identically* and preserves =isSealedConsistent=.
+  Includes every clause of =business_refine= (=sealed_guard:=, =idempotency:=,
+  =threat:=, =contract:=).
+
+#+NAME: src:conservative-extension
+#+CAPTION: Zero-Brittleness Conservative Extension Theorem (=LeanPoo/Business/Metatheory.lean=)
+#+begin_src lean
+theorem stackBusinessMixins_conservative {State Effect : Type}
+    (ms : List (BusinessMixin State Effect))
+    (hMs : ∀ m, m ∈ ms → ConservativeMixin m)
+    (base : BusinessSpec State Effect) :
+    BusinessRefines (stackBusinessMixins ms base) base ∧
+      (stackBusinessMixins ms base).protocol.inv = base.protocol.inv ∧
+      (stackBusinessMixins ms base).protocol.transition = base.protocol.transition ∧
+      (base.isSealedConsistent → (stackBusinessMixins ms base).isSealedConsistent)
+#+end_src
+
+#+begin_important
+*Scientific Meaning (Eliminating the Z3 Butterfly Effect):*
+In SMT-first verifiers ([[file:dafny-pain-points.org::#brittleness][dafny#2354, #5534]]),
+adding a new compliance guard injects fresh axioms into the global SMT context,
+risking timeouts on previously passing invariants. Theorem
+=stackBusinessMixins_conservative= proves mathematically that composing /any/
+finite number of declarative =business_refine= clauses leaves the base invariant
+and transition relation untouched—so existing proofs cannot regress.
+#+end_important
+
+* Bounded Meet-Semilattice of Horn-Clause =sealed_rule=s  :algebra:semilattice:
+:PROPERTIES:
+:CUSTOM_ID: semilattice-laws
+:THEOREMS:  sealedGuard_comm, sealedGuard_assoc, sealedGuard_idem, sealedGuard_top_identity, sealedGuard_bottom_absorbs, sealed_rule_horn_conjunction_eq, business_refine_sealed_guard_order_independent
+:AXIOMS:    0 axioms (pure constructive type theory)
+:END:
+
+A classic weakness of imperative OOP mixins is *override-order fragility*:
+composing mixin \(A\) over \(B\) silently differs from composing \(B\) over
+\(A\). Because =sealed_rule= guards compile to conjunctive Horn premises under
+=Protocol.guardMixin=, authorization semantics forms a *bounded meet-semilattice*:
+
+#+NAME: tbl:semilattice-laws
+#+CAPTION: Kernel-proved algebraic laws of declarative =sealed_rule= composition
+| Algebraic Law | Mathematical Statement (on =authorized s e=) | Lean 4 Kernel Theorem | Axioms |
+|---------------+----------------------------------------------+-----------------------+--------|
+| Commutativity | \((B \oplus g_1 \oplus g_2) \iff (B \oplus g_2 \oplus g_1)\) | =sealedGuard_comm= & =business_refine_sealed_guard_order_independent= | *none* |
+| Associativity | \((g_1 \oplus (g_2 \oplus g_3)) \iff ((g_1 \oplus g_2) \oplus g_3)\) | =sealedGuard_assoc= | *none* |
+| Idempotence | \((B \oplus g \oplus g) \iff (B \oplus g)\) | =sealedGuard_idem= | *none* |
+| Top Identity (\(\top\)) | \((B \oplus (\texttt{:- True})) \iff B\) | =sealedGuard_top_identity= | *none* |
+| Bottom Absorber (\(\bot\)) | \((B \oplus (\texttt{:- False})) \iff \bot\) | =sealedGuard_bottom_absorbs= | *none* |
+| Exact Desugaring | \((\texttt{sealed\_rule :- } P_1; P_2; P_3) \iff P_1 \wedge P_2 \wedge P_3\) | =sealed_rule_horn_conjunction_eq= | *none* |
+
+#+begin_tip
+*Engineering Consequence:* Security, legal, risk, and regional teams can author
+=sealed_rule= policies independently and merge them into =business_refine= in
+/any/ order without merge conflicts altering security semantics, and duplicating
+a shared compliance rule across two teams is provably a no-op (=sealedGuard_idem=).
+#+end_tip
+
+* Prolog Forward–Backward Duality Theorem                     :prolog:duality:
+:PROPERTIES:
+:CUSTOM_ID: prolog-duality
+:THEOREMS:  backwardAligned_reachable_inv, prolog_duality_proof_precludes_refutation, prolog_duality_refutation_precludes_inductive_inv, prolog_duality_refinement_preserves_nonrefutability
+:AXIOMS:    propext, Quot.sound (0 sorryAx, 0 native_decide, 0 Classical.choice)
+:END:
+
+Why does pairing Horn-clause guards (=:-=) with Prolog goal queries (=?-=) form
+a unified scientific calculus rather than two bolted-together tools? Because
+when a finite/executable =BackwardSystem= is aligned with a =BusinessSpec=
+(=BackwardAligned spec sys=), forward kernel proof and backward goal-directed
+resolution satisfy three exact duality theorems:
+
+#+NAME: src:prolog-duality
+#+CAPTION: Prolog Forward–Backward Duality Theorems (=LeanPoo/Business/Metatheory.lean=)
+#+begin_src lean
+-- Duality I (Consistency): Forward kernel proof precludes ANY backward refutation.
+theorem prolog_duality_proof_precludes_refutation {S A : Type} [DecidableEq S]
+    (spec : BusinessSpec S A) (sys : BackwardSystem S A)
+    (hAlign : BackwardAligned spec sys)
+    (hSafe : ∀ s, spec.protocol.inv s → spec.anyThreatActive s = false)
+    (states : List S) (maxDepth maxExpanded : Nat) (tr : AttackTrace S A) :
+    refuteBusinessThreats spec sys states maxDepth maxExpanded ≠ .refuted tr
+
+-- Duality II (Zero Spurious Counterexamples): Backward refutation proves NO
+-- inductive invariant separating init from threat_query `?-` can exist.
+theorem prolog_duality_refutation_precludes_inductive_inv {S A : Type} [DecidableEq S]
+    (spec : BusinessSpec S A) (sys : BackwardSystem S A)
+    (states : List S) (maxDepth maxExpanded : Nat) (tr : AttackTrace S A)
+    (hRefuted : refuteBusinessThreats spec sys states maxDepth maxExpanded = .refuted tr) :
+    ¬ ∃ I : S → Prop,
+        (∀ s, sys.isInit s = true → I s) ∧
+        (∀ s a s', I s → sys.stepRel s a s' → I s') ∧
+        (∀ s, I s → spec.anyThreatActive s = false)
+
+-- Duality III (Refinement Inheritance): Non-refutability transfers across `BusinessRefines`.
+theorem prolog_duality_refinement_preserves_nonrefutability {S A : Type} [DecidableEq S]
+    {child parent : BusinessSpec S A} (sys : BackwardSystem S A)
+    (hRef : BusinessRefines child parent)
+    (hAlign : BackwardAligned child sys)
+    (hParentSafe : ∀ s, parent.protocol.inv s → child.anyThreatActive s = false)
+    (states : List S) (maxDepth maxExpanded : Nat) (tr : AttackTrace S A) :
+    refuteBusinessThreats child sys states maxDepth maxExpanded ≠ .refuted tr
+#+end_src
+
+- Duality I (Soundness / Consistency) ::
+  Rules out false alarms: once =spec.protocol.inv= is proved disjoint from
+  =threat_query ?-=, backward search can never emit a counterexample at any
+  depth.
+- Duality II (Completeness of Refutation / Zero Spurious Counterexamples) ::
+  Directly resolves [[file:dafny-pain-points.org::#spurious-counterexamples][dafny#1628]]:
+  whenever =refuteBusinessThreats= yields =.refuted tr=, the failure is a
+  *mathematical impossibility theorem* against /every/ possible inductive
+  invariant—never an artifact of SMT incompleteness or quantifier triggers.
+- Duality III (Compositional Preservation) ::
+  Refining a safe specification via =business_refine= preserves non-refutability
+  automatically.
+
+* Constructive Non-Vacuity & Separation Witness               :theory:vacuity:
+:PROPERTIES:
+:CUSTOM_ID: non-vacuity
+:THEOREMS:  dsl_non_vacuity_witness
+:END:
+
+A degenerate verification framework can vacuously satisfy every safety theorem
+by setting =authorized := fun _ _ => False=. Theorem =dsl_non_vacuity_witness=
+constructs a concrete =business_refine= prototype (=nonVacuousSpec=) and proves
+simultaneously:
+
+1. *Liveness / Admissibility:* \(\exists s, e.\; \text{authorized}\; s\; e\) (specifically \((0, 3)\) is admitted);
+2. *Discrimination / Enforcement:* \(\exists s, e.\; \neg \text{authorized}\; s\; e\) (specifically \((0, 8)\) is rejected by the Horn guard);
+3. *Sealed Consistency:* =nonVacuousSpec.isSealedConsistent=;
+4. *Unbounded Trace Safety:* every finite authorized trace preserves =inv=.
+
+* Complete Kernel Axiom Audit [18/18]                            :audit:kernel:
+:PROPERTIES:
+:CUSTOM_ID: axiom-audit
+:TEST:      Tests/BusinessMetatheory.lean
+:END:
+
+All 18 metatheorems and concrete Order Settlement instantiations are audited by
+=#print axioms= in [[file:../../Tests/BusinessMetatheory.lean][Tests/BusinessMetatheory.lean]]:
+
+#+NAME: tbl:axiom-audit
+#+CAPTION: Machine-checked axiom audit of =LeanPoo.Business.Metatheory= (=0 sorryAx=, =0 native_decide=)
+| Group | Theorems Audited | Axiom Dependencies | Verified |
+|-------+------------------+--------------------+----------|
+| Refinement & Simulation | =trace_inclusion=, =transfers_trace_property=, =cannot_bypass_parent_sealedGuards= | *none* (0 axioms) | [X] |
+| Conservativity | =stackBusinessMixins_refines=, =stackBusinessMixins_conservative= | *none* (0 axioms) | [X] |
+| Meet-Semilattice & Desugaring | =sealedGuard_comm=, =assoc=, =idem=, =top_identity=, =bottom_absorbs=, =sealed_rule_horn_conjunction_eq=, =business_refine_sealed_guard_order_independent= | *none* (0 axioms) | [X] |
+| Prolog Forward–Backward Duality | =prolog_duality_proof_precludes_refutation=, =refutation_precludes_inductive_inv=, =refinement_preserves_nonrefutability= | =[propext, Quot.sound]= | [X] |
+| Non-Vacuity & Concrete Checks | =dsl_non_vacuity_witness=, =orderPolicyStack_conservative=, =orderGuards_commute= | =[propext, Quot.sound]= (+ =Classical.choice= on =omega= witness) | [X] |
+
+[[file:lean-prolog-dsl.org][← Lean-Prolog DSL]] · [[file:README.org][Business Hub]] · [[file:amplification-pipeline.org][Next: Vulnerability Amplification Pipeline →]]

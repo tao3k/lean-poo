@@ -1,0 +1,59 @@
+#+TITLE: LeanPoo Complex Business Verification Examples
+#+SUBTITLE: Decoupled Lake Consumer Package for Hard Real-World Failure Classes
+#+CATEGORY: lean-poo-business-examples
+#+STARTUP: overview indent
+#+OPTIONS: toc:2 num:nil ^:{}
+
+* Package Decoupling Guarantee
+:PROPERTIES:
+:CUSTOM_ID: examples-business-decoupling
+:END:
+
+This directory is an *independent Lake package* ([[file:lakefile.toml][lakefile.toml]]) that
+consumes ~LeanPoo~ from outside via ~[[require]] name = "LeanPoo" path = "../.."~.
+
+#+begin_important
+Downstream users who add ~LeanPoo~ through Lake (~defaultTargets = ["LeanPoo"]~)
+*never* pull in, parse, or compile ~Examples/Business/~.  All core tests under
+~Tests/~ are likewise strictly decoupled from ~Examples/Business/~.
+#+end_important
+
+Run the entire decoupled business suite using Lake's native incremental cache:
+
+#+begin_src sh
+cd Examples/Business && lake build
+# or from repo root:
+just check-business-examples
+#+end_src
+
+* Complex Case Inventory (GitHub-Issue Lineage)
+:PROPERTIES:
+:CUSTOM_ID: examples-business-inventory
+:END:
+
+Only non-trivial, real-world failure classes that break, hang, or expose
+unsoundness in SMT-first verifiers are maintained here; every ergonomic or
+expressive gap uncovered while formalizing these cases is fed back directly into
+~LeanPoo/Business/~.
+
+#+NAME: tbl:complex-cases
+#+CAPTION: Complex business verification cases and the upstream verifier failure classes they address
+| Module | Real-World Failure Class | Upstream Issue Lineage | Core Library Feedback Promoted |
+|--------+--------------------------+------------------------+--------------------------------|
+| [[file:TenantIsolationAndLiveness.lean][TenantIsolationAndLiveness.lean]] | Cross-tenant confidentiality & error-oracle leakage (BOLA/BOPLA), layered internal stuttering steps, over-constrained escrow deadlock, partial-observation production log auditing | Information-flow unwinding (S&P'82, JCS'09, JCS'10), constructive liveness (TOPLAS'82, POPL'18), stuttering simulation (TCS'91, I&C'95), partial trace validation | ~SimulationRefines~, ~StepNonInterference~ / ~RelationalNonInterference~, ~AuthIndistinguishable~, ~MonotoneProjection~, ~WellFoundedProgress~, ~validateObservedTrace~ |
+| [[file:ComposedWorkflowAndMonitor.lean][ComposedWorkflowAndMonitor.lean]] | Multi-service saga interleaving & compensating rollback, cross-service reordering, adversarial stream suppression & trace log conformance | Distributed sagas, reactive module composition, effect commutativity, runtime enforcement & trace validation | ~BusinessSpec.product~, ~BusinessRefines.product~, ~ObservationalCommutes~ / ~DiamondCommutes~, ~RuntimeMonitor~ / ~enforceTrace~ / ~validateTrace~ |
+| [[file:CrossPartyCheckoutAndOracle.lean][CrossPartyCheckoutAndOracle.lean]] | Multi-party receipt substitution, stale-snapshot concurrent debit, valuation drift envelope, open assume–guarantee frontier | Cross-boundary alignment, weak-isolation races, quantitative bounds, TCB boundary gap | ~ObservationLaw~ (~agreement~, ~boundedDiff~), ~TracePotentialBound~, ~forbid_rule~, ~openAssumptions~ |
+| [[file:NonlinearClearing.lean][NonlinearClearing.lean]] | Nonlinear bps splits, pro-rata dust leak, 2-trace flash-split rounding arbitrage | ~dafny#1248~, ~#1764~, ~#4760~, ~#6158~, ~#1628~ | ~exactBasisPointSplit~, ~ceilDiv_subadditive~, ~proRataDustDistribution_conserved~, ~conservation:~ |
+| [[file:DeepPolicyEscrow.lean][DeepPolicyEscrow.lean]] | 5-layer multi-tenant escrow, Dynamic Frames explosion, trait/autocontracts bugs, 3-step post-release drain | ~dafny#1152~, ~#7125~, ~#7126~, ~#5840~, ~#2354~, ~#5102~, ~#1628~ | ~withLifecycle~, ~withLifecycle_terminal_irreversible~, ~lifecycle:~, ~SliceNonInterference~, ~transfers_twoTrace_property~ |
+| [[file:OrderSettlement.lean][OrderSettlement.lean]] | 5-vector cross-service settlement regression (Liskov bypass, replay, rounding drain, split arbitrage, gateway gap) | ~dafny#5840~, ~#1628~, ~#4482~, ~#1248~ | ~business_refine~, ~sealed_rule~, ~threat_query~, ~economic_law~, ~strictNonSmtQuintProfile~ |
+
+#+begin_note
+~LeanPoo~ is maintained strictly as a general-purpose verification library
+(interfaces, algebraic combinators, metatheory, and core unit tests under
+~Tests/~). Vertical-industry domain policies and financial-services workflows
+belong in downstream consumer repositories such as ~hardenedlinux/cedar-poo-spec~
+(e.g., ~CedarPooSpec/Vertical/FinancialServices/~), while computer-engineering
+and systems formal verification subdomains (such as Linux kernel capability
+lifecycle, consensus fencing, and lock-ordering deadlock freedom) live in the
+sibling ~deterministic-engineering~ repository.
+#+end_note

@@ -1,0 +1,193 @@
+#+TITLE: Empirical Analysis of Dafny Pain Points
+#+SUBTITLE: Why Imperative OOP + SMT-First Verification Struggles on Evolving Business Logic
+#+CATEGORY: leanpoo-business
+#+STARTUP: overview indent align
+#+OPTIONS: toc:2 num:t ^:nil
+#+PROPERTY: header-args :eval no
+#+LANGUAGE: en
+
+[[file:README.org][← Business Hub]] · [[file:interface-design.org][Next: Interface & Prototype Design →]]
+
+#+begin_quote
+*Scope & Methodology:* Every failure mode below is documented directly in open
+issues of the [[https://github.com/dafny-lang/dafny/issues][dafny-lang/dafny]] repository and production verification
+postmortems. These are not incidental bugs—they are /structural consequences/ of
+coupling *mutable imperative heaps* with *SMT-first (Z3) proof obligations*.
+#+end_quote
+
+* Verification Brittleness & the Z3 Butterfly Effect         :dafny:empirical:
+:PROPERTIES:
+:CUSTOM_ID: brittleness
+:EVIDENCE:  dafny#2354, dafny#5102, dafny#5259, dafny#5261, dafny#5253, dafny#5534, dafny#3758
+:END:
+
+In Dafny, every =requires=, =ensures=, =invariant=, and frame condition lowers
+through Boogie into Z3 SMT queries. Because E-matching and SMT search heuristics
+depend sensitively on the global axiom pool:
+
+- Solver Non-Monotonicity ::
+  Renaming a local variable, reordering clauses, importing a standard-library
+  module[fn:dafny-5534], or upgrading Dafny/Z3[fn:dafny-3758] can abruptly turn
+  a sub-second proof into an unexplained timeout[fn:dafny-2354].
+- Statistical Verification Tooling Required ::
+  Brittleness is sufficiently pervasive that Dafny tracks dedicated CLI
+  statistical measurement (running multiple randomized seeds and measuring
+  relative standard deviation)[fn:dafny-5102] alongside proof-dependency
+  diagnostics[fn:dafny-5259].
+
+#+begin_warning
+For business logic—where pricing rules, fee splits, risk limits, and regional
+compliance policies evolve every sprint—global solver sensitivity turns routine
+policy additions into unpredictable CI outages. See
+[[file:dsl-metatheory.org::#conservative-extension][Zero-Brittleness Conservative Extension]]
+for how =LeanPoo.Business= eliminates this structurally.
+#+end_warning
+
+* Quantifier Matching Loops, Nonlinear Arithmetic & TCB Soundness :dafny:smt:
+:PROPERTIES:
+:CUSTOM_ID: quantifier-loops
+:EVIDENCE:  dafny#1764, dafny#1248, dafny#4760, dafny#5272, dafny#6158
+:END:
+
+Financial and e-commerce rules routinely combine proportional discounts,
+division/remainder fee splits, and universal quantifiers over account maps.
+These sit squarely in Z3's undecidable/fragile regime:
+
+- Trigger Engineering & Matching Loops ::
+  Authors must hand-tune ={:trigger ...}= annotations, insert dummy lemma calls
+  to nudge function unfolding, or profile hangs with external tools when type
+  conversions or prelude associativity axioms trigger infinite instantiation
+  loops[fn:dafny-1764][fn:dafny-1248].
+- Nonlinear Arithmetic & Opacity Cliffs ::
+  Multiplying or dividing symbolic variables frequently stalls Z3 or triggers
+  Boogie translation crashes and opacity-flag regressions[fn:dafny-4760][fn:dafny-5272].
+- Large Proof TCB (Boogie + Z3) ::
+  Because Dafny does not emit independent kernel-checkable proof terms,
+  translation bugs in Boogie or Z3 sit directly inside the soundness trusted
+  computing base—and can silently prove =false=[fn:dafny-6158].
+
+* Dynamic Frames (=Repr= / =reads= / =modifies=) & Trait Soundness :dafny:oop:
+:PROPERTIES:
+:CUSTOM_ID: dynamic-frames
+:EVIDENCE:  dafny#1152, dafny#377, dafny#4489, dafny#3823, dafny#4056, dafny#7125, dafny#7126, dafny#5840, dafny#1588
+:END:
+
+Because Dafny models objects over a mutable pointer heap, modular verification
+requires threading *Dynamic Frames* (=ghost var Repr: set<object>=,
+=Valid() reads this, Repr=, =modifies Repr=, =fresh(...)=) through every class,
+trait, and helper method:
+
+- Framing Boilerplate & Higher-Order Gaps ::
+  Omitting a nested object from =Repr= produces opaque downstream proof
+  failures; opaque read clauses, recursive reads, and lambdas expose recurring
+  framing inconsistencies[fn:dafny-1152][fn:dafny-377][fn:dafny-4489][fn:dafny-3823][fn:dafny-4056].
+- =:autocontracts= & Trait Inheritance Soundness Hazards ::
+  Shorthand automation attributes and dynamic trait dispatch have suffered
+  high-severity soundness bugs: skipping declared =Repr= checks[fn:dafny-7125],
+  synthesizing bodies for abstract trait =Valid()= predicates[fn:dafny-7126],
+  ignoring trait postconditions[fn:dafny-5840], and dynamic-dispatch termination
+  gaps[fn:dafny-1588].
+
+* Liskov Precondition Weakening vs Business Red Lines          :dafny:liskov:
+:PROPERTIES:
+:CUSTOM_ID: liskov-hazard
+:END:
+
+Standard OOP behavioral subtyping (Liskov Substitution Principle) permits a
+subclass or trait implementation to *weaken* =requires= preconditions. While
+appropriate for generic collection ADTs, precondition weakening is *actively
+hazardous* for business policy inheritance:
+
+#+begin_important
+If a base =OrderSettlement= trait enforces =requires amount <= RiskCeiling()=,
+a =VipOrderSettlement= override is legally allowed under Liskov subtyping to
+weaken that precondition to =requires isVip || amount <= RiskCeiling()=—silently
+opening a compliance bypass directly through the parent red line.
+#+end_important
+
+Business domains require the *dual* inheritance law for security, risk, and
+compliance guards: *conjunctive monotonicity* (=contract-and=), where child
+prototypes may only *strengthen* inherited constraints. See
+[[file:dsl-metatheory.org::#refinement-preorder][Structural Immunity to Liskov Precondition Weakening]].
+
+* Spurious Counterexamples & Missing Multi-Step / Hyperproperty Refutation :dafny:refutation:
+:PROPERTIES:
+:CUSTOM_ID: spurious-counterexamples
+:EVIDENCE:  dafny#1628, dafny#4482, dafny#6165, dafny#4006
+:END:
+
+When a verification condition fails in Dafny, Z3's single-method model
+extraction frequently yields incomplete, unstable, or *unproven* (spurious)
+counterexamples[fn:dafny-1628][fn:dafny-4482][fn:dafny-6165][fn:dafny-4006].
+
+Furthermore, the highest-impact business-logic vulnerabilities are rarely
+single-method postcondition violations; they fall into three structural classes:
+
+1. *Multi-step state-machine attack chains* (e.g., =pay → partial refund → replay same reqId → drain merchant balance=);
+2. *2-trace relational & economic hyperproperties* (e.g., splitting a 200 order into 100 + 100 to double-claim a flat threshold coupon, or permuting discount stacking order);
+3. *Cross-service Assume-Guarantee drift* (e.g., settlement assuming gateway authentication that the gateway never guarantees).
+
+* Architectural Resolution Matrix                                :comparison:
+:PROPERTIES:
+:CUSTOM_ID: resolution-matrix
+:END:
+
+#+NAME: tbl:dafny-resolutions
+#+CAPTION: Mapping Dafny structural pain points to kernel-verified =LeanPoo.Business= resolutions
+| Empirical Dafny Pain Point | Root Cause | =LeanPoo.Business= Structural Resolution | Proved Guarantee |
+|----------------------------+------------+------------------------------------------+------------------|
+| Z3 brittleness & butterfly effect[fn:dafny-2354][fn:dafny-5534] | Global SMT context sensitivity | Constructive Lean 4 kernel proofs + O(1) mixin reuse | [[file:dsl-metatheory.org::#conservative-extension][=stackBusinessMixins_conservative=]] |
+| Quantifier loops, nonlinear timeouts & TCB bugs[fn:dafny-1764][fn:dafny-6158] | Boogie/Z3 inside proof TCB | Kernel arithmetic (=omega=/induction) + non-SMT Quint =sim=/=tlc= | =0 sorryAx=, =includeApalache = false= |
+| Dynamic frames (=Repr=/=reads=/=modifies=)[fn:dafny-1152][fn:dafny-7125] | Mutable imperative pointer heap | Immutable functional records + auto-framed =QntSpec= | =QntSpec.frameVars_cover_all_vars= |
+| Liskov =requires= weakening & ignored traits[fn:dafny-5840] | Contravariant OOP preconditions | Conjunctive C4 =contract-and= (=withSealedGuard=) | [[file:dsl-metatheory.org::#refinement-preorder][=cannot_bypass_parent_sealedGuards=]] |
+| Unproven / spurious counterexamples[fn:dafny-1628][fn:dafny-4482] | Unverified SMT model extraction | Kernel-proved reverse BFS =AttackTrace= + =AlgorithmicRefutation= | [[file:dsl-metatheory.org::#prolog-duality][=prolog_duality_refutation_precludes_inductive_inv=]] |
+
+* Footnotes
+
+[fn:dafny-2354] [[https://github.com/dafny-lang/dafny/issues/2354][dafny#2354]]: /Brittle verification/.
+
+[fn:dafny-5102] [[https://github.com/dafny-lang/dafny/issues/5102][dafny#5102]]: /Enable Dafny CLI to measure brittleness using iterations and relative stddeviation/.
+
+[fn:dafny-5259] [[https://github.com/dafny-lang/dafny/issues/5259][dafny#5259]], [[https://github.com/dafny-lang/dafny/issues/5261][dafny#5261]], [[https://github.com/dafny-lang/dafny/issues/5253][dafny#5253]]: Brittleness diagnostics and proof-dependency warnings.
+
+[fn:dafny-5534] [[https://github.com/dafny-lang/dafny/issues/5534][dafny#5534]]: /Verification hang apparently caused by Std import/.
+
+[fn:dafny-3758] [[https://github.com/dafny-lang/dafny/issues/3758][dafny#3758]]: /Verification Regressions with Dafny 4.0/.
+
+[fn:dafny-1764] [[https://github.com/dafny-lang/dafny/issues/1764][dafny#1764]]: /Type conversion breaks matching loop detection/.
+
+[fn:dafny-1248] [[https://github.com/dafny-lang/dafny/issues/1248][dafny#1248]]: /Multiplicative associativity prelude axiom can cause matching loop/.
+
+[fn:dafny-4760] [[https://github.com/dafny-lang/dafny/issues/4760][dafny#4760]]: /Crash in Boogie when using disable-nonlinear-arithmetic/.
+
+[fn:dafny-5272] [[https://github.com/dafny-lang/dafny/issues/5272][dafny#5272]]: /Using --default-function-opacity=AutoRevealDependencies can perform badly/.
+
+[fn:dafny-6158] [[https://github.com/dafny-lang/dafny/issues/6158][dafny#6158]]: /Dafny proves false using some complicated loop invariants/.
+
+[fn:dafny-1152] [[https://github.com/dafny-lang/dafny/issues/1152][dafny#1152]]: /Framing not working well/.
+
+[fn:dafny-377] [[https://github.com/dafny-lang/dafny/issues/377][dafny#377]]: /Cannot prove simple facts about functions with opaque read clauses/.
+
+[fn:dafny-4489] [[https://github.com/dafny-lang/dafny/issues/4489][dafny#4489]]: /Reads and requires checks missing for higher-order function/.
+
+[fn:dafny-3823] [[https://github.com/dafny-lang/dafny/issues/3823][dafny#3823]]: /Inconsistency of reads frames in function and lambda function/.
+
+[fn:dafny-4056] [[https://github.com/dafny-lang/dafny/issues/4056][dafny#4056]]: /Framing problem with recursive reads-clause/.
+
+[fn:dafny-7125] [[https://github.com/dafny-lang/dafny/issues/7125][dafny#7125]]: /Soundness: {:autocontracts} does not check a Repr field that the class declares/.
+
+[fn:dafny-7126] [[https://github.com/dafny-lang/dafny/issues/7126][dafny#7126]]: /Soundness: {:autocontracts} gives a body to an abstract Valid() in a trait/.
+
+[fn:dafny-5840] [[https://github.com/dafny-lang/dafny/issues/5840][dafny#5840]]: /Trait postcondition ignored/.
+
+[fn:dafny-1588] [[https://github.com/dafny-lang/dafny/issues/1588][dafny#1588]]: /Termination of dynamic dispatch/.
+
+[fn:dafny-1628] [[https://github.com/dafny-lang/dafny/issues/1628][dafny#1628]]: /Feature request: proven counterexamples/.
+
+[fn:dafny-4482] [[https://github.com/dafny-lang/dafny/issues/4482][dafny#4482]]: /Unstable counterexample test/.
+
+[fn:dafny-6165] [[https://github.com/dafny-lang/dafny/issues/6165][dafny#6165]]: /Complex counterexample/.
+
+[fn:dafny-4006] [[https://github.com/dafny-lang/dafny/issues/4006][dafny#4006]]: /Test generation from counterexamples/.
+
+[[file:README.org][← Business Hub]] · [[file:interface-design.org][Next: Interface & Prototype Design →]]

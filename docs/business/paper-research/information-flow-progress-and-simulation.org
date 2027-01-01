@@ -1,0 +1,251 @@
+#+TITLE: Track V: Information Flow, Constructive Progress & Simulation Refinement
+#+SUBTITLE: Relational Non-Interference, Well-Founded Liveness, Stuttering Refinement & Partial-Observation Trace Conformance
+#+CATEGORY: leanpoo-paper-research
+#+STARTUP: overview indent align
+#+OPTIONS: toc:2 num:t ^:nil
+#+PROPERTY: header-args :eval no
+#+LANGUAGE: en
+
+[[file:composition-commutativity-and-conformance.org][← Track IV: Compositional Workflows & Conformance]] · [[file:README.org][Paper Research Hub]] · [[file:resources-fairness-and-delegation.org][Next: Track VI — Resources, Fairness & Policy Equivalence →]]
+
+#+begin_quote
+*Problem-Space Scope:* Tracks I–IV established single-trace safety, cross-party
+alignment, quantitative bounds, policy lattices, compositional products, effect
+commutativity, and full-state runtime monitors. Three deep structural challenges
+remain across real multi-tenant, long-lived, and layered business systems:
+(1) *end-to-end confidentiality and controlled release* (2-trace relational
+non-interference beyond single-trace slice isolation); (2) *progress and
+deadlock freedom* (ensuring valid workflows can always settle or compensate in
+bounded steps rather than deadlocking safely); and (3) *heterogeneous refinement
+and partial-observation conformance* (connecting abstract business models to
+richer concrete implementations with internal stuttering steps and projected
+production logs).
+#+end_quote
+
+* Dimension IX: Information-Flow Security & Relational Non-Interference :infoflow:
+:PROPERTIES:
+:CUSTOM_ID: relational-noninterference
+:DOMAIN:    Multi-Tenant APIs, Confidentiality, Controlled Declassification, BOLA/BOPLA
+:EVIDENCE:  Goguen & Meseguer (S&P'82), Zdancewic & Myers (CSFW'01), Sabelfeld & Myers (JSAC'03), Barthe et al. (CSFW'04), Sabelfeld & Sands (JCS'09), Clarkson & Schneider (JCS'10), OWASP API Top 10 (2023)
+:END:
+
+Access-control guards restrict *who may invoke an action*, but cannot by
+themselves rule out *implicit information leaks* or *cross-tenant state
+interference* once sensitive data enters business logic.
+
+** Academic Lineage & Industrial Failure Modes
+- *Non-Interference & Unwinding (Goguen & Meseguer, S&P 1982)* ::
+  Replaced ad-hoc access-matrix checks with an automaton-theoretic behavioral
+  definition of confidentiality: varying high-security inputs must produce zero
+  observable variation in low-security outputs. Crucially, Goguen and Meseguer
+  showed that global multi-trace non-interference reduces to local
+  *unwinding conditions* checked per single transition.
+- *Robust Declassification (Zdancewic & Myers, CSFW 2001)* ::
+  Demonstrated that real systems must deliberately downgrade selected values
+  (authentication verdicts, aggregate totals, clearing prices), and proved that
+  confidentiality depends structurally on *integrity*: untrusted actors must
+  not control /whether/ or /what/ sensitive state is released.
+- *Language-Based Information-Flow Security (Sabelfeld & Myers, JSAC 2003)* ::
+  Surveyed explicit and implicit information flows, showing how control-flow
+  branching on secret fields leaks sensitive data into public outputs even when
+  no secret value is directly copied.
+- *Self-Composition (Barthe, D'Argenio & Rezk, CSFW 2004)* ::
+  Reduced 2-trace non-interference to relational reasoning over paired
+  executions starting from low-equivalent initial states, decoupling
+  information-flow verification from rigid custom type systems.
+- *Dimensions and Principles of Declassification (Sabelfeld & Sands, JCS 2009)* ::
+  Unified controlled release along four orthogonal axes—/What/, /Who/, /Where/,
+  and /When/—and established *conservativity*: when no declassification occurs,
+  the policy must collapse cleanly to standard non-interference.
+- *Hyperproperties (Clarkson & Schneider, JCS 2010)* ::
+  Classified non-interference as a 2-safety *hyperproperty* (a property of sets
+  of traces rather than single traces), proving that no single-trace monitor or
+  single-state invariant alone can capture general confidentiality.
+- *Industrial Manifestations (OWASP API1:2023 BOLA & API3:2023 BOPLA)* ::
+  Multi-tenant cloud APIs repeatedly leak rival tenants' balances, order counts,
+  or existence status through object-ID manipulation (BOLA), over-broad response
+  projections (BOPLA), and differential authorization errors whose behavior
+  depends on confidential state.
+
+** Minimal Orthogonal Abstraction: Unwinding & 2-Trace Non-Interference
+Single-trace =SliceNonInterference= (Track II) certifies that disjoint effects
+do not mutate a projected slice along a single execution. To capture true
+confidentiality, implicit-flow freedom, and delimited release without adding
+domain-specific taint annotations, =LeanPoo.Business.Relational= introduces:
+
+- *Local Unwinding (=StepNonInterference spec obs isPublic=)* ::
+  Requires two local transition obligations over valid states:
+  1. Every non-public effect (=isPublic e = false=) preserves =obs s' = obs s=.
+  2. Every public effect (=isPublic e = true=) maps any two =obs=-equivalent
+     valid states (=obs s1 = obs s2=) to =obs=-equivalent post-states
+     (=obs s1' = obs s2'=).
+- *Global 2-Trace Hyperproperty (=RelationalNonInterference spec obs isPublic=)* ::
+  For any two =AuthorizedTrace=s starting from valid =obs=-equivalent states
+  whose public effect projections coincide (=trA.filter isPublic = trB.filter isPublic=),
+  the final states remain =obs=-equivalent (=obs a1 = obs b1=).
+- *Kernel Unwinding Theorem (=step_to_trace_nonInterference=)* ::
+  Proves inside Lean 4 that =StepNonInterference= implies
+  =RelationalNonInterference= across arbitrary trace lengths and arbitrary
+  interleavings of non-public steps.
+- *Delimited Release Without Extra Primitives* ::
+  Under Sabelfeld & Sands's /What/ dimension, permitting controlled release of a
+  designated expression =release : State → R= is simply instantiating
+  =obs' := fun s => (obs s, release s)=—requiring zero extra DSL keywords and
+  satisfying conservativity automatically when =release= is constant.
+- *Authorization-Oracle Indistinguishability (=AuthIndistinguishable=)* ::
+  Captures error-channel confidentiality: public effects receive identical
+  authorization decisions on =obs=-equivalent valid states, ruling out
+  existence-oracle and cross-tenant error-message leaks.
+- *O(1) Refinement & Monitor Preservation* ::
+  =BusinessRefines.preserves_relationalNonInterference= transfers 2-trace
+  confidentiality across arbitrary policy refinements without re-proving base
+  transitions, and =RuntimeMonitor.enforceTrace_preserves_relationalNonInterference=
+  lifts it directly onto monitored runtime execution.
+
+* Dimension X: Constructive Liveness, Progress & Monotone Progression :liveness:
+:PROPERTIES:
+:CUSTOM_ID: constructive-liveness
+:DOMAIN:    Escrow Settlement, Saga Compensation, Rate Windows, Deadlock Freedom
+:EVIDENCE:  Pnueli (FOCS'77), Owicki & Lamport (TOPLAS'82), Padon et al. (PLDI'16, POPL'18)
+:END:
+
+A specification that blocks every transition trivially satisfies every safety
+invariant and every conservation law. In real business workflows, *denial of
+progress*—funds permanently trapped in an escrow, an order stuck mid-saga with
+neither completion nor refund enabled, or a monotonic epoch/deadline check that
+regresses—is itself a critical business-logic vulnerability.
+
+** Academic Lineage & Industrial Failure Modes
+- *Temporal Logic of Programs (Pnueli, FOCS 1977)* ::
+  Formalized execution as a temporal sequence of states and separated *safety*
+  ("nothing bad happens") from *liveness* ("something good eventually happens").
+- *Proving Liveness Properties (Owicki & Lamport, TOPLAS 1982)* ::
+  Established the /leads-to/ (\(P \rightsquigarrow Q\)) proof methodology,
+  showing how invariants combine with well-founded progress steps to prove
+  eventual convergence without relying on ad-hoc state diagrams.
+- *Ivy & Liveness-to-Safety Reduction (Padon et al., PLDI 2016; POPL 2018)* ::
+  Demonstrated both the power and subtlety of liveness verification in
+  infinite-state transition systems: naive bounded checks miss infinite
+  stuttering cycles unless progress is grounded in well-founded descent or
+  fair-cycle elimination.
+- *Industrial Failure Modes (Stuck Funds, Unrecoverable Sagas, Clock Regressions)* ::
+  Payment escrows, cross-service sagas, and token bridges repeatedly suffer
+  *deadlock-by-over-constraining*: a defensive security patch tightens a guard
+  (preserving all safety invariants) while unintentionally disabling the final
+  settlement or refund path, permanently freezing customer assets. Similarly,
+  time-window/TTL policies break if logical clocks, nonces, or redemption
+  counters can regress.
+
+** Minimal Orthogonal Abstractions: Monotone Projections & Well-Founded Progress
+=LeanPoo.Business.Relational= captures temporal monotonicity and constructive
+bounded-step progress with two minimal primitives:
+
+- *Monotone Temporal Progression (=MonotoneProjection spec proj=)* ::
+  Declares that every authorized transition from a valid state satisfies
+  =proj s ≤ proj s'=. The kernel theorem =monotoneProjection_trace= lifts this
+  to arbitrary =AuthorizedTrace=s (=proj s0 ≤ proj s1=), transfers in \(O(1)\)
+  across =BusinessRefines=, and holds unconditionally under
+  =RuntimeMonitor.enforceTrace=. This unifies monotonic logical clocks,
+  non-regressing sequence numbers, cumulative quota usage, and irreversible
+  deadline expiration.
+- *Well-Founded Progress (=WellFoundedProgress spec isGoal rank=)* ::
+  Declares a ranking measure =rank : State → Nat= such that every valid
+  non-goal state (=inv s ∧ ¬ isGoal s=) admits an authorized step =(e, s')=
+  strictly decreasing =rank s' < rank s=. The kernel theorem
+  =WellFoundedProgress.terminates= proves constructively (by induction on
+  =rank s0=) that *every* valid state can reach a goal state in at most
+  =rank s0= authorized steps:
+  #+begin_src lean
+  ∃ tr sGoal,
+    tr.length ≤ rank s0 ∧
+    AuthorizedTrace spec.protocol.toEffectSystem s0 tr sGoal ∧
+    isGoal sGoal
+  #+end_src
+  Crucially, unlike safety properties, *liveness is NOT automatically preserved
+  by guard tightening* (=BusinessRefines=): tightening a guard can break
+  =WellFoundedProgress=, which is precisely why separating safety refinement
+  from explicit progress witnesses exposes accidental deadlock regressions at
+  compile time.
+
+* Dimension XI: Heterogeneous Stuttering Refinement & Partial-Observation Logs :simulation:
+:PROPERTIES:
+:CUSTOM_ID: stuttering-simulation
+:DOMAIN:    Layered Implementations, Internal Housekeeping Steps, Production Telemetry Validation
+:EVIDENCE:  Abadi & Lamport (TCS'91), Lynch & Vaandrager (I&C'95), Paraskevopoulou et al. (ITP'15), Cutler et al. (OOPSLA'24), Cirstea et al. (2024)
+:END:
+
+Homogeneous refinement (=BusinessRefines=) requires child and parent
+specifications to share the exact same =(State, Effect)= types. Production
+architectures rarely satisfy this constraint: an abstract ledger specification
+tracks minimal accounting totals, whereas the concrete service maintains
+per-tenant caches, audit metadata, retry counters, and internal housekeeping
+actions that are invisible at the abstract specification level. Likewise,
+production telemetry logs rarely snapshot full internal memory; they emit
+projected audit events =(Effect, Obs)=.
+
+** Academic Lineage & Industrial Failure Modes
+- *Refinement Mappings (Abadi & Lamport, TCS 1991)* ::
+  Formalized stuttering-invariant implementation refinement: concrete steps map
+  either to corresponding abstract steps or to silent *stuttering steps* that
+  leave the abstract state unchanged.
+- *Forward and Backward Simulations (Lynch & Vaandrager, I&C 1995)* ::
+  Established simulation relations as the canonical local proof method for
+  trace inclusion between heterogeneous transition systems, decoupling
+  implementation data structures from abstract specification proofs.
+- *Foundational Property-Based Testing (QuickChick, Paraskevopoulou et al., ITP 2015) & Differential Testing (Cedar, Cutler et al., OOPSLA 2024)* ::
+  Showed how mechanized models inside a proof assistant (Coq/Lean) serve as
+  authoritative oracles against high-performance production implementations
+  through verified test checkers and differential conformance.
+- *Trace Validation Against Formal Specs (Cirstea et al., 2024)* ::
+  Demonstrated that real distributed systems emit partial, projected logs whose
+  conformance must be checked against formal transition rules without requiring
+  intrusive full-state dumps.
+
+** Minimal Orthogonal Abstractions: Stuttering Simulation & Observed-Log Validation
+1. *Heterogeneous Stuttering Refinement (=SimulationRefines specConc specAbs absState absEffect=)* ::
+   Relates a concrete specification over =(Sc, Ec)= to an abstract
+   specification over =(Sa, Ea)= via =absState : Sc → Sa= and
+   =absEffect : Ec → Option Ea= (where =none= denotes a silent internal
+   stuttering step leaving =absState= unchanged, and =some ea= denotes a
+   visible abstract authorized step). Inside the Lean 4 kernel, this forms a
+   composable category (=refl=, =trans=, =ofBusinessRefines=) with four
+   universal transfer theorems:
+   - =trace_simulation=: lifts any concrete =AuthorizedTrace= from a valid
+     state to an abstract =AuthorizedTrace= over =tr.filterMap absEffect=;
+   - =transfers_inv=: transfers abstract invariants to =absState s=;
+   - =transfers_tracePotentialBound=: lifts abstract =TracePotentialBound=s
+     onto =potential ∘ absState= over concrete executions;
+   - =transfers_twoTrace_property=: transfers arbitrary abstract 2-trace
+     hyperproperties down to heterogeneous concrete implementations with zero
+     re-proof.
+2. *Partial-Observation Trace Validation (=RuntimeMonitor.validateObservedTrace=)* ::
+   Extends =LeanPoo.Business.Monitor= so production logs of the form
+   =List (Effect × Obs)= (containing only an observable projection =obs : State → Obs=)
+   are checked executably against a certified =RuntimeMonitor=. The kernel
+   theorems =validateObservedTrace_sound= and =validateObservedTrace_preserves_inv=
+   prove that returning =true= witnesses a full concrete =AuthorizedTrace=
+   matching every logged effect and final observation while preserving
+   =spec.protocol.inv=.
+
+* Open Frontiers Highlighted by Track V                           :frontiers:
+:PROPERTIES:
+:CUSTOM_ID: track5-frontiers
+:END:
+
+1. *Backward Simulation & Prophecy Variables for Non-Deterministic Specs* ::
+   =SimulationRefines= formalizes forward stuttering simulation (sufficient for
+   most deterministic business state machines). When an abstract specification
+   makes non-deterministic choices resolved later in a concrete distributed
+   protocol (e.g., optimistic commit ordering), Lynch & Vaandrager's backward
+   simulations or Abadi & Lamport's prophecy variables are needed.
+2. *Fairness-Parameterized Liveness Across Asynchronous Products* ::
+   =WellFoundedProgress= constructively proves deadlock-freedom and bounded
+   reachability of a goal state via a witness path. Proving that *every*
+   infinite fair execution under an adversarial scheduler eventually reaches
+   the goal requires coupling ranking measures with explicit weak/strong
+   fairness assumptions over =BusinessSpec.product=.
+3. *Quantitative Information Flow & Timing/Probabilistic Channels* ::
+   =RelationalNonInterference= eliminates deterministic explicit and implicit
+   data leaks across traces. Bounding *how many bits* leak through deliberate
+   probabilistic/noisy releases or wall-clock timing side channels remains an
+   active frontier bridging formal methods and quantitative information flow.

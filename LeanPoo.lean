@@ -451,6 +451,7 @@ import LeanPoo.Proof.Gerbil.SccRankPublication
 import LeanPoo.Proof.Gerbil.SccSingletonProjection
 import LeanPoo.Proof.Gerbil.ShapeAdmission
 import LeanPoo.Proof.Gerbil.SlotAssembly
+import LeanPoo.Proof.Gerbil.RuntimeCacheAlignment
 
 import LeanPoo.Object.ClosConstruction
 import LeanPoo.Object.ClosAdmission.ClassDispatchDependencies
@@ -480,6 +481,10 @@ import LeanPoo.Quint.Cache
 import LeanPoo.Quint.Loader
 import LeanPoo.Quint.Runner
 import LeanPoo.Quint.Policy
+import LeanPoo.Quint.Ir
+import LeanPoo.Quint.Itf
+import LeanPoo.Quint.Bridge
+import LeanPoo.Quint.Orchestrator
 import LeanPoo.Verification.LeanDagModel
 import LeanPoo.Verification.LeanDag
 import LeanPoo.Verification.AdaptiveProfile
@@ -498,3 +503,19 @@ import LeanPoo.Verification.LockOrderModel
 import LeanPoo.Verification.ContractClosureModel
 import LeanPoo.Verification.RefinementPremisesModel
 import LeanPoo.Verification.RefinementPremises
+import LeanPoo.Business.Interface
+import LeanPoo.Business.Combinators
+import LeanPoo.Business.Projection
+import LeanPoo.Business.Syntax
+import LeanPoo.Business.Metatheory
+import LeanPoo.Business.Composition
+import LeanPoo.Business.Monitor
+import LeanPoo.Business.Relational
+import LeanPoo.Business.Algebra
+import LeanPoo.Business.Modular
+import LeanPoo.Business.Governance
+import LeanPoo.Business.Strategy
+import LeanPoo.FFI.BitmaskInvalidation
+import LeanPoo.FFI.QuintExports
+import LeanPoo.FFI.BusinessExports
+import LeanPoo.FFI.Exports

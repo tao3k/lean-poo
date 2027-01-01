@@ -310,6 +310,17 @@ private def withServerPool (cfg : RunnerConfig) (desired : Nat)
     for lease in leases do
       releaseSlotLease lease
 
+/-- Acquire a single bounded host-pooled Apalache checker server endpoint
+(`some "localhost:<port>"`) for the duration of `k`, or `none` if no local
+`apalache-mc` distribution is available. Guarantees crash-safe slot lock
+cleanup and JVM process-group reclamation in `finally`. -/
+def withApalacheEndpoint (cfg : RunnerConfig := {})
+    (k : Option String → IO α) : IO α :=
+  withServerPool cfg 1 fun leases =>
+    match leases.head? with
+    | some lease => k (some s!"localhost:{lease.port}")
+    | none => k none
+
 /-! ## 4. Atomic Job Execution & Parallel Sharded Runner -/
 
 /-- Soundness guard for red-team negative mutants (`expect = .fail`):

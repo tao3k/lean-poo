@@ -1,0 +1,231 @@
+#+TITLE: Track IV: Compositional Workflows, Commutativity & Runtime Conformance
+#+SUBTITLE: Multi-Service Interleaving, Effect Commutativity, Execution Monitors & Specification-to-Trace Validation
+#+CATEGORY: leanpoo-paper-research
+#+STARTUP: overview indent align
+#+OPTIONS: toc:2 num:t ^:nil
+#+PROPERTY: header-args :eval no
+#+LANGUAGE: en
+
+[[file:solver-instability-and-reality-gap.org][← Track III: Proof Stability & Reality Gap]] · [[file:README.org][Paper Research Hub]] · [[file:information-flow-progress-and-simulation.org][Next: Track V — Information Flow, Progress & Simulation →]]
+
+#+begin_quote
+*Problem-Space Scope:* Tracks I–III examined single-system semantic alignment,
+concurrency anomalies, hyperproperties, policy algebras, and solver stability.
+Real enterprise and cloud architectures add three deeper structural challenges:
+(1) *compositional multi-service workflows* where independent services
+interleave and compensate under partial failure; (2) *order-dependence and
+commutativity* determining when concurrent or reordered effects cannot induce
+anomalies or arbitrage; and (3) *specification-to-runtime conformance* ensuring
+that production executions and logs faithfully obey verified specifications.
+#+end_quote
+
+* Dimension VI: Compositional Multi-Service Workflows & Sagas  :composition:
+:PROPERTIES:
+:CUSTOM_ID: compositional-workflows
+:DOMAIN:    Distributed Workflows, Microservices, APIs, Long-Lived Transactions
+:EVIDENCE:  Garcia-Molina & Salem (SIGMOD'87), Alur & Henzinger (FMSD'99), Bruni et al. (POPL'05), Hawblitzel et al. (SOSP'15), Atlidakis et al. (ICSE'19), OWASP API Top 10 (2023)
+:END:
+
+Modern business processes rarely execute inside a single ACID database
+transaction. An order checkout, travel booking, or treasury settlement spans
+autonomous services (payments, inventory, ledger, shipping, notifications) that
+interleave asynchronously and recover from partial failures via *compensating
+actions*.
+
+** Academic Lineage & Industrial Failure Modes
+- *Sagas (Garcia-Molina & Salem, SIGMOD 1987)* ::
+  Decomposed long-lived transactions into sequences of local sub-transactions
+  \(T_1, \dots, T_n\) paired with compensating transactions \(C_1, \dots, C_{n-1}\)
+  to avoid holding distributed locks. Crucially, because intermediate commits are
+  visible to concurrent executions, sagas sacrifice isolation unless global
+  invariants are explicitly preserved under interleaving.
+- *Reactive Modules (Alur & Henzinger, FMSD 1999)* ::
+  Formalized modular composition of synchronous and asynchronous components
+  with spatial hiding, stepwise refinement, and compositional assume-guarantee
+  reasoning—establishing that componentwise refinement must commute with
+  parallel composition to avoid whole-system re-verification.
+- *Flow Compensations (Bruni, Melgratti & Montanari, POPL 2005)* ::
+  Gave a process-algebraic semantics for compensating transactions in business
+  workflow languages, exposing subtle bugs when compensation paths fire out of
+  order, duplicate, or run after partial non-reversible effects.
+- *Distributed State-Machine Refinement (IronFleet, Hawblitzel et al., SOSP 2015)* ::
+  Demonstrated that practical distributed protocols can be verified end-to-end
+  by combining TLA-style state-machine refinement with machine-checked step
+  proofs, while highlighting the engineering cost of monolithic proof contexts
+  when components are not composed algebraically.
+- *Stateful API Business Flows (RESTler, ICSE 2019; OWASP API6:2023)* ::
+  RESTler (Atlidakis, Godefroid & Polishchuk, ICSE 2019) showed that cloud API
+  bugs hide behind multi-request producer–consumer dependency chains. Industry
+  codified this exact class in *OWASP API Security Top 10 (2023)* as
+  *API6:2023 (Unrestricted Access to Sensitive Business Flows)* alongside
+  object/property/function-level authorization failures (API1, API3, API5).
+
+** Minimal Orthogonal Abstraction: Functorial Product Composition
+Instead of hardcoding workflow-specific primitives (e.g., a special =saga=
+keyword), compositional systems reduce to two orthogonal operations:
+1. *Independent Parallel Product (=BusinessSpec.product=)* ::
+   Given independent services \(M_1\) over \((S_1, E_1)\) and \(M_2\) over
+   \((S_2, E_2)\), form \(M_1 \otimes M_2\) over \((S_1 \times S_2,\, E_1 \oplus E_2)\)
+   lifting =LeanPoo.Proof.Protocol.product=. In the Lean 4 kernel, this yields
+   four structural theorems *for free*:
+   - *Joint Invariant Preservation* (=product_trace_sound=): arbitrary
+     interleaved traces preserve \(\text{inv}_1(s_1) \wedge \text{inv}_2(s_2)\).
+   - *Free Bilateral Non-Interference* (=product_nonInterference_left=,
+     =product_nonInterference_right=): effects from \(M_2\) never perturb \(S_1\)
+     and vice versa, eliminating cross-service frame annotations.
+   - *Trace Projection* (=product_trace_project_left=,
+     =product_trace_project_right=): every interleaved product trace projects
+     to valid component traces in \(M_1\) and \(M_2\).
+   - *Refinement Functoriality* (=BusinessRefines.product=): if \(C_1 \sqsubseteq P_1\)
+     and \(C_2 \sqsubseteq P_2\), then \(C_1 \otimes C_2 \sqsubseteq P_1 \otimes P_2\).
+     Teams refine services independently and compose without re-proving base
+     transitions.
+2. *Coordination as Standard Refinement (=business_refine=)* ::
+   Cross-service coupling (e.g., compensating rollback conservation, payment
+   before shipment, saga phase locking) is expressed simply by applying
+   =business_refine= to \(M_1 \otimes M_2\) using the existing orthogonal
+   clauses (=sealed_guard:=, =observation:=, =conservation:=, =lifecycle:=,
+   =forbid_rule=).
+
+* Dimension VII: Effect Commutativity & Order-Independence    :commutativity:
+:PROPERTIES:
+:CUSTOM_ID: effect-commutativity
+:DOMAIN:    Concurrency Reduction, Weak Isolation, Order-Fairness, Promotion Stacking
+:EVIDENCE:  Lipton (CACM'75), Clements et al. (SOSP'13), Bansal et al. (TACAS'18), Kragl & Qadeer (CAV'18), Pîrlea et al. (PLDI'21)
+:END:
+
+Across databases, operating systems, distributed ledgers, and commerce pricing
+engines, a single mathematical relation determines whether execution order can
+be exploited: *effect commutativity*.
+
+** Unifying Equivalence Class Across CS Subfields
+#+NAME: tbl:commutativity-equivalence
+#+CAPTION: Four distinct vulnerability classes unified by algebraic effect commutativity
+| Domain / Vulnerability Class | Manifestation of Non-Commutativity | Consequence of Commutativity Law |
+|------------------------------+------------------------------------+----------------------------------|
+| *Weak Database Isolation* | Concurrent transactions interleave into write-skew or lost updates | Commutative updates yield identical observable state under any interleaving |
+| *Order-Fairness / Front-Running* | Adversary reorders or sandwiches pending transactions for profit | Observational commutativity rules out profit from pairwise reordering |
+| *Pricing / Promotion Stacking* | Applying coupon \(A\) before \(B\) produces a cheaper total than \(B\) before \(A\) | Pairwise commutativity guarantees deterministic billing regardless of order |
+| *Asynchronous Webhook Delivery* | Out-of-order network delivery mutates workflow state divergently | Diamond commutativity makes adjacent reorderings state-invariant |
+
+** Academic Lineage
+- *Reduction & Movers (Lipton, CACM 1975)* ::
+  Introduced left/right movers and *reduction*, proving that commuting
+  concurrent steps can be rearranged into coarser atomic blocks without
+  changing reachable outcomes.
+- *The Scalable Commutativity Rule (Clements et al., SOSP 2013)* ::
+  Defined *SIM commutativity* at the interface specification level, proving
+  that whenever interface operations commute, a conflict-free concurrent
+  implementation exists—and demonstrating via COMMUTER that specification
+  commutativity directly governs concurrency safety.
+- *Commutativity Condition Synthesis (Servois, Bansal, Koskinen & Tripp, TACAS 2018)* ::
+  Automated iterative synthesis of precise logical preconditions under which
+  two methods or smart-contract calls commute (as well as mover conditions).
+- *Layered Concurrent Refinement (CIVL, Kragl & Qadeer, CAV 2018)* ::
+  Unified Lipton's mover-based reduction with layered stepwise refinement so
+  concurrent proofs decompose into clean abstraction layers.
+- *Smart Contract Commutativity & Sharding (CoSplit, Pîrlea, Kumar & Sergey, PLDI 2021)* ::
+  Applied static ownership and commutativity analysis to smart contracts to
+  certify safe parallel transaction execution without semantic interference.
+
+** Minimal Orthogonal Abstraction: Observational & Diamond Commutativity
+=LeanPoo.Business.Composition= formalizes two clean, domain-general predicates:
+- =ObservationalCommutes spec obs e1 e2= ::
+  From any valid state \(s\), if both authorized two-step orderings
+  \(s \xrightarrow{e_1} s_1 \xrightarrow{e_2} s_{12}\) and
+  \(s \xrightarrow{e_2} s_2 \xrightarrow{e_1} s_{21}\) exist, then
+  \(\text{obs}(s_{12}) = \text{obs}(s_{21})\).
+  This property transfers in \(O(1)\) across arbitrary refinements
+  (=BusinessRefines.preserves_observationalCommutes=).
+- =DiamondCommutes spec e1 e2= ::
+  Lipton-style mover condition: any valid authorized sequence
+  \(s \xrightarrow{e_1} s_1 \xrightarrow{e_2} s_{12}\) admits the swapped
+  authorized sequence \(s \xrightarrow{e_2} s_2 \xrightarrow{e_1} s_{12}\)
+  landing in the exact same state \(s_{12}\).
+  The kernel proves:
+  1. =product_disjoint_commutes= & =product_disjoint_diamond=: effects from
+     disjoint components in \(M_1 \otimes M_2\) satisfy both laws automatically.
+  2. =diamondCommutes_trace_swap=: swapping adjacent \([e_1, e_2]\) to
+     \([e_2, e_1]\) inside /any/ authorized trace \(\text{pre} \mathbin{+\!+} [e_1, e_2] \mathbin{+\!+} \text{post}\)
+     yields a valid authorized trace ending in the exact same final state.
+
+* Dimension VIII: Executable Monitors & Trace Conformance       :conformance:
+:PROPERTIES:
+:CUSTOM_ID: runtime-conformance
+:DOMAIN:    Reference Monitors, Edit Automata, Trace Validation, Lean-Native Verification
+:EVIDENCE:  Abadi & Lamport (TCS'91), Schneider (TISSEC'00), Ligatti et al. (IJIS'05), Cirstea et al. (2024), Pîrlea et al. (CAV'25)
+:END:
+
+Proving invariants about an abstract =Prop=-level specification is only half
+the assurance chain. Production systems fail when executable authorization
+checks, state-transition code, or runtime logs drift away from the proved
+specification (Track III's *Reality Gap*).
+
+** Academic Lineage
+- *Refinement Mappings (Abadi & Lamport, TCS 1991 / LICS 1988)* ::
+  Established simulation/refinement mappings (augmented by history and prophecy
+  variables) as the canonical bridge certifying that concrete state-machine
+  executions implement an abstract specification.
+- *Enforceable Security Policies (Schneider, TISSEC 2000)* ::
+  Formalized *Execution Monitoring (EM)* via security automata and proved that
+  truncation monitors enforce precisely the class of safety properties.
+- *Edit Automata (Ligatti, Bauer & Walker, IJIS 2005)* ::
+  Generalized truncation monitors to runtime mechanisms capable of *suppressing*
+  invalid actions (as well as inserting recovery actions), enabling safe
+  continuation of business workflows without crashing the entire process on
+  rejected requests.
+- *TLA+ Trace Validation (Cirstea, Kuppe, Loillier & Merz, 2024)* ::
+  Demonstrated a practical bridge between production distributed programs and
+  high-level formal specifications by logging concrete state/action traces and
+  validating them automatically against the formal state machine, exposing
+  real-world implementation drift without full source-code verification.
+- *Single-Specification Lean 4 Transition Verification (Veil, Pîrlea et al., CAV 2025)* ::
+  Demonstrated the value of embedding executable state-transition semantics,
+  model checking, and interactive proofs inside Lean 4 from one single source
+  of truth so execution and verification cannot diverge.
+
+** Minimal Orthogonal Abstraction: Certified =RuntimeMonitor= & =validateTrace=
+=LeanPoo.Business.Monitor= bridges =Prop=-level =BusinessSpec=s to executable
+=Bool=/=Option State= runtime code inside the same Lean 4 kernel:
+- =RuntimeMonitor spec= ::
+  Packages an executable guard =decideAuth : State → Effect → Bool= and
+  transition =applyStep : State → Effect → Option State= with kernel soundness
+  proofs relating =true= / =some s'= directly to =spec.protocol.authorized= and
+  =spec.protocol.transition=.
+- *Suppression Enforcement (=enforceTrace=)* ::
+  Filters any untrusted runtime event stream =List Effect=, applying
+  authorized steps and cleanly suppressing rejected ones. Kernel theorems prove
+  that for /every/ adversarial input stream:
+  - =enforceTrace_sound_trace=: the accepted stream forms a valid
+    =AuthorizedTrace= of =spec=;
+  - =enforceTrace_preserves_inv=: =spec.protocol.inv= holds on the final state;
+  - =enforceTrace_preserves_tracePotentialBound=: every proved
+    =TracePotentialBound= holds on the monitored runtime;
+  - =enforceTrace_preserves_nonInterference=: every proved
+    =SliceNonInterference= holds on the monitored runtime.
+- *Executable Trace Validation (=validateTrace=)* ::
+  Checks any concrete production log =List (Effect × State)= against the
+  certified monitor; =validateTrace_sound= proves that returning =true= implies
+  both a valid =AuthorizedTrace= and preservation of =spec.protocol.inv=.
+- *Algebraic Lifting (=refineGuard=, =refineObservation=, =refineForbid=, =product=)* ::
+  Executable monitors compose monotonically alongside =business_refine= and
+  =BusinessSpec.product= in \(O(1)\) without rewriting step functions.
+
+* Open Frontiers Highlighted by Track IV                          :frontiers:
+:PROPERTIES:
+:CUSTOM_ID: track4-frontiers
+:END:
+
+1. *Automated Commutativity Synthesis Without Proof-TCB Bloat* ::
+   Combining Servois/CoSplit-style automated commutativity discovery (outside
+   the TCB) with Lean 4 kernel certificates (=ObservationalCommutes= /
+   =DiamondCommutes=) remains an open integration opportunity.
+2. *Compensating Liveness & Fair Recovery* ::
+   =BusinessSpec.product= and =RuntimeMonitor= guarantee safety, conservation,
+   and non-interference across interleaved sagas; proving *eventual
+   compensation liveness* under weak/strong fairness assumptions connects
+   directly to temporal liveness verification in Quint/TLC and Lean.
+3. *Bidirectional Trace Conformance Over Partial Observations* ::
+   =validateTrace= validates full-state logged transitions; lifting it to
+   partial-state or asynchronous multi-node logs (as in TLA+ trace validation)
+   requires existential witness reconstruction (history/prophecy abstraction).

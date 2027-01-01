@@ -597,4 +597,21 @@ theorem has_active_refutation_kill {P : Prop} (c : CertifiedDomainContract P) :
 
 end CertifiedDomainContract
 
+/-- Empty list trivially satisfies `List.all` for any Boolean predicate. -/
+theorem list_all_nil_true {α : Type} {p : α → Bool} :
+    ([] : List α).all p = true := rfl
+
+/-- Prepend a verified element onto a `List.all` proof without recursive `simp`. -/
+theorem list_all_cons_true {α : Type} {p : α → Bool} {x : α} {xs : List α}
+    (hx : p x = true) (hxs : xs.all p = true) :
+    (x :: xs).all p = true := by
+  change (p x && xs.all p) = true
+  rw [hx, hxs]; rfl
+
+/-- Combine two `List.all` proofs across `List.append` in `O(log n)` balanced tree depth. -/
+theorem list_all_append_true {α : Type} {p : α → Bool} {xs ys : List α}
+    (hx : xs.all p = true) (hy : ys.all p = true) :
+    (xs ++ ys).all p = true := by
+  rw [List.all_append, hx, hy]; rfl
+
 end LeanPoo.Object

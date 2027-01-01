@@ -1,0 +1,97 @@
+#+TITLE: Runtime C11 FFI vs Offline Verification Boundary
+#+SUBTITLE: Zero-Serialization In-Process Runtime Admission & Pure Host-Language Separation
+#+CATEGORY: leanpoo-business
+#+STARTUP: overview indent align
+#+OPTIONS: toc:2 num:t ^:nil
+#+PROPERTY: header-args :eval no
+#+LANGUAGE: en
+
+[[file:amplification-pipeline.org][← Vulnerability Amplification Pipeline]] · [[file:README.org][Business Hub]]
+
+#+begin_quote
+*Boundary Principle:* Production services need fast, deterministic,
+kernel-verified decision procedures in-process—never a JVM or state-space
+explorer. Conversely, offline model checkers (Quint =sim= / =tlc=) belong in
+CI and verification pipelines, fed directly by Lean-emitted =.qnt= modules.
+=LeanPoo.Business= enforces this two-zone separation structurally.
+#+end_quote
+
+* Two-Zone Boundary: Runtime FFI vs Offline Check Time       :ffi:architecture:
+:PROPERTIES:
+:CUSTOM_ID: two-zone-boundary
+:MODULE:    LeanPoo/FFI/BusinessExports.lean
+:TEST:      Tests/FFIBusinessRoundtrip.lean
+:END:
+
+#+NAME: tbl:two-zone-boundary
+#+CAPTION: Strict operational boundary between production runtime C11 FFI and offline verification runners
+| Execution Zone | Active Engine | Process & Dependency Model | Responsibilities |
+|----------------+---------------+----------------------------+------------------|
+| *Production Runtime* (C/C++, Rust, Go, Python, TS, Gerbil Scheme, ...) | =LeanPoo.FFI.Exports= & =LeanPoo.FFI.BusinessExports= | *In-process native C11 ABI* (zero serialization, zero JVM, zero Quint binary) | C3/C4 linearization, 64-bit certificate/obligation invalidation, Assume-Guarantee closure checks, callsite guard scans, fail-closed =leanpoo.counterexample.v1= admission |
+| *Offline Verification & CI Check* | Lean 4 kernel + =quint= CLI (=sim= / =tlc=) + =leanpoo-verify= | *Out-of-process check pipeline* | Unbounded kernel proofs, auto-framed =.qnt= emission, explicit-state BFS (=tlc=), concrete simulation (=sim=), red-team mutant killing, =BackwardSearch= & =AlgorithmicRefutation= |
+
+#+begin_warning
+*Why Quint / TLC Does Not Belong Inside Runtime FFI:*
+Quint ships as an external CLI binary wrapping a Rust simulator (=sim=), a
+JVM-based explicit-state BFS model checker (=tlc=), and an optional Z3 symbolic
+backend (=apalache=). Embedding a JVM or model checker inside production host
+runtimes violates latency, memory, and operational isolation. Lean 4 compiles
+verified decision procedures directly into native C11 object code
+(=BusinessExports.c=), eliminating that coupling entirely.
+#+end_warning
+
+* Host Runtime Purity (Keeping =gerbil-poo= 100% Pure Native POO) :purity:ffi:
+:PROPERTIES:
+:CUSTOM_ID: host-purity
+:END:
+
+Because =lean-poo= is language-agnostic at its C11 FFI and JSON witness
+boundaries (=leanpoo.counterexample.v1= and =AttackTrace.toJson=):
+
+- Native POO Runtimes Stay Pure ::
+  Host libraries such as =gerbil-poo= remain *100% pure native POO* (prototype
+  objects, C3/C4 linearization, CLOS/MOP dispatch, structural =ObjectContract.=,
+  and generic property testing)—never cluttered with domain-specific business
+  verifiers or business-rule test suites.
+- Single Verification Authority ::
+  All business-logic law primitives, combinators, DSL metatheory, and FFI
+  exports live *once* in =lean-poo= under =LeanPoo/Business/= and
+  =LeanPoo/FFI/BusinessExports.lean=, while domain case studies live strictly
+  under =Examples/= (never imported by core library or FFI exports).
+
+* Exported Domain-Agnostic C11 ABI Surface                        :ffi:runtime:
+:PROPERTIES:
+:CUSTOM_ID: c11-abi
+:MODULE:    LeanPoo/FFI/BusinessExports.lean
+:END:
+
+Universal Zero-CLI Quint C11 FFI exports live independently in
+[[file:../../LeanPoo/FFI/QuintExports.lean][LeanPoo/FFI/QuintExports.lean]]
+and [[file:../../LeanPoo/Quint/Bridge.lean][LeanPoo/Quint/Bridge.lean]]
+(see [[file:../quint-zero-cli-ffi.org][Universal Zero-CLI Quint & libLeanPoo Bridge]] — zero dependency on
+=LeanPoo.Business=, benefiting all verification domains), while business-layer
+contract/strategy exports live in
+[[file:../../LeanPoo/FFI/BusinessExports.lean][LeanPoo/FFI/BusinessExports.lean]]:
+
+#+NAME: tbl:c11-exports
+#+CAPTION: Domain-agnostic C11 FFI symbols across =LeanPoo.FFI.QuintExports= and =LeanPoo.FFI.BusinessExports=
+| C11 Symbol (=LEAN_EXPORT=) | Module | Zone | Semantics |
+|----------------------------+--------+------+-----------|
+| =leanpoo_ffi_quint_emit= | =QuintExports= | Universal Quint FFI | Emit auto-framed =.qnt= module string from any =QntSpec= |
+| =leanpoo_ffi_quint_extract_features= | =QuintExports= | Universal Quint FFI | Extract =QntIrFeatures= from official Quint JSON IR (zero CLI) |
+| =leanpoo_ffi_quint_audit_ir= | =QuintExports= | Universal Quint FFI | Frame-aware static effect audit over official Quint JSON IR |
+| =leanpoo_ffi_quint_materialize_policy= | =QuintExports= | Universal Quint FFI | General C3/C4 JSON-POO =QuintSuitePolicy= materialization |
+| =leanpoo_ffi_quint_parse_itf= | =QuintExports= | Universal Quint FFI | Parse ITF counterexample trace, per-step diffs & =leanpoo.counterexample.v1= |
+| =leanpoo_ffi_business_nodes_nil= | =BusinessExports= | Business Runtime | Construct empty =List ContractNodeSpec= handle (0 serialization) |
+| =leanpoo_ffi_business_nodes_cons= | =BusinessExports= | Business Runtime | Prepend service node onto in-memory contract DAG handle |
+| =leanpoo_ffi_business_closure_violations= | =BusinessExports= | Business Runtime | Acyclic Assume-Guarantee DAG closure check (=0= = closed) |
+| =leanpoo_ffi_business_closure_diagnostics= | =BusinessExports= | Business Runtime | Structured diagnostic list on closure failure |
+| =leanpoo_ffi_business_callsite_violations= | =BusinessExports= | Business Runtime | Exhaustive =callsiteMustGuard= scan over host source text |
+| =leanpoo_ffi_business_validate_counterexample_json= | =BusinessExports= | Business Runtime | Fail-closed =leanpoo.counterexample.v1= validator (=1= valid, =0= rejected) |
+| =leanpoo_ffi_business_materialize_strategy= | =BusinessExports= | Business Strategy | Business preset wrapper over =leanpoo_ffi_quint_materialize_policy= |
+| =leanpoo_ffi_business_quint_non_smt_locked= | =BusinessExports= | Business Preset | Confirms non-SMT preset locks =includeApalache = false= (=1=) |
+
+- [X] Verified end-to-end by [[file:../../Tests/FFIQuintRoundtrip.lean][Tests/FFIQuintRoundtrip.lean]] and [[file:../../Tests/FFIBusinessRoundtrip.lean][Tests/FFIBusinessRoundtrip.lean]]
+- [X] Compiles directly into Lean C11 IR (=BusinessExports.c=) with zero demo imports
+
+[[file:amplification-pipeline.org][← Vulnerability Amplification Pipeline]] · [[file:README.org][Business Hub]]

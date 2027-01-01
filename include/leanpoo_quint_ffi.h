@@ -1,0 +1,82 @@
+/*
+ * SPDX-FileCopyrightText: 2026 tao3k team and Contributors
+ * SPDX-License-Identifier: Apache-2.0 AND LGPL-2.1-or-later
+ *
+ * Plain C11 String-ABI Header for Universal `LeanPoo` + Quint In-Process FFI
+ * (`include/leanpoo_quint_ffi.h`).
+ *
+ * Requires NO `<lean/lean.h>` and NO `lean_object*` refcounting on the caller
+ * side, enabling zero-CLI in-process calls from Bun (`bun:ffi`), Node, Python
+ * (`ctypes`), Rust (`libloading`), Go (`cgo`), and Gerbil Scheme.
+ *
+ * Ownership contract:
+ * - Every `const char *` argument is borrowed for the duration of the call
+ *   (`NULL` is treated as `""`).
+ * - Every returned `char *` is heap-allocated UTF-8 owned by the caller and
+ *   MUST be released via `leanpoo_cabi_free`.
+ */
+
+#ifndef LEANPOO_QUINT_FFI_H
+#define LEANPOO_QUINT_FFI_H
+
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Initialize the Lean runtime and LeanPoo module graph once (idempotent, MT-safe).
+ * Returns 1 on success, 0 on failure. Automatically called by every entry point. */
+int leanpoo_cabi_init(void);
+
+/* Monotonic ABI version exported by `LeanPoo.FFI.Exports`. */
+uint32_t leanpoo_cabi_abi_version(void);
+
+/* Release a UTF-8 buffer returned by any `leanpoo_cabi_*` function. */
+void leanpoo_cabi_free(char *ptr);
+
+/* 128-bit `CodeSubject` attestation digest over arbitrary payload bytes. */
+char *leanpoo_cabi_hash128(const char *payload);
+
+/* Universal Quint IR structural feature extraction (`QntIrFeatures` JSON). */
+char *leanpoo_cabi_quint_extract_features(
+    const char *ir_json,
+    const char *module_name);
+
+/* Universal frame-aware Quint IR static effect audit (`IrAuditFinding[]` JSON). */
+char *leanpoo_cabi_quint_audit_ir(
+    const char *ir_json,
+    const char *audit_policy_json,
+    const char *module_name);
+
+/* Universal C3/C4 JSON-POO `QuintSuitePolicy` materialization with optional overlay. */
+char *leanpoo_cabi_quint_materialize_policy(
+    const char *base_policy_json,
+    const char *overlay_json);
+
+/* Universal ITF counterexample trace parser, per-step state diffs, and
+ * `leanpoo.counterexample.v1` witness export. */
+char *leanpoo_cabi_quint_parse_itf(
+    const char *itf_json,
+    const char *property_name,
+    const char *backend_name);
+
+/* Universal multi-backend orchestration planner (`OrchestrationPlan` JSON)
+ * driven by extracted Quint IR features and dynamic `OrchestratorConfig` JSON. */
+char *leanpoo_cabi_quint_plan_orchestration(
+    const char *ir_json,
+    const char *config_json,
+    const char *module_name);
+
+/* Business-domain convenience wrapper materializing the default business
+ * strategy prototype with an optional Agent JSON overlay. */
+char *leanpoo_cabi_business_materialize_strategy(const char *overlay_json);
+
+/* Fail-closed `leanpoo.counterexample.v1` schema admission (`1` valid, `0` rejected). */
+uint8_t leanpoo_cabi_business_validate_counterexample(const char *cx_json);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* LEANPOO_QUINT_FFI_H */

@@ -1,0 +1,147 @@
+#+TITLE: Lean-Prolog Declarative Business-Logic DSL
+#+SUBTITLE: Horn-Clause Sealed Guards, Goal-Directed Threat Queries & Composable POO Mixin Refinement
+#+CATEGORY: leanpoo-business
+#+STARTUP: overview indent align
+#+OPTIONS: toc:2 num:t ^:nil
+#+PROPERTY: header-args :eval no
+#+LANGUAGE: en
+
+[[file:interface-design.org][← Interface Design]] · [[file:README.org][Business Hub]] · [[file:dsl-metatheory.org][Next: DSL Scientific Metatheory →]]
+
+#+begin_quote
+*Design Principle:* Business domain experts reason in /declarative admissibility
+rules/ ("a refund is permitted if authenticated and within the risk ceiling")
+and /adversarial goal queries/ ("is there a reachable path breaking balance
+conservation or replaying a request key?")—never in imperative pointer-framing
+annotations (=modifies Repr=).
+#+end_quote
+
+[[file:../../LeanPoo/Business/Syntax.lean][LeanPoo/Business/Syntax.lean]] embeds
+*Prolog / Datalog-style Horn clauses and goal queries* directly into Lean 4 via
+lexically scoped macros (=open scoped LeanPoo.Business.Syntax=), compiling with
+*zero extra evaluators* and *zero identifier pollution* into verified
+=LeanPoo.Business= kernel primitives.
+
+* The Lean-Prolog Paradigm & Forward–Backward Duality            :prolog:dsl:
+:PROPERTIES:
+:CUSTOM_ID: prolog-paradigm
+:MODULE:    LeanPoo/Business/Syntax.lean
+:END:
+
+#+NAME: tbl:prolog-mapping
+#+CAPTION: Semantic correspondence between Prolog / Datalog and =LeanPoo.Business.Syntax=
+| Declarative Concept | Prolog / Datalog | =LeanPoo.Business.Syntax= | Kernel Target Semantics |
+|---------------------+------------------+---------------------------+-------------------------|
+| Admissibility Horn clause | =admits(S, E) :- P1, P2.= | =sealed_rule "name" (s : S) (e : E) :- P1; P2= | Conjunctive =SealedGuard= (\(P_1 \wedge P_2\)) under =withSealedGuard= |
+| Adversarial goal query | =?- attack(S).= | =threat_query "name" (s : S) ?- cond= | =ThreatGoal= driving =BackwardSearch= + Quint =sim=/=tlc= |
+| Relational hyperproperty | =?- no_arbitrage(A, B).= | =economic_law "name" (p : In) witnesses: ws ?- prop= | =EconomicLaw= driving =AlgorithmicRefutation= |
+| Prototype policy layering | Module / rule stack | =business_refine base where ...= | =stackBusinessMixins [...] base= over =Proto= |
+
+This syntax is not cosmetic sugar; it exposes a *deep formal duality* proved
+inside the Lean 4 kernel (see [[file:dsl-metatheory.org::#prolog-duality][Prolog Forward–Backward Duality]]):
+
+- Forward Deduction (Lean 4 Kernel) ::
+  Horn-clause =sealed_rule= definitions conjoin monotonically onto
+  =Protocol.authorized=, establishing unbounded safety across arbitrary finite
+  traces.
+- Backward Goal-Directed Resolution (=BackwardSearch=) ::
+  Mirroring Prolog's SLD resolution of =?- Goal= back to base facts,
+  =refuteBusinessThreats= starts from states satisfying =threat_query ... ?-=
+  and searches backwards via =forwardPredecessors= to =init=, synthesizing a
+  shortest kernel-verified =AttackTrace= whenever an exploit path exists.
+
+* Complete Concrete Walkthrough                                :dsl:examples:
+:PROPERTIES:
+:CUSTOM_ID: dsl-walkthrough
+:TEST:      Tests/BusinessSyntax.lean
+:END:
+
+#+NAME: src:dsl-walkthrough
+#+CAPTION: Full declarative specification using =sealed_rule=, =threat_query=, =economic_law=, and =business_refine=
+#+begin_src lean
+open LeanPoo.Business
+open scoped LeanPoo.Business.Syntax
+
+-- 1. Horn-clause sealed guard (`:- p1; p2` elaborates to `p1 ∧ p2`)
+def declarativeVipGuard : SealedGuard OrderState OrderEffect :=
+  sealed_rule "vip-risk-and-auth" (s : OrderState) (e : OrderEffect)
+    reason: "authenticated refund must obey risk ceiling"
+    :- s.authVerified = true;
+       match e with
+       | .refund _ amt _ => amt ≤ s.riskCeiling
+       | _ => True
+
+-- 2. Prolog-style adversarial goal query (`?-`)
+def declarativeConservationThreat : ThreatGoal OrderState :=
+  threat_query "conservation-broken" (s : OrderState)
+    severity: "critical"
+    ?- (s.userBal + s.merchantBal + s.feeBal != s.totalSupply)
+
+-- 3. 2-trace relational economic hyperproperty (`economic_law`)
+def declarativeSplitLaw : EconomicLaw (Nat × Nat) :=
+  economic_law "split-order-no-arbitrage" (p : Nat × Nat)
+    witnesses: [(50, 50), (100, 100)]
+    ?- decide (buggyFlatCouponPrice (p.1 + p.2) ≤
+        buggyFlatCouponPrice p.1 + buggyFlatCouponPrice p.2)
+
+-- 4. Composable POO mixin refinement block (`business_refine`)
+def declarativeOrderSpec : BusinessSpec OrderState OrderEffect :=
+  business_refine baseOrderSpec where
+    sealed_guard: declarativeVipGuard
+    idempotency:  refundIdempotencyLaw
+    threat:       declarativeConservationThreat
+    contract:     assumes: ["gateway-auth-verified"] guarantees: ["order-conservation"]
+#+end_src
+
+Every theorem stated over =declarativeOrderSpec= type-checks directly inside the
+Lean 4 kernel (=0 sorryAx=, =0 native_decide=):
+
+#+NAME: src:dsl-proofs
+#+CAPTION: Zero-overhead kernel theorems over the elaborated =business_refine= prototype
+#+begin_src lean
+theorem declarativeOrderSpec_trace_sound
+    {s0 s1 : OrderState} {tr : List OrderEffect}
+    (hInit : orderConservationInv s0)
+    (hTr : AuthorizedTrace declarativeOrderSpec.protocol.toEffectSystem s0 tr s1) :
+    orderConservationInv s1 :=
+  declarativeOrderSpec.trace_sound hInit hTr
+
+theorem declarativeOrderSpec_enforces_horn_premises
+    (s : OrderState) (reqId amt : Nat) (isVip : Bool)
+    (hAuth : declarativeOrderSpec.protocol.authorized s (.refund reqId amt isVip)) :
+    s.authVerified = true ∧ amt ≤ s.riskCeiling :=
+  hAuth.2
+#+end_src
+
+* Syntax Ergonomics: Dafny Hoare Triples vs =LeanPoo.Business.Syntax= :comparison:
+:PROPERTIES:
+:CUSTOM_ID: dafny-syntax-comparison
+:END:
+
+#+NAME: tbl:syntax-comparison
+#+CAPTION: Ergonomic and semantic contrast between Dafny method contracts and =LeanPoo.Business.Syntax=
+| Specification Task | Dafny (Imperative Hoare Triples) | =LeanPoo.Business.Syntax= (POO + Lean-Prolog) |
+|--------------------+----------------------------------+-----------------------------------------------|
+| Combine auth + risk limit | Repeat =requires Valid() && auth && amt <= cap= per method; child traits may weaken it | One =sealed_rule ... :- auth; amt ≤ cap= via =sealed_guard:=; order-independent & non-bypassable |
+| Declare an attack oracle | No first-class goal syntax; manually negate assertions hoping Z3 extracts a valid model | =threat_query "name" (s : S) ?- cond= feeds =BackwardSearch= + Quint =sim=/=tlc= |
+| Express 2-trace arbitrage | Ghost harness instantiating two heap-disjoint =OrderSystem= objects | =economic_law "name" (p : Nat × Nat) witnesses: ... ?- ...= |
+| Evolve compliance policy | Edit class/trait methods, update =reads=/=modifies=, re-run Z3 globally | Append one =sealed_guard:= line in =business_refine=; base proofs transfer in O(1) |
+
+* Macro Hygiene & Zero-Abstraction-Cost Guarantees                 :hygiene:
+:PROPERTIES:
+:CUSTOM_ID: hygiene
+:END:
+
+- [X] *Lexically Scoped Opt-In:* Grammar rules activate *only* inside files declaring =open scoped LeanPoo.Business.Syntax=.
+- [X] *Zero Reserved-Identifier Pollution:* All clause keywords carry trailing colons (=reason:=, =severity:=, =witnesses:=, =sealed_guard:=, =idempotency:=, =threat:=, =contract:=, =assumes:=, =guarantees:=), leaving ordinary Lean identifiers untouched.
+- [X] *Zero Extra Evaluators or Dispatchers:* Every macro elaborates directly to =SealedGuard=, =ThreatGoal=, =EconomicLaw=, and =stackBusinessMixins= (exact desugaring proved by =sealed_rule_horn_conjunction_eq=).
+
+#+begin_note
+Why are these DSL properties /scientifically sound/ rather than informal claims?
+The next module—[[file:dsl-metatheory.org][DSL Scientific Foundation & Formal Metatheory]]—presents
+all 18 kernel-proved theorems in =LeanPoo/Business/Metatheory.lean= that
+formally establish the DSL's own algebraic laws, simulation soundness,
+zero-brittleness, Prolog duality, and non-vacuity.
+#+end_note
+
+[[file:interface-design.org][← Interface Design]] · [[file:README.org][Business Hub]] · [[file:dsl-metatheory.org][Next: DSL Scientific Metatheory →]]
