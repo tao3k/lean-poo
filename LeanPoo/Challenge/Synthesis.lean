@@ -456,6 +456,34 @@ theorem runSynthesisLoop_rounds_bounded {S A : Type}
 
 /-! ## 4. Bridge Into Top-Level `LeanPoo.Challenge.Target` -/
 
+/-- Project a kernel-checked positive trace into a `(label, Bool)` entry for
+`Target.positiveWitnesses` backed directly by `verifyPositiveTrace`. -/
+def positiveWitnessOfTrace {S A : Type}
+    (label : String)
+    (spec : BusinessSpec S A)
+    (safeSys : CheckedSystem S A)
+    (tr : AttackTrace S A) : String × Bool :=
+  (label, verifyPositiveTrace spec safeSys tr)
+
+/-- **Kernel-Backed Positive Witness Soundness**: if `positiveWitnessOfTrace`
+yields `true`, then `spec` is provably non-vacuous on `safeSys` inside the
+Lean 4 kernel. -/
+theorem positiveWitnessOfTrace_true_witnesses_nonVacuity {S A : Type}
+    (label : String) (spec : BusinessSpec S A) (safeSys : CheckedSystem S A)
+    (tr : AttackTrace S A)
+    (hOk : (positiveWitnessOfTrace label spec safeSys tr).2 = true) :
+    ∃ s, Reachable safeSys.isInit safeSys.stepRel s ∧ spec.anyThreatActive s = false :=
+  verifyPositiveTrace_witnesses_nonVacuity spec safeSys tr hOk
+
+/-- Project a kernel-checked `SynthesisCertificate`'s positive witness into a
+`Target.positiveWitnesses` entry. -/
+def SynthesisCertificate.toPositiveWitness {S A : Type}
+    (label : String)
+    (spec : BusinessSpec S A)
+    (safeSys : CheckedSystem S A)
+    (cert : SynthesisCertificate S A) : String × Bool :=
+  positiveWitnessOfTrace label spec safeSys cert.positiveTrace
+
 /-- Project a kernel-checked `SynthesisCertificate` into `MutantProbe` entries
 for consumption by `LeanPoo.Challenge.defaultPipeline` / `fullAuditPipeline`. -/
 def SynthesisCertificate.toMutantProbes {S A : Type}

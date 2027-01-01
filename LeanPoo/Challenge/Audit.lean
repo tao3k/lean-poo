@@ -47,10 +47,15 @@ def orchestratorOfBudget (b : Budget) : OrchestratorConfig :=
     maxSteps := (b.params.getObjValAs? Nat "quintMaxSteps").toOption.getD (max 12 (b.maxDepth * 2)) }
 
 /-- `quint-escalation` evaluator: validates that an attached `QntSpec` declares
-state variables and invariants, and emits the dynamically resolved
-`OrchestratorConfig`. -/
+state variables and invariants, checks any attached live `QuintExecutionReceipt`
+(from Zero-CLI Rust FFI `BridgeAuditReport` or multi-backend `OrchestrationReport`)
+fail-closed for module binding, status, IR findings, minimum sample floor, and
+mutant kill rate, and enforces `requireLiveQuintReceipt` when enabled in
+`Budget.params`. -/
 def evalQuintEscalation (b : Budget) (target : Target) : Verdict :=
   let plan := orchestratorOfBudget b
+  let requireLive := (b.params.getObjValAs? Bool "requireLiveQuintReceipt").toOption.getD false
+  let minSamples := (b.params.getObjValAs? Nat "minQuintSamples").toOption.getD 1
   match target.quintSpec? with
   | none =>
       .openGap [s!"target '{target.name}' has no attached QntSpec for multi-backend escalation"]
@@ -58,12 +63,57 @@ def evalQuintEscalation (b : Budget) (target : Target) : Verdict :=
       if qspec.vars.isEmpty || qspec.invariants.isEmpty then
         .openGap [s!"QntSpec '{qspec.moduleName}' must declare at least one state variable and one invariant"]
       else
-        .passed (Json.mkObj
-          [ ("moduleName", .str qspec.moduleName),
-            ("varCount", Lean.toJson qspec.vars.length),
-            ("actionCount", Lean.toJson qspec.actions.length),
-            ("invariantCount", Lean.toJson qspec.invariants.length),
-            ("orchestratorPlan", Lean.toJson plan) ])
+        match target.quintReceipt? with
+        | none =>
+            if requireLive then
+              .openGap [s!"target '{target.name}' requires a live QuintExecutionReceipt (requireLiveQuintReceipt=true)"]
+            else
+              .passed (Json.mkObj
+                [ ("moduleName", .str qspec.moduleName),
+                  ("varCount", Lean.toJson qspec.vars.length),
+                  ("actionCount", Lean.toJson qspec.actions.length),
+                  ("invariantCount", Lean.toJson qspec.invariants.length),
+                  ("liveReceiptVerified", .bool false),
+                  ("orchestratorPlan", Lean.toJson plan) ])
+        | some rec =>
+            if rec.moduleName != qspec.moduleName then
+              .rejected "quint-receipt-module-mismatch"
+                s!"Quint receipt module '{rec.moduleName}' does not match QntSpec '{qspec.moduleName}'"
+                (Lean.toJson rec)
+            else if rec.status != "ok" then
+              .refuted s!"quint:{rec.moduleName}" (Lean.toJson rec)
+            else if rec.findingCount != 0 then
+              .rejected "quint-ir-findings"
+                s!"Quint IR audit reported {rec.findingCount} blocking finding(s) for '{rec.moduleName}'"
+                (Lean.toJson rec)
+            else if rec.samplesExecuted < minSamples then
+              .rejected "quint-under-sampled"
+                s!"Quint receipt ran {rec.samplesExecuted} sample(s), below required floor {minSamples}"
+                (Lean.toJson rec)
+            else if rec.mutantsTotal > 0 && rec.mutantsKilled < rec.mutantsTotal then
+              .translatorTrap
+                s!"Quint mutant suite killed only {rec.mutantsKilled}/{rec.mutantsTotal} mutants for '{rec.moduleName}'"
+                [s!"{rec.moduleName}:{rec.mutantsTotal - rec.mutantsKilled}-surviving"]
+            else
+              .passed (Json.mkObj
+                [ ("moduleName", .str qspec.moduleName),
+                  ("varCount", Lean.toJson qspec.vars.length),
+                  ("actionCount", Lean.toJson qspec.actions.length),
+                  ("invariantCount", Lean.toJson qspec.invariants.length),
+                  ("liveReceiptVerified", .bool true),
+                  ("receipt", Lean.toJson rec),
+                  ("orchestratorPlan", Lean.toJson plan) ])
+
+/-- Load a real host source file from disk into a `HostGuardProbe` so
+`boundary-frontier` audits live repository code rather than static inline
+snippets. -/
+def HostGuardProbe.ofFileIO (label : String) (spec : CallsiteGuardSpec)
+    (path : System.FilePath) : IO (Except String HostGuardProbe) := do
+  try
+    let text ← IO.FS.readFile path
+    pure (.ok { label := label, spec := spec, sourceText := text, filePath := path.toString })
+  catch e =>
+    pure (.error s!"failed to load host guard file '{path}': {e}")
 
 /-- Canonical formatted tag for an unbacked Assume-Guarantee assumption. -/
 def formatOpenAssumptionGap (pair : String × String) : String :=
@@ -90,11 +140,15 @@ def verdictOfBoundaryGaps (nodeCount guardCount : Nat) (gaps : List String) : Ve
   | g :: rest =>
       .openGap (g :: rest)
 
-/-- `boundary-frontier` evaluator: enforces closed Assume-Guarantee composition
-and passing host `CallsiteGuardSpec` landings. -/
+/-- `boundary-frontier` evaluator: demands at least one contract node or host
+guard and enforces closed Assume-Guarantee composition plus passing host
+`CallsiteGuardSpec` landings. -/
 def evalBoundaryFrontier (_b : Budget) (target : Target) : Verdict :=
-  verdictOfBoundaryGaps target.contractNodes.length target.hostGuards.length
-    (collectBoundaryGaps target)
+  if target.contractNodes.isEmpty && target.hostGuards.isEmpty then
+    .vacuous s!"target '{target.name}' declares neither contractNodes nor hostGuards for boundary-frontier closure"
+  else
+    verdictOfBoundaryGaps target.contractNodes.length target.hostGuards.length
+      (collectBoundaryGaps target)
 
 /-! ## 2. Audit Stages, Prototypes & Open Prototype Registry -/
 
@@ -195,33 +249,76 @@ def defaultConfigJson : Json :=
       ("prototypes", .arr #[]),
       ("params", Json.mkObj []) ]
 
-private def extractStringArray (j : Json) (key : String) : List String :=
+private def extractStringArrayE (j : Json) (key ctx : String) :
+    Except String (List String) :=
   match j.getObjVal? key with
+  | .error _ => .ok []
   | .ok (.arr xs) =>
-      xs.toList.filterMap fun x =>
+      xs.toList.mapM fun x =>
         match x with
-        | .str s => if s.isEmpty then none else some s
-        | _ => none
-  | _ => []
+        | .str s =>
+            if s.isEmpty then
+              .error s!"{ctx}: '{key}' entries must be non-empty strings"
+            else
+              .ok s
+        | _ =>
+            .error s!"{ctx}: '{key}' entries must be non-empty strings"
+  | .ok _ =>
+      .error s!"{ctx}: '{key}' must be a JSON array of non-empty strings"
+
+private def extractNatFieldE (j : Json) (key ctx : String) (fallback : Nat) :
+    Except String Nat :=
+  match j.getObjVal? key with
+  | .error _ => .ok fallback
+  | .ok v =>
+      match jNatOfJson? v with
+      | some n => .ok n
+      | none => .error s!"{ctx}: '{key}' must be a non-negative integer"
+
+private def extractParamsObjE (j : Json) (ctx : String) : Except String Json :=
+  match j.getObjVal? "params" with
+  | .error _ => .ok (Json.mkObj [])
+  | .ok (.obj o) => .ok (.obj o)
+  | .ok _ => .error s!"{ctx}: 'params' must be a JSON object"
+
+private def requireTrueBoolFieldE (j : Json) (key ctx : String) : Except String Unit :=
+  match j.getObjVal? key with
+  | .ok (.bool true) => .ok ()
+  | _ => .error s!"{ctx}: sealed requirement '{key}' must remain true"
+
+private def requireSealedStageE (p : Pipeline Target) (stageName ctx : String) :
+    Except String Unit :=
+  if p.stages.any fun s => s.name == stageName && s.sealed then
+    .ok ()
+  else
+    .error s!"{ctx}: base pipeline is missing required sealed stage '{stageName}'"
 
 /-- Materialize an agent's `Lean.Data.Json` overlay on top of `defaultConfigJson`
-under C4 `$sealed`/`$min` enforcement (`jsonCheckedMergeE`), resolve ANY named
-prototypes from `registry` (`"prototypes": [...]`), pass arbitrary `"params"`
-into `Budget`, and assemble the resulting stack via `sealedExtend`. -/
+under C4 `$sealed`/`$min` enforcement (`jsonCheckedMergeE`), validate all
+required sealed flags, `"maxDepth"`, `"maxExpanded"`, `"params"`, and
+`"prototypes"` fail-closed, resolve ANY named prototypes from `registry`, and
+assemble the resulting stack via `sealedExtend`. -/
 def applyJsonConfig (base : Pipeline Target := defaultPipeline)
     (overlay : Json)
     (registry : PrototypeRegistry Target := builtinRegistry)
     (ctx : String := "challenge-config") :
     Except String (Pipeline Target) := do
   let merged ← jsonCheckedMergeE defaultConfigJson overlay ctx
-  let maxDepth := (merged.getObjValAs? Nat "maxDepth").toOption.getD base.budget.maxDepth
-  let maxExpanded := (merged.getObjValAs? Nat "maxExpanded").toOption.getD base.budget.maxExpanded
-  let params := (merged.getObjVal? "params").toOption.getD (Json.mkObj [])
-  let protoNames := extractStringArray merged "prototypes"
+  requireTrueBoolFieldE merged "requireNonVacuity" ctx
+  requireTrueBoolFieldE merged "requireBackwardRefute" ctx
+  requireTrueBoolFieldE merged "requireMutantKill" ctx
+  let maxDepth ← extractNatFieldE merged "maxDepth" ctx base.budget.maxDepth
+  let maxExpanded ← extractNatFieldE merged "maxExpanded" ctx base.budget.maxExpanded
+  let params ← extractParamsObjE merged ctx
+  let protoNames ← extractStringArrayE merged "prototypes" ctx
   let chosenProtos ← lookupPrototypesE registry protoNames ctx
   let budgetProto : Mixin Target :=
     withBudget { maxDepth := maxDepth, maxExpanded := maxExpanded, params := params }
-  .ok (sealedExtend base (budgetProto :: chosenProtos))
+  let built := sealedExtend base (budgetProto :: chosenProtos)
+  requireSealedStageE built "non-vacuity" ctx
+  requireSealedStageE built "backward-refute" ctx
+  requireSealedStageE built "mutation-challenge" ctx
+  .ok built
 
 /-! ## 4. Kernel-Proved Audit, Boundary & Non-Bypassability Metatheory -/
 
@@ -238,12 +335,125 @@ theorem boundaryStage_rejects_open_assumption
     (b : Budget) (target : Target)
     (nid asm : String)
     (hOpen : (nid, asm) ∈ openAssumptions target.contractNodes) :
-    (boundaryFrontierStage.run b target).isPassed = false :=
-  verdictOfBoundaryGaps_nonempty_isPassed_false
-    target.contractNodes.length target.hostGuards.length
-    (collectBoundaryGaps target)
-    (formatOpenAssumptionGap (nid, asm))
-    (List.mem_append_left _ (List.mem_map_of_mem hOpen))
+    (boundaryFrontierStage.run b target).isPassed = false := by
+  unfold boundaryFrontierStage evalBoundaryFrontier
+  dsimp only
+  cases hEmp : (target.contractNodes.isEmpty && target.hostGuards.isEmpty) with
+  | true => rfl
+  | false =>
+      exact verdictOfBoundaryGaps_nonempty_isPassed_false
+        target.contractNodes.length target.hostGuards.length
+        (collectBoundaryGaps target)
+        (formatOpenAssumptionGap (nid, asm))
+        (List.mem_append_left _ (List.mem_map_of_mem hOpen))
+
+/-- Empty boundary specification (`contractNodes = []` and `hostGuards = []`)
+fails closed with `.vacuous`. -/
+theorem boundaryStage_rejects_empty_boundary
+    (b : Budget) (target : Target)
+    (hNodes : target.contractNodes = [])
+    (hGuards : target.hostGuards = []) :
+    (boundaryFrontierStage.run b target).isPassed = false := by
+  simp [boundaryFrontierStage, evalBoundaryFrontier, hNodes, hGuards, Verdict.isPassed]
+
+/-- When `requireLiveQuintReceipt = true` in `Budget.params`, omitting
+`target.quintReceipt?` fails closed in `quintEscalationStage`. -/
+theorem quintEscalation_rejects_missing_live_receipt
+    (b : Budget) (target : Target)
+    (hReq : (b.params.getObjValAs? Bool "requireLiveQuintReceipt").toOption = some true)
+    (hNone : target.quintReceipt? = none) :
+    (quintEscalationStage.run b target).isPassed = false := by
+  unfold quintEscalationStage evalQuintEscalation
+  dsimp only
+  cases hSpec : target.quintSpec? with
+  | none => rfl
+  | some qspec =>
+      dsimp only
+      cases (qspec.vars.isEmpty || qspec.invariants.isEmpty) with
+      | true => rfl
+      | false =>
+          rw [hNone, hReq]
+          rfl
+
+/-- A `QuintExecutionReceipt` bound to a different module than `qspec.moduleName`
+fails closed in `quintEscalationStage`. -/
+theorem quintEscalation_rejects_module_mismatch
+    (b : Budget) (target : Target) (qspec : QntSpec) (rec : QuintExecutionReceipt)
+    (hSpec : target.quintSpec? = some qspec)
+    (hRec : target.quintReceipt? = some rec)
+    (hNe : rec.moduleName ≠ qspec.moduleName) :
+    (quintEscalationStage.run b target).isPassed = false := by
+  unfold quintEscalationStage evalQuintEscalation
+  dsimp only
+  rw [hSpec, hRec]
+  dsimp only
+  cases (qspec.vars.isEmpty || qspec.invariants.isEmpty) with
+  | true => rfl
+  | false =>
+      have hBne : (rec.moduleName != qspec.moduleName) = true := by
+        simp [bne, hNe]
+      simp [hBne, Verdict.isPassed]
+
+/-- A `QuintExecutionReceipt` with `status ≠ "ok"` (e.g. `"violation"` or
+`"error"`) fails closed in `quintEscalationStage`. -/
+theorem quintEscalation_rejects_failing_receipt_status
+    (b : Budget) (target : Target) (qspec : QntSpec) (rec : QuintExecutionReceipt)
+    (hSpec : target.quintSpec? = some qspec)
+    (hRec : target.quintReceipt? = some rec)
+    (hStatus : rec.status ≠ "ok") :
+    (quintEscalationStage.run b target).isPassed = false := by
+  unfold quintEscalationStage evalQuintEscalation
+  dsimp only
+  rw [hSpec, hRec]
+  dsimp only
+  cases (qspec.vars.isEmpty || qspec.invariants.isEmpty) with
+  | true => rfl
+  | false =>
+      cases hMod : (rec.moduleName != qspec.moduleName) with
+      | true => simp [Verdict.isPassed]
+      | false =>
+          have hSt : (rec.status != "ok") = true := by
+            simp [bne, hStatus]
+          simp [hSt, Verdict.isPassed]
+
+/-- A `QuintExecutionReceipt` with surviving Quint mutants
+(`mutantsTotal > 0` and `mutantsKilled < mutantsTotal`) fails closed as a
+`.translatorTrap`. -/
+theorem quintEscalation_rejects_surviving_quint_mutants
+    (b : Budget) (target : Target) (qspec : QntSpec) (rec : QuintExecutionReceipt)
+    (hSpec : target.quintSpec? = some qspec)
+    (hRec : target.quintReceipt? = some rec)
+    (hPos : rec.mutantsTotal > 0)
+    (hSurv : rec.mutantsKilled < rec.mutantsTotal) :
+    (quintEscalationStage.run b target).isPassed = false := by
+  unfold quintEscalationStage evalQuintEscalation
+  dsimp only
+  rw [hSpec, hRec]
+  dsimp only
+  cases (qspec.vars.isEmpty || qspec.invariants.isEmpty) with
+  | true => rfl
+  | false =>
+      cases (rec.moduleName != qspec.moduleName) with
+      | true => simp [Verdict.isPassed]
+      | false =>
+          cases (rec.status != "ok") with
+          | true => simp [Verdict.isPassed]
+          | false =>
+              cases (rec.findingCount != 0) with
+              | true => simp [Verdict.isPassed]
+              | false =>
+                  by_cases hS : rec.samplesExecuted < (b.params.getObjValAs? Nat "minQuintSamples").toOption.getD 1
+                  · simp [hS, Verdict.isPassed]
+                  · simp [hS, hPos, hSurv, Verdict.isPassed]
+
+/-- **Default Contract Anti-Empty-Probe Guarantee**: `defaultPipeline` provably
+rejects any target that omits `backwardProbes`. -/
+theorem defaultPipeline_rejects_empty_backwardProbes (target : Target)
+    (hEmpty : target.backwardProbes = []) :
+    (defaultPipeline.run target).overallPassed = false :=
+  run_rejects_failing_stage defaultPipeline target backwardRefuteStage
+    (by simp [defaultPipeline])
+    (backwardStage_rejects_empty_probes _ target hEmpty)
 
 /-- **Default Contract Anti-Vacuity Guarantee**: `defaultPipeline` provably
 rejects any target with zero passing positive witnesses. -/

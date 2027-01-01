@@ -35,12 +35,14 @@ jobs:
           path: |
             .lake/build
             Examples/Business/.lake/build
-          key: lake-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lakefile.toml', 'lake-manifest.json', 'Examples/Business/lakefile.toml') }}-${{ github.sha }}
+          key: lake-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lakefile.toml', 'lakefile.dev.toml', 'lake-manifest.json', 'Examples/Business/lakefile.toml') }}-${{ github.sha }}
           restore-keys: |
-            lake-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lakefile.toml', 'lake-manifest.json', 'Examples/Business/lakefile.toml') }}-
-      - name: Build LeanPoo, Tests, Examples, and native controls via Lake
+            lake-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lakefile.toml', 'lakefile.dev.toml', 'lake-manifest.json', 'Examples/Business/lakefile.toml') }}-
+      - name: Verify public library-only Lake package (lakefile.toml)
+        run: lake build LeanPoo leanpoo-verify
+      - name: Build LeanPoo, Tests, Examples, and native controls via Lake dev config
         run: |
-          lake build \
+          lake -f lakefile.dev.toml build \
             LeanPoo Tests Examples \
             indexedRegistryScale scopedTransactionScale keyIndexScale \
             cachedPreparationScale contextSlotScale resultIndexScale \

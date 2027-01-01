@@ -43,15 +43,23 @@ private theorem traceStepsValid_forward_check {S A : Type} [DecidableEq S] [Deci
       refine ⟨?_, traceStepsValid_forward_check stepFn rest next hRest⟩
       exact List.any_eq_true.mpr ⟨(a, next), hStep, by simp⟩
 
+/-- Detailed constructive backward-search oracle distinguishing clean
+exhaustion, concrete refutation, budget exhaustion, and empty threat sets. -/
+def fromBackwardSearchDetailed {S A : Type} [DecidableEq S]
+    (spec : BusinessSpec S A)
+    (isInit : S → Bool) (states : List S) (stepFn : S → List (A × S))
+    (maxDepth : Nat) (maxExpanded : Nat := 256) : BackwardRefuteResult S A :=
+  let bsys := BackwardSystem.ofForwardStep isInit states stepFn
+  let badStates := states.filter spec.anyThreatActive
+  backwardSearch bsys badStates maxDepth maxExpanded
+
 /-- Constructive backward-search oracle pairing `spec`'s `ThreatGoal` predicates
 with `LeanPoo.Verification.backwardSearch` over finite `states` and `stepFn`. -/
 def fromBackwardSearch {S A : Type} [DecidableEq S]
     (spec : BusinessSpec S A)
     (isInit : S → Bool) (states : List S) (stepFn : S → List (A × S))
     (maxDepth : Nat) (maxExpanded : Nat := 256) : Option (AttackTrace S A) :=
-  let bsys := BackwardSystem.ofForwardStep isInit states stepFn
-  let badStates := states.filter spec.anyThreatActive
-  match backwardSearch bsys badStates maxDepth maxExpanded with
+  match fromBackwardSearchDetailed spec isInit states stepFn maxDepth maxExpanded with
   | .refuted tr => some tr
   | .exhausted _ => none
   | .budgetExceeded _ => none
@@ -65,8 +73,7 @@ theorem fromBackwardSearch_sound {S A : Type} [DecidableEq S] [DecidableEq A]
     (maxDepth maxExpanded : Nat) (tr : AttackTrace S A)
     (hSome : fromBackwardSearch spec isInit states stepFn maxDepth maxExpanded = some tr) :
     verifyAttackTrace spec (CheckedSystem.ofForwardStep name isInit stepFn) tr = true := by
-  unfold fromBackwardSearch at hSome
-  dsimp only at hSome
+  unfold fromBackwardSearch fromBackwardSearchDetailed at hSome
   cases hRes : backwardSearch (BackwardSystem.ofForwardStep isInit states stepFn)
       (states.filter spec.anyThreatActive) maxDepth maxExpanded with
   | exhausted _ => rw [hRes] at hSome; cases hSome
@@ -100,7 +107,7 @@ theorem fromBackwardSearch_depth_zero_complete {S A : Type} [DecidableEq S] [Dec
     (BackwardSystem.ofForwardStep isInit states stepFn) s rest maxDepth maxExpanded hInit
   have hSome : fromBackwardSearch spec isInit states stepFn maxDepth maxExpanded =
       some { initial := s, steps := [] } := by
-    unfold fromBackwardSearch
+    unfold fromBackwardSearch fromBackwardSearchDetailed
     dsimp only
     rw [hFilt, hRes]
   exact ⟨{ initial := s, steps := [] }, hSome,

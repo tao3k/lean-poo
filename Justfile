@@ -1,7 +1,11 @@
 set shell := ["bash", "-eu", "-c"]
 
 # Lake owns incremental `.olean`/`.trace` caching and parallel compilation.
+# `lakefile.toml` exports ONLY the public `LeanPoo` library (and `leanpoo-verify`)
+# so downstream Lake consumers never have `Examples`/`Tests` roots hijacked.
+# Internal dev targets (`Examples`, `Tests`, `Benchmarks`) live in `lakefile.dev.toml`.
 lean := "lake env lean"
+lake_dev := "lake -f lakefile.dev.toml"
 
 default:
     @just --list
@@ -35,11 +39,11 @@ check-types:
 
 # Build and verify all positive Tests modules via Lake's native incremental cache.
 check-tests:
-    lake build LeanPoo Tests
+    {{lake_dev}} build LeanPoo Tests
 
 # Build and verify all root Examples modules via Lake's native incremental cache.
 check-example:
-    lake build LeanPoo Examples
+    {{lake_dev}} build LeanPoo Examples
 
 # Build and verify the decoupled Examples/Business standalone Lake consumer package.
 check-business-examples:
@@ -57,10 +61,10 @@ _check-negative:
 # Run verbose incremental / debug diagnostics on demand.
 check-incremental verbose="false":
     lake build LeanPoo.Object.Debug LeanPoo.Proof.Revision LeanPoo.Proof.Runtime LeanPoo.Object.Lazy
-    @if [ "{{verbose}}" = "true" ]; then LEANPOO_VERBOSE=1 timeout --signal=TERM --kill-after=3s 30s {{lean}} -M 2048 -T 10000000 Tests/IncrementalObject.lean; else lake build Tests.IncrementalObject; fi
+    @if [ "{{verbose}}" = "true" ]; then LEANPOO_VERBOSE=1 timeout --signal=TERM --kill-after=3s 30s {{lean}} -M 2048 -T 10000000 Tests/IncrementalObject.lean; else {{lake_dev}} build Tests.IncrementalObject; fi
 
 check-debug verbose="false": check-negative
-    @if [ "{{verbose}}" = "true" ]; then LEANPOO_VERBOSE=1 timeout --signal=TERM --kill-after=3s 30s {{lean}} -M 2048 -T 10000000 Tests/DebugObject.lean; else lake build Tests.DebugObject; fi
+    @if [ "{{verbose}}" = "true" ]; then LEANPOO_VERBOSE=1 timeout --signal=TERM --kill-after=3s 30s {{lean}} -M 2048 -T 10000000 Tests/DebugObject.lean; else {{lake_dev}} build Tests.DebugObject; fi
 
 # Run Python audit/source-differential unit tests.
 check-tools:
@@ -78,7 +82,7 @@ check-poof-source racket="racket":
 
 # Build and execute compiled native benchmark/admission controls.
 check-native:
-    lake build \
+    {{lake_dev}} build \
         indexedRegistryScale \
         scopedTransactionScale \
         keyIndexScale \
@@ -103,7 +107,8 @@ _check-native:
 
 # Complete local verification gate powered directly by Lake's native build cache.
 check:
-    lake build \
+    lake build LeanPoo leanpoo-verify
+    {{lake_dev}} build \
         LeanPoo \
         Tests \
         Examples \
@@ -152,7 +157,7 @@ benchmark-schema-merge:
     {{lean}} --run Benchmarks/SchemaMergeScale.lean
 
 benchmark-c4:
-    lake build c4Scale
+    {{lake_dev}} build c4Scale
     timeout --signal=TERM --kill-after=3s 120s .lake/build/bin/c4Scale
 
 benchmark-memoization:
@@ -181,7 +186,7 @@ benchmark-mutable-prototype:
     {{lean}} --run Benchmarks/MutablePrototypeScale.lean
 
 benchmark-dataflow:
-    lake build legacyThunkShapeScale dataflowShapeScale
+    {{lake_dev}} build legacyThunkShapeScale dataflowShapeScale
     timeout --signal=TERM --kill-after=3s 120s .lake/build/bin/legacyThunkShapeScale
     timeout --signal=TERM --kill-after=3s 120s .lake/build/bin/dataflowShapeScale
 

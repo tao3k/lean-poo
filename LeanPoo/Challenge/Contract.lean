@@ -47,7 +47,8 @@ structure Budget where
   params : Json := Json.mkObj []
 
 /-- Pointwise monotonic join of two budgets: floors can only rise, and overlay
-JSON object keys merge on top of inherited `params`. -/
+JSON object keys merge on top of inherited `params`. Non-object overlay `params`
+never wipe an inherited JSON object. -/
 def Budget.join (base overlay : Budget) : Budget :=
   let mergedParams :=
     match base.params, overlay.params with
@@ -55,6 +56,7 @@ def Budget.join (base overlay : Budget) : Budget :=
         let updated := o.toList.foldl (fun acc (k, v) =>
           (acc.filter fun kv => kv.1 != k) ++ [(k, v)]) b.toList
         Json.mkObj updated
+    | .obj b, _ => .obj b
     | _, other => other
   { maxDepth := max base.maxDepth overlay.maxDepth
     maxExpanded := max base.maxExpanded overlay.maxExpanded
@@ -76,6 +78,21 @@ theorem Budget.join_ge_right (a b : Budget) :
     b.maxDepth ≤ (Budget.join a b).maxDepth ∧
       b.maxExpanded ≤ (Budget.join a b).maxExpanded :=
   ⟨Nat.le_max_right _ _, Nat.le_max_right _ _⟩
+
+/-- Non-object overlay `params` cannot overwrite an inherited JSON object. -/
+theorem Budget.join_preserves_base_obj_on_non_obj
+    (b : Std.TreeMap.Raw String Json compare) (d1 e1 d2 e2 : Nat)
+    (v : Json) (hNotObj : ∀ o, v ≠ .obj o) :
+    (Budget.join { maxDepth := d1, maxExpanded := e1, params := .obj b }
+      { maxDepth := d2, maxExpanded := e2, params := v }).params = .obj b := by
+  unfold Budget.join
+  cases v with
+  | obj o => exact False.elim (hNotObj o rfl)
+  | null => rfl
+  | bool _ => rfl
+  | num _ => rfl
+  | str _ => rfl
+  | arr _ => rfl
 
 /-! ## 2. Open Fail-Closed Challenge Verdicts & Reports -/
 

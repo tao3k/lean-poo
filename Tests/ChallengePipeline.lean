@@ -253,25 +253,144 @@ private def dynamicCustomPassed : Bool :=
 
 #guard dynamicCustomPassed == true
 
+/-! ## 2B. Hardened Anti-Vacuity, Budget-Exhaustion, Kernel-Backed Mutant & Live Quint Receipt Audits -/
+
+/-- Empty `backwardProbes` fails closed in `defaultPipeline` (no vacuous pass). -/
+private def emptyBackwardTarget : Target :=
+  { name := "empty-backward-probes"
+    positiveWitnesses := [("happy-path", true)]
+    backwardProbes := []
+    mutants := [{ name := "drop-lock-check", mandatory := true, killed := true }] }
+
+#guard (defaultPipeline.run emptyBackwardTarget).overallPassed == false
+
+-- Empty `relationalProbes`, `differentialProbes`, and boundary lists fail closed.
+#guard (relationalRefuteStage.run {} { name := "empty-rel" }).isPassed == false
+#guard (differentialProbeStage.run {} { name := "empty-diff" }).isPassed == false
+#guard (boundaryFrontierStage.run {} { name := "empty-boundary" }).isPassed == false
+
+/-- `budgetExceeded` in `BackwardProbe.ofBusinessSpec` fails closed with `.rejected "budget-exceeded"`. -/
+private def tinyBudget : Budget := { maxDepth := 8, maxExpanded := 1 }
+
+#guard match backwardRefuteStage.run tinyBudget hardenedTarget with
+  | .rejected "budget-exceeded" _ _ => true
+  | _ => false
+
+/-- Empty threat target set fails closed with `.vacuous`. -/
+private def emptyThreatSpec : BusinessSpec ToyState ToyAction where
+  name := "empty-threat-spec"
+  protocol := toySpec.protocol
+  threats := []
+
+private def vacuousThreatTarget : Target :=
+  { hardenedTarget with
+    backwardProbes := [BackwardProbe.ofBusinessSpec "vacuous-threat" emptyThreatSpec safeSys allToyStates encodeToyTrace] }
+
+#guard match backwardRefuteStage.run { maxDepth := 8, maxExpanded := 64 } vacuousThreatTarget with
+  | .vacuous _ => true
+  | _ => false
+
+/-- Kernel-backed `MutantProbe.ofBackwardSpec` kills `buggySys` and refuses to kill `safeSys`. -/
+private def kernelKilledMutant : MutantProbe :=
+  MutantProbe.ofBackwardSpec "buggy-release-mutant" toySpec buggySys allToyStates 8 64
+
+private def kernelSurvivingMutant : MutantProbe :=
+  MutantProbe.ofBackwardSpec "unmutated-safe-copy" toySpec safeSys allToyStates 8 64
+
+#guard kernelKilledMutant.killed == true
+#guard kernelSurvivingMutant.killed == false
+
+theorem kernelKilledMutant_disproves_buggySys :
+    ¬ (∀ s, Reachable buggySys.isInit buggySys.stepRel s → toySpec.anyThreatActive s = false) :=
+  MutantProbe.ofBackwardSpec_killed_disproves_safety
+    "buggy-release-mutant" toySpec buggySys allToyStates 8 64 true rfl
+
+/-- Kernel-backed `MutantProbe.ofEconomicLaw` disproves a violated law directly. -/
+private def buggyWrapLaw : EconomicLaw Nat :=
+  { name := "nat-12bit-no-wrap"
+    witnesses := [0, 1, 4095, 4096]
+    holds := fun n => decide ((n &&& 4095) = n) }
+
+private def kernelLawMutant : MutantProbe :=
+  MutantProbe.ofEconomicLaw "cmp-imm-wrap-mutant" buggyWrapLaw
+
+#guard kernelLawMutant.killed == true
+
+theorem kernelLawMutant_disproves_wrap_law :
+    ¬ (∀ n : Nat, buggyWrapLaw.holds n = true) :=
+  MutantProbe.ofEconomicLaw_killed_disproves_law "cmp-imm-wrap-mutant" buggyWrapLaw true rfl
+
+-- `Budget.join` preserves inherited JSON object `params` when overlay `params` is non-object.
+#guard
+  let baseB : Budget := { maxDepth := 4, maxExpanded := 64, params := Json.mkObj [("keep", .bool true)] }
+  let overB : Budget := { maxDepth := 8, maxExpanded := 128, params := .num 42 }
+  ((Budget.join baseB overB).params.getObjValAs? Bool "keep").toOption == some true
+
+-- Strict `applyJsonConfig` rejects malformed `"prototypes"`, non-object `"params"`,
+-- and base pipelines missing sealed stages.
+#guard (applyJsonConfig defaultPipeline (Json.mkObj [("prototypes", .arr #[.num 123])]) extendedRegistry).isOk == false
+#guard (applyJsonConfig defaultPipeline (Json.mkObj [("prototypes", .arr #[.str ""])]) extendedRegistry).isOk == false
+#guard (applyJsonConfig defaultPipeline (Json.mkObj [("params", .num 42)]) extendedRegistry).isOk == false
+#guard (applyJsonConfig { name := "unsealed-base", stages := [] } (Json.mkObj []) extendedRegistry).isOk == false
+
+/-- Live Zero-CLI / multi-backend `QuintExecutionReceipt` enforcement in `evalQuintEscalation`. -/
+private def liveReceiptBudget : Budget :=
+  { maxDepth := 8, maxExpanded := 256
+    params := Json.mkObj [("requireLiveQuintReceipt", .bool true), ("minQuintSamples", .num 1000)] }
+
+private def passingQuintReceipt : QuintExecutionReceipt :=
+  { moduleName := "toy_release"
+    backend := "zero-cli-rust"
+    samplesExecuted := 20000
+    stepsPerSample := 30
+    status := "ok"
+    findingCount := 0
+    mutantsTotal := 5
+    mutantsKilled := 5 }
+
+#guard (quintEscalationStage.run liveReceiptBudget hardenedTarget).isPassed == false
+#guard (quintEscalationStage.run liveReceiptBudget { hardenedTarget with quintReceipt? := some passingQuintReceipt }).isPassed == true
+#guard (quintEscalationStage.run liveReceiptBudget { hardenedTarget with quintReceipt? := some { passingQuintReceipt with moduleName := "other_mod" } }).isPassed == false
+#guard (quintEscalationStage.run liveReceiptBudget { hardenedTarget with quintReceipt? := some { passingQuintReceipt with status := "violation" } }).isPassed == false
+#guard (quintEscalationStage.run liveReceiptBudget { hardenedTarget with quintReceipt? := some { passingQuintReceipt with samplesExecuted := 10 } }).isPassed == false
+#guard (quintEscalationStage.run liveReceiptBudget { hardenedTarget with quintReceipt? := some { passingQuintReceipt with mutantsKilled := 4 } }).isPassed == false
+
 /-! ## 3. Kernel Axiom Hygiene Audit (`0 sorryAx`, `0 Lean.ofReduceBool`) -/
 
 #print axioms LeanPoo.Challenge.Budget.join_ge_left
 #print axioms LeanPoo.Challenge.Budget.join_ge_right
+#print axioms LeanPoo.Challenge.Budget.join_preserves_base_obj_on_non_obj
 #print axioms LeanPoo.Challenge.sealedExtend_preserves_sealed
 #print axioms LeanPoo.Challenge.sealedExtend_monotone_budget
 #print axioms LeanPoo.Challenge.run_empty_fails_closed
 #print axioms LeanPoo.Challenge.run_rejects_failing_stage
 #print axioms LeanPoo.Challenge.run_passed_implies_all_stages_passed
 #print axioms LeanPoo.Challenge.nonVacuityStage_rejects_empty_witnesses
+#print axioms LeanPoo.Challenge.mutationStage_rejects_empty_mutants
 #print axioms LeanPoo.Challenge.mutationStage_rejects_zero_kills
 #print axioms LeanPoo.Challenge.mutationStage_rejects_surviving_mandatory
+#print axioms LeanPoo.Challenge.MutantProbe.ofBackwardSpec_killed_disproves_safety
+#print axioms LeanPoo.Challenge.MutantProbe.ofEconomicLaw_killed_disproves_law
+#print axioms LeanPoo.Challenge.backwardStage_rejects_empty_probes
 #print axioms LeanPoo.Challenge.backwardStage_rejects_first_counterexample
+#print axioms LeanPoo.Challenge.backwardStage_rejects_budget_exceeded
+#print axioms LeanPoo.Challenge.backwardStage_rejects_vacuous_threat
+#print axioms LeanPoo.Challenge.relationalStage_rejects_empty_probes
 #print axioms LeanPoo.Challenge.relationalStage_rejects_first_counterexample
+#print axioms LeanPoo.Challenge.differentialStage_rejects_empty_probes
 #print axioms LeanPoo.Challenge.boundaryStage_rejects_open_assumption
+#print axioms LeanPoo.Challenge.boundaryStage_rejects_empty_boundary
+#print axioms LeanPoo.Challenge.quintEscalation_rejects_missing_live_receipt
+#print axioms LeanPoo.Challenge.quintEscalation_rejects_module_mismatch
+#print axioms LeanPoo.Challenge.quintEscalation_rejects_failing_receipt_status
+#print axioms LeanPoo.Challenge.quintEscalation_rejects_surviving_quint_mutants
 #print axioms LeanPoo.Challenge.defaultPipeline_rejects_vacuous_spec
+#print axioms LeanPoo.Challenge.defaultPipeline_rejects_empty_backwardProbes
 #print axioms LeanPoo.Challenge.defaultPipeline_rejects_translator_trap
 #print axioms LeanPoo.Challenge.sealedExtend_defaultPipeline_preserves_core
 #print axioms LeanPoo.Challenge.applyJsonConfig_rejects_sealed_override
 #print axioms LeanPoo.Challenge.applyJsonConfig_rejects_below_min
+#print axioms Tests.ChallengePipeline.kernelKilledMutant_disproves_buggySys
+#print axioms Tests.ChallengePipeline.kernelLawMutant_disproves_wrap_law
 
 end Tests.ChallengePipeline

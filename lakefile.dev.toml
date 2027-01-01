@@ -1,0 +1,77 @@
+name = "LeanPoo"
+version = "0.1.2"
+defaultTargets = ["LeanPoo"]
+weakLeanArgs = ["-j1", "-M2048"]
+
+[[lean_lib]]
+name = "LeanPoo"
+
+[[lean_lib]]
+name = "Examples"
+globs = ["Examples.+"]
+moreLeanArgs = ["-M2048", "-T10000000"]
+
+[[lean_lib]]
+name = "Tests"
+globs = ["Tests.+"]
+moreLeanArgs = ["-M2048", "-T10000000"]
+
+[[lean_exe]]
+name = "c4Scale"
+root = "Benchmarks.C4Scale"
+
+[[lean_exe]]
+name = "indexedRegistryScale"
+root = "Benchmarks.IndexedRegistryScale"
+
+[[lean_exe]]
+name = "scopedTransactionScale"
+root = "Benchmarks.ScopedTransactionScale"
+
+[[lean_exe]]
+name = "keyIndexScale"
+root = "Benchmarks.KeyIndexScale"
+
+[[lean_exe]]
+name = "cachedPreparationScale"
+root = "Benchmarks.CachedPreparationScale"
+
+[[lean_exe]]
+name = "contextSlotScale"
+root = "Benchmarks.ContextSlotScale"
+
+[[lean_exe]]
+name = "resultIndexScale"
+root = "Benchmarks.ResultIndexScale"
+
+[[lean_exe]]
+name = "cyclicClosureScale"
+root = "Benchmarks.CyclicClosureScale"
+
+[[lean_exe]]
+name = "closureLayoutScale"
+root = "Benchmarks.ClosureLayoutScale"
+
+[[lean_exe]]
+name = "hybridClosureScale"
+root = "Benchmarks.HybridClosureScale"
+
+[[lean_exe]]
+name = "dataflowObject"
+root = "Examples.DataflowObject"
+
+[[lean_exe]]
+name = "dataflowShapeScale"
+root = "Benchmarks.DataflowShapeScale"
+
+[[lean_exe]]
+name = "legacyThunkShapeScale"
+root = "Benchmarks.LegacyThunkShapeScale"
+
+[[lean_exe]]
+name = "quintProjection"
+root = "Examples.QuintProjection"
+
+[[lean_exe]]
+name = "leanpoo-verify"
+root = "LeanPoo.Verification.Cli"

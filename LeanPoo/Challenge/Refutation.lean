@@ -28,6 +28,8 @@
 import LeanPoo.Challenge.Contract
 import LeanPoo.Business.Projection
 import LeanPoo.Verification.RefinementPremisesModel
+import LeanPoo.Quint.Bridge
+import LeanPoo.Quint.Orchestrator
 
 namespace LeanPoo.Challenge
 
@@ -35,6 +37,8 @@ open Lean (Json)
 open LeanPoo.Business
 open LeanPoo.Verification
 open LeanPoo.Quint
+open LeanPoo.Quint.Bridge
+open LeanPoo.Quint.Orchestrator
 
 /-! ## 1. Unified Open Challenge Target -/
 
@@ -54,14 +58,72 @@ def MutantProbe.ofFaultVerdict (v : FaultCaseVerdict) (mandatory : Bool := true)
     mandatory := mandatory
     killed := v.killed }
 
-/-- Budget-parameterized backward-search refutation probe.
-Returns `some counterexampleJson` when a threat state is reachable from init. -/
+/-- Kernel-backed `MutantProbe` constructor powered directly by
+`LeanPoo.Business.refuteBusinessThreats`: `killed := true` holds ONLY when
+backward search actually synthesizes a valid counterexample trace refuting the
+mutant's safety. -/
+def MutantProbe.ofBackwardSpec {S A : Type} [DecidableEq S]
+    (name : String)
+    (spec : BusinessSpec S A)
+    (mutantSys : BackwardSystem S A)
+    (states : List S)
+    (maxDepth maxExpanded : Nat)
+    (mandatory : Bool := true) : MutantProbe :=
+  match refuteBusinessThreats spec mutantSys states maxDepth maxExpanded with
+  | .refuted tr =>
+      { name := name
+        mandatory := mandatory
+        killed := true
+        detail := s!"refuted via backward search ({tr.length} step(s))" }
+  | .exhausted expanded =>
+      { name := name
+        mandatory := mandatory
+        killed := false
+        detail := s!"survived backward search ({expanded} state(s) expanded)" }
+  | .budgetExceeded expanded =>
+      { name := name
+        mandatory := mandatory
+        killed := false
+        detail := s!"backward search budget exceeded ({expanded} state(s) expanded)" }
+
+/-- Kernel-backed `MutantProbe` constructor powered directly by
+`LeanPoo.Business.refuteEconomicLaw`: `killed := true` holds ONLY when an
+explicit counterexample witness refutes the law. -/
+def MutantProbe.ofEconomicLaw {α : Type}
+    (name : String)
+    (law : EconomicLaw α)
+    (mandatory : Bool := true) : MutantProbe :=
+  match refuteEconomicLaw law with
+  | some _ =>
+      { name := name
+        mandatory := mandatory
+        killed := true
+        detail := s!"refuted economic law '{law.name}'" }
+  | none =>
+      { name := name
+        mandatory := mandatory
+        killed := false
+        detail := s!"economic law '{law.name}' held on all candidate witnesses" }
+
+/-- Typed 4-way outcome of a backward-search refutation probe, preserving the
+distinction between clean exhaustion, concrete refutation, budget exhaustion,
+and vacuous (empty) threat targets so none of the failure modes can silently
+masquerade as `.passed`. -/
+inductive BackwardProbeOutcome where
+  | exhausted (expanded : Nat)
+  | refuted (counterexample : Json)
+  | budgetExceeded (expanded : Nat)
+  | vacuousThreat (reason : String)
+
+/-- Budget-parameterized backward-search refutation probe. -/
 structure BackwardProbe where
   name : String
-  search : Nat → Nat → Option Json
+  search : Nat → Nat → BackwardProbeOutcome
 
 /-- Lift any `BusinessSpec` + `BackwardSystem` into a `BackwardProbe` backed
-directly by `LeanPoo.Business.refuteBusinessThreats`. -/
+directly by `LeanPoo.Business.refuteBusinessThreats`. Fails closed if the
+threat target set `states.filter spec.anyThreatActive` is empty (vacuous threat)
+or if the search hits `budgetExceeded`. -/
 def BackwardProbe.ofBusinessSpec {S A : Type} [DecidableEq S]
     (label : String)
     (spec : BusinessSpec S A)
@@ -70,9 +132,85 @@ def BackwardProbe.ofBusinessSpec {S A : Type} [DecidableEq S]
     (encodeTrace : AttackTrace S A → Json) : BackwardProbe :=
   { name := label
     search := fun maxDepth maxExpanded =>
-      match refuteBusinessThreats spec sys states maxDepth maxExpanded with
-      | .refuted tr => some (encodeTrace tr)
-      | _ => none }
+      if (states.filter spec.anyThreatActive).isEmpty then
+        .vacuousThreat s!"probe '{label}' has zero threat states in finite state space"
+      else
+        match refuteBusinessThreats spec sys states maxDepth maxExpanded with
+        | .refuted tr => .refuted (encodeTrace tr)
+        | .exhausted n => .exhausted n
+        | .budgetExceeded n => .budgetExceeded n }
+
+/-- Lift a lightweight `Option Json` refutation oracle into a `BackwardProbe`. -/
+def BackwardProbe.ofOptionSearch
+    (label : String)
+    (oracle : Nat → Nat → Option Json) : BackwardProbe :=
+  { name := label
+    search := fun maxDepth maxExpanded =>
+      match oracle maxDepth maxExpanded with
+      | some cex => .refuted cex
+      | none => .exhausted 0 }
+
+/-- Pure execution receipt bridging live Zero-CLI Rust FFI (`BridgeAuditReport`)
+or multi-backend orchestration (`OrchestrationReport`) runs into
+`LeanPoo.Challenge.evalQuintEscalation` without pulling IO into the pure kernel. -/
+structure QuintExecutionReceipt where
+  moduleName : String
+  backend : String
+  samplesExecuted : Nat
+  stepsPerSample : Nat := 0
+  status : String
+  findingCount : Nat := 0
+  mutantsTotal : Nat := 0
+  mutantsKilled : Nat := 0
+  deriving DecidableEq, Repr
+
+instance : Lean.ToJson QuintExecutionReceipt where
+  toJson r :=
+    Json.mkObj
+      [ ("moduleName", .str r.moduleName),
+        ("backend", .str r.backend),
+        ("samplesExecuted", Lean.toJson r.samplesExecuted),
+        ("stepsPerSample", Lean.toJson r.stepsPerSample),
+        ("status", .str r.status),
+        ("findingCount", Lean.toJson r.findingCount),
+        ("mutantsTotal", Lean.toJson r.mutantsTotal),
+        ("mutantsKilled", Lean.toJson r.mutantsKilled) ]
+
+/-- Construct a `QuintExecutionReceipt` directly from a live Zero-CLI
+`BridgeAuditReport`. -/
+def QuintExecutionReceipt.ofBridgeAudit
+    (rep : BridgeAuditReport)
+    (backend : String := "zero-cli-rust")
+    (stepsPerSample : Nat := 0)
+    (mutantsTotal : Nat := 0)
+    (mutantsKilled : Nat := 0) : QuintExecutionReceipt :=
+  { moduleName := rep.moduleName
+    backend := backend
+    samplesExecuted := rep.samples
+    stepsPerSample := stepsPerSample
+    status := rep.simStatus
+    findingCount := rep.findings.length
+    mutantsTotal := mutantsTotal
+    mutantsKilled := mutantsKilled }
+
+/-- Construct a `QuintExecutionReceipt` directly from a multi-backend
+`OrchestrationReport`. -/
+def QuintExecutionReceipt.ofOrchestration
+    (rep : OrchestrationReport)
+    (mutantsTotal : Nat := 0)
+    (mutantsKilled : Nat := 0) : QuintExecutionReceipt :=
+  let totalSamples := rep.outcomes.foldl (fun acc o => acc + o.samples) 0
+  let maxSteps := rep.plan.stages.foldl (fun acc st => max acc st.maxSteps) 0
+  let backendSummary :=
+    String.intercalate "+" (rep.outcomes.map fun o => o.backend.asString)
+  { moduleName := rep.moduleName
+    backend := if backendSummary.isEmpty then "orchestrator" else backendSummary
+    samplesExecuted := totalSamples
+    stepsPerSample := maxSteps
+    status := rep.finalStatus
+    findingCount := rep.findings.length
+    mutantsTotal := mutantsTotal
+    mutantsKilled := mutantsKilled }
 
 /-- One host-code callsite-guard check binding formal preconditions to concrete
 host source text (e.g. Scheme, C, Rust). -/
@@ -94,6 +232,7 @@ structure Target where
   relationalProbes : List (String × Option CounterexampleWitness) := []
   differentialProbes : List (String × Option Json) := []
   quintSpec? : Option QntSpec := none
+  quintReceipt? : Option QuintExecutionReceipt := none
   contractNodes : List ContractNodeSpec := []
   hostGuards : List HostGuardProbe := []
   metadata : Json := Json.mkObj []
@@ -111,20 +250,34 @@ def evalNonVacuity (_b : Budget) (target : Target) : Verdict :=
       [ ("witnessCount", Lean.toJson target.positiveWitnesses.length),
         ("passingWitnesses", .arr (passing.map fun kv => Json.str kv.1).toArray) ])
 
-/-- `backward-refute` evaluator: executes every backward-search probe at the
-late-bound `budget`, refuting on the first reachable attack. -/
+/-- `backward-refute` evaluator: demands at least one probe and executes every
+backward-search probe at the late-bound `budget`, failing closed on empty probe
+lists, concrete attacks, vacuous threat predicates, and budget exhaustion. -/
 def evalBackwardRefute (b : Budget) (target : Target) : Verdict :=
-  let rec go : List BackwardProbe → Verdict
-    | [] =>
-        .passed (Json.mkObj
-          [ ("probesChecked", Lean.toJson target.backwardProbes.length),
-            ("maxDepth", Lean.toJson b.maxDepth),
-            ("maxExpanded", Lean.toJson b.maxExpanded) ])
-    | p :: rest =>
-        match p.search b.maxDepth b.maxExpanded with
-        | some cex => .refuted p.name cex
-        | none => go rest
-  go target.backwardProbes
+  if target.backwardProbes.isEmpty then
+    .vacuous s!"target '{target.name}' declares zero backward-refute probes"
+  else
+    let rec go : List BackwardProbe → Nat → Verdict
+      | [], totalExpanded =>
+          .passed (Json.mkObj
+            [ ("probesChecked", Lean.toJson target.backwardProbes.length),
+              ("totalExpanded", Lean.toJson totalExpanded),
+              ("maxDepth", Lean.toJson b.maxDepth),
+              ("maxExpanded", Lean.toJson b.maxExpanded) ])
+      | p :: rest, totalExpanded =>
+          match p.search b.maxDepth b.maxExpanded with
+          | .refuted cex => .refuted p.name cex
+          | .vacuousThreat reason => .vacuous s!"backward probe '{p.name}': {reason}"
+          | .budgetExceeded expanded =>
+              .rejected "budget-exceeded"
+                s!"backward probe '{p.name}' exceeded budget ({expanded} expanded; maxDepth={b.maxDepth}, maxExpanded={b.maxExpanded})"
+                (Json.mkObj
+                  [ ("probe", .str p.name),
+                    ("expanded", Lean.toJson expanded),
+                    ("maxDepth", Lean.toJson b.maxDepth),
+                    ("maxExpanded", Lean.toJson b.maxExpanded) ])
+          | .exhausted expanded => go rest (totalExpanded + expanded)
+    go target.backwardProbes 0
 
 /-- `mutation-challenge` evaluator: defeats mechanical 1-to-1 translation by
 demanding a non-empty mutant suite, at least one kill, and 100% kill rate on
@@ -150,31 +303,37 @@ def evalMutationChallenge (_b : Budget) (target : Target) : Verdict :=
         [ ("totalMutants", Lean.toJson target.mutants.length),
           ("killedMutants", Lean.toJson killed.length) ])
 
-/-- `relational-refute` evaluator: checks 2-trace economic and algebraic
-hyperproperty probes (`leanpoo.counterexample.v1`). -/
+/-- `relational-refute` evaluator: demands at least one 2-trace probe and
+checks economic / algebraic hyperproperties (`leanpoo.counterexample.v1`). -/
 def evalRelationalRefute (_b : Budget) (target : Target) : Verdict :=
-  let rec go : List (String × Option CounterexampleWitness) → Verdict
-    | [] =>
-        .passed (Json.mkObj
-          [ ("relationalProbesChecked", Lean.toJson target.relationalProbes.length) ])
-    | (label, some w) :: _ =>
-        .refuted label w.toJson
-    | (_, none) :: rest =>
-        go rest
-  go target.relationalProbes
+  if target.relationalProbes.isEmpty then
+    .vacuous s!"target '{target.name}' declares zero relational-refute probes"
+  else
+    let rec go : List (String × Option CounterexampleWitness) → Verdict
+      | [] =>
+          .passed (Json.mkObj
+            [ ("relationalProbesChecked", Lean.toJson target.relationalProbes.length) ])
+      | (label, some w) :: _ =>
+          .refuted label w.toJson
+      | (_, none) :: rest =>
+          go rest
+    go target.relationalProbes
 
-/-- `differential-probe` evaluator: checks reference-vs-candidate differential
-or metamorphic divergences. -/
+/-- `differential-probe` evaluator: demands at least one differential probe and
+checks reference-vs-candidate or metamorphic divergences. -/
 def evalDifferentialProbe (_b : Budget) (target : Target) : Verdict :=
-  let rec go : List (String × Option Json) → Verdict
-    | [] =>
-        .passed (Json.mkObj
-          [ ("differentialProbesChecked", Lean.toJson target.differentialProbes.length) ])
-    | (label, some cex) :: _ =>
-        .refuted label cex
-    | (_, none) :: rest =>
-        go rest
-  go target.differentialProbes
+  if target.differentialProbes.isEmpty then
+    .vacuous s!"target '{target.name}' declares zero differential probes"
+  else
+    let rec go : List (String × Option Json) → Verdict
+      | [] =>
+          .passed (Json.mkObj
+            [ ("differentialProbesChecked", Lean.toJson target.differentialProbes.length) ])
+      | (label, some cex) :: _ =>
+          .refuted label cex
+      | (_, none) :: rest =>
+          go rest
+    go target.differentialProbes
 
 /-! ## 3. Named Refutation Stages & Open Composable POO Prototypes -/
 
@@ -268,16 +427,77 @@ theorem mutationStage_rejects_surviving_mandatory
       rw [hSurvNonEmpty]
       rfl
 
+/-- **Kernel-Backed Mutant Kill Soundness (Backward Search)**: if
+`MutantProbe.ofBackwardSpec` reports `killed = true`, then safety of
+`mutantSys` against `spec` is provably FALSE inside the Lean 4 kernel. -/
+theorem MutantProbe.ofBackwardSpec_killed_disproves_safety {S A : Type} [DecidableEq S]
+    (name : String) (spec : BusinessSpec S A) (mutantSys : BackwardSystem S A)
+    (states : List S) (maxDepth maxExpanded : Nat) (mandatory : Bool)
+    (hKilled : (MutantProbe.ofBackwardSpec name spec mutantSys states maxDepth maxExpanded mandatory).killed = true) :
+    ¬ (∀ s, Reachable mutantSys.isInit mutantSys.stepRel s → spec.anyThreatActive s = false) := by
+  unfold MutantProbe.ofBackwardSpec at hKilled
+  cases hRes : refuteBusinessThreats spec mutantSys states maxDepth maxExpanded with
+  | exhausted _ => rw [hRes] at hKilled; cases hKilled
+  | budgetExceeded _ => rw [hRes] at hKilled; cases hKilled
+  | refuted tr =>
+      exact refuteBusinessThreats_disproves_safety spec mutantSys states maxDepth maxExpanded tr hRes
+
+/-- **Kernel-Backed Mutant Kill Soundness (Economic Law)**: if
+`MutantProbe.ofEconomicLaw` reports `killed = true`, then `law.holds` is
+provably NOT universally true inside the Lean 4 kernel. -/
+theorem MutantProbe.ofEconomicLaw_killed_disproves_law {α : Type}
+    (name : String) (law : EconomicLaw α) (mandatory : Bool)
+    (hKilled : (MutantProbe.ofEconomicLaw name law mandatory).killed = true) :
+    ¬ (∀ x, law.holds x = true) := by
+  unfold MutantProbe.ofEconomicLaw at hKilled
+  cases hRes : refuteEconomicLaw law with
+  | none => rw [hRes] at hKilled; cases hKilled
+  | some w => exact refuteEconomicLaw_disproves law w hRes
+
+theorem backwardStage_rejects_empty_probes
+    (b : Budget) (target : Target)
+    (hEmpty : target.backwardProbes = []) :
+    (backwardRefuteStage.run b target).isPassed = false := by
+  simp [backwardRefuteStage, evalBackwardRefute, hEmpty, Verdict.isPassed]
+
 theorem backwardStage_rejects_first_counterexample
     (b : Budget) (target : Target)
     (p : BackwardProbe) (rest : List BackwardProbe) (cex : Json)
     (hProbes : target.backwardProbes = p :: rest)
-    (hHit : p.search b.maxDepth b.maxExpanded = some cex) :
+    (hHit : p.search b.maxDepth b.maxExpanded = .refuted cex) :
     backwardRefuteStage.run b target = .refuted p.name cex := by
   unfold backwardRefuteStage evalBackwardRefute
   dsimp only
   rw [hProbes]
   simp [evalBackwardRefute.go, hHit]
+
+theorem backwardStage_rejects_budget_exceeded
+    (b : Budget) (target : Target)
+    (p : BackwardProbe) (rest : List BackwardProbe) (expanded : Nat)
+    (hProbes : target.backwardProbes = p :: rest)
+    (hHit : p.search b.maxDepth b.maxExpanded = .budgetExceeded expanded) :
+    (backwardRefuteStage.run b target).isPassed = false := by
+  unfold backwardRefuteStage evalBackwardRefute
+  dsimp only
+  rw [hProbes]
+  simp [evalBackwardRefute.go, hHit, Verdict.isPassed]
+
+theorem backwardStage_rejects_vacuous_threat
+    (b : Budget) (target : Target)
+    (p : BackwardProbe) (rest : List BackwardProbe) (reason : String)
+    (hProbes : target.backwardProbes = p :: rest)
+    (hHit : p.search b.maxDepth b.maxExpanded = .vacuousThreat reason) :
+    (backwardRefuteStage.run b target).isPassed = false := by
+  unfold backwardRefuteStage evalBackwardRefute
+  dsimp only
+  rw [hProbes]
+  simp [evalBackwardRefute.go, hHit, Verdict.isPassed]
+
+theorem relationalStage_rejects_empty_probes
+    (b : Budget) (target : Target)
+    (hEmpty : target.relationalProbes = []) :
+    (relationalRefuteStage.run b target).isPassed = false := by
+  simp [relationalRefuteStage, evalRelationalRefute, hEmpty, Verdict.isPassed]
 
 theorem relationalStage_rejects_first_counterexample
     (b : Budget) (target : Target)
@@ -289,5 +509,11 @@ theorem relationalStage_rejects_first_counterexample
   dsimp only
   rw [hProbes]
   rfl
+
+theorem differentialStage_rejects_empty_probes
+    (b : Budget) (target : Target)
+    (hEmpty : target.differentialProbes = []) :
+    (differentialProbeStage.run b target).isPassed = false := by
+  simp [differentialProbeStage, evalDifferentialProbe, hEmpty, Verdict.isPassed]
 
 end LeanPoo.Challenge

@@ -227,8 +227,18 @@ theorem spoofedPipeline_still_catches_translator_trap :
     (by simp [defaultPipeline]) rfl
     (mutationStage_rejects_zero_kills _ naiveTranslatorTarget rfl)
 
+#guard (positiveWitnessOfTrace "valid-vault-witness" vaultSpec safeVaultSys validPositiveTrace).2 == true
+
+theorem validVaultWitness_nonVacuous_in_kernel :
+    ∃ s, Reachable safeVaultSys.isInit safeVaultSys.stepRel s ∧
+      vaultSpec.anyThreatActive s = false :=
+  positiveWitnessOfTrace_true_witnesses_nonVacuity "valid-vault-witness"
+    vaultSpec safeVaultSys validPositiveTrace rfl
+
 /-! ## 4. Kernel Axiom Hygiene Audit (`0 sorryAx`, `0 Lean.ofReduceBool`) -/
 
+#print axioms LeanPoo.Challenge.positiveWitnessOfTrace_true_witnesses_nonVacuity
+#print axioms Tests.ChallengeSynthesis.validVaultWitness_nonVacuous_in_kernel
 #print axioms LeanPoo.Challenge.preserveSealedStages_mem_exact
 #print axioms LeanPoo.Challenge.sealedExtend_preserves_sealed_exact
 #print axioms LeanPoo.Challenge.sealedExtend_cannot_mask_sealed_failure
