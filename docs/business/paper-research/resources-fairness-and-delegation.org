@@ -6,7 +6,7 @@
 #+PROPERTY: header-args :eval no
 #+LANGUAGE: en
 
-[[file:information-flow-progress-and-simulation.org][← Track V: Information Flow, Progress & Simulation]] · [[file:README.org][Paper Research Hub]] · [[file:references.org][Next: Verified Bibliography →]]
+[[file:information-flow-progress-and-simulation.org][← Track V: Information Flow, Progress & Simulation]] · [[file:README.org][Paper Research Hub]] · [[file:delegation-recovery-and-rely-guarantee.org][Next: Track VII — Delegation, Recovery & Rely-Guarantee →]]
 
 #+begin_quote
 *Problem-Space Scope:* Tracks I–V addressed cross-boundary alignment,

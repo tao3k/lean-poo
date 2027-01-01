@@ -16,24 +16,25 @@ problem space* spanning security, programming languages, databases, distributed
 systems, and formal methods. This research suite maps that problem space into
 five orthogonal mathematical dimensions (extended with compositional,
 commutativity, conformance, information-flow, liveness, heterogeneous
-refinement, linear resource, fairness/budget, and policy-equivalence dimensions
-across Tracks IV–VI), derives minimal
+refinement, linear resource, fairness/budget, policy-equivalence, delegation
+attenuation, recovery persistence, and shared-state rely-guarantee dimensions
+across Tracks IV–VII), derives minimal
 general algebraic abstractions (not domain-hardcoded features) for
 =LeanPoo.Business=, and documents the genuinely open research frontiers that
 remain active across academia and industry.
 #+end_quote
 
-* The Fourteen-Dimensional CS Problem Space                   :problem_space:
+* The Seventeen-Dimensional CS Problem Space                  :problem_space:
 :PROPERTIES:
 :CUSTOM_ID: problem-space
 :SCOPE:     Academia (PL, Security, DB, Distributed Systems, FM) + Industry (Web/API, Payments, IAM, DeFi, Cloud)
-:CORPUS:    45+ peer-reviewed landmark papers (1975–2025) + industrial post-mortems & standards
+:CORPUS:    60+ peer-reviewed landmark papers (1966–2025) + industrial post-mortems & standards
 :END:
 
 Across web commerce, identity federation, database-backed APIs, cloud
 authorization, distributed storage, microservices, and decentralized finance,
 business-logic failures are not random implementation typos. They cluster into
-*fourteen fundamental computer-science dimensions*:
+*seventeen fundamental computer-science dimensions*:
 
 1. *Dimension I — Cross-Boundary Semantic Alignment (Trust & Context)* ::
    When a single logical transaction spans multiple principals or administrative
@@ -99,6 +100,19 @@ business-logic failures are not random implementation typos. They cluster into
     Cross-step maker-checker collusion and silent regressions during policy
     refactoring require multi-step principal-history separation alongside
     stateful behavioral policy equivalence over guard stacks.
+15. *Dimension XV — Hierarchical Attenuation, Delegation Chains & Transitive Revocation* ::
+    Transitive delegation chains suffer from confused-deputy amplification,
+    orphaned leaf tokens surviving ancestor revocation, and sub-allocation
+    splitting unless caps attenuate monotonically and every invocation checks
+    full reflexive-transitive lineage.
+16. *Dimension XVI — Crash Recovery, Fail-Closed Quarantine & Compensable History* ::
+    Crash restarts, reconciliation replays, and compensating rollbacks reopen
+    exploited windows whenever they clear containment latches or erase
+    monotone audit/nonce history instead of restoring only projected state.
+17. *Dimension XVII — Semantic Rely-Guarantee Over Shared Mutable State* ::
+    Concurrent components sharing authoritative state require non-circular
+    semantic rely-guarantee contracts so local invariant proofs and runtime
+    monitors compose over interleaved executions without whole-system re-proof.
 
 * Modular Research Architecture                                   :index:nav:
 :PROPERTIES:
@@ -115,7 +129,8 @@ business-logic failures are not random implementation typos. They cluster into
 | 4 | [[file:composition-commutativity-and-conformance.org][Track IV: Compositional Workflows, Commutativity & Runtime Conformance]] | Dimensions VI–VIII (multi-service interleaving/sagas, effect commutativity & movers, execution monitors & trace validation) | Lipton (CACM'75), Garcia-Molina & Salem (SIGMOD'87), Abadi & Lamport (TCS'91), Alur & Henzinger (FMSD'99), Schneider (TISSEC'00), Bruni et al. (POPL'05), Ligatti et al. (IJIS'05), Clements et al. (SOSP'13), Hawblitzel et al. (SOSP'15), Bansal et al. (TACAS'18), Kragl & Qadeer (CAV'18), Atlidakis et al. (ICSE'19), Pîrlea et al. (PLDI'21, CAV'25), Cirstea et al. (2024) | =BusinessSpec.product= (functorial product), =ObservationalCommutes= / =DiamondCommutes= (reduction), =RuntimeMonitor= / =enforceTrace= / =validateTrace= |
 | 5 | [[file:information-flow-progress-and-simulation.org][Track V: Information Flow, Constructive Progress & Simulation Refinement]] | Dimensions IX–XI (2-trace relational non-interference & declassification, well-founded progress & monotone clocks, heterogeneous stuttering refinement & partial-observation logs) | Pnueli (FOCS'77), Goguen & Meseguer (S&P'82), Owicki & Lamport (TOPLAS'82), Lynch & Vaandrager (I&C'95), Zdancewic & Myers (CSFW'01), Sabelfeld & Myers (JSAC'03), Barthe et al. (CSFW'04), Sabelfeld & Sands (JCS'09), Clarkson & Schneider (JCS'10), Paraskevopoulou et al. (ITP'15), Padon et al. (PLDI'16, POPL'18), Cutler et al. (OOPSLA'24) | =StepNonInterference= / =RelationalNonInterference= (unwinding), =MonotoneProjection= & =WellFoundedProgress=, =SimulationRefines= (stuttering), =validateObservedTrace= |
 | 6 | [[file:resources-fairness-and-delegation.org][Track VI: Linear Resources, Temporal Fairness & Policy Equivalence]] | Dimensions XII–XIV (linear capabilities & non-resurrection, fair-scheduling convergence & windowed budgets, history separation of duties & policy refactoring equivalence) | Alpern & Schneider (IPL'85), Francez (Springer'86), Girard (TCS'87), Wadler (IFIP'90), Lamport (TOPLAS'94), Sandhu et al. (Computer'96), Simon & Zurko (CSFW'97), Gligor et al. (S&P'98), Li et al. (S&P'02), Fisler et al. (ICSE'05), Miller (PhD'06), Pang et al. (ATC'19), Coblenz et al. (TOPLAS'20), Dill et al. (CAV'22) | =CapabilityLifecycleLaw=, =FairStepProgress=, =WindowBudgetLaw= (via =NonIncreasingPotential=), =HistorySeparationLaw=, =PolicyEquiv= & =withSealedGuards_semantic_equiv= |
-| 7 | [[file:references.org][Verified Academic Bibliography]] | Citation & BibTeX registry | All 45+ primary peer-reviewed citations | Verifiable academic grounding |
+| 7 | [[file:delegation-recovery-and-rely-guarantee.org][Track VII: Delegation Attenuation, Recovery Persistence & Rely-Guarantee]] | Dimensions XV–XVII (transitive ancestor revocation & hierarchical sub-budgets, fail-closed quarantine & history-preserving compensation, semantic shared-state rely-guarantee composition) | Dennis & Van Horn (CACM'66), Gray (LNCS'78), Jones (TOPLAS'83), Pnueli (1985), Hardy (OSR'88), Lampson et al. (TOCS'92), Mohan et al. (TODS'92), Abadi & Lamport (TOPLAS'93, '95), Aura (LNCS'99), Giannakopoulou et al. (ASE'02), Cobleigh et al. (TACAS'03), Butler et al. (LNCS'05), Shapiro et al. (SSS'11), Birgisson et al. (NDSS'14) | =LineageOf=, =AncestorRevocationLaw=, =HierarchicalBudgetLaw=, =QuarantineLaw=, =CompensablePairLaw=, =RelyGuaranteeContract= & =BusinessSpec.composeRelyGuarantee= |
+| 8 | [[file:references.org][Verified Academic Bibliography]] | Citation & BibTeX registry | All 60+ primary peer-reviewed citations | Verifiable academic grounding |
 
 * From Problem Space to Minimal Orthogonal Algebra                 :taxonomy:
 :PROPERTIES:
@@ -147,6 +162,9 @@ underlying mathematical structures*.
 | *Linear Capability Lifecycle* (\(\text{active} \cap \text{spent} = \emptyset\)) | Linear logic/types (TCS'87, IFIP'90), object capabilities (PhD'06), Obsidian (TOPLAS'20), Move Prover (CAV'22), voucher/ticket double-spend & resurrection | =CapabilityLifecycleLaw= | =capability_non_resurrection=, =capability_no_double_consume=, =preserves_capabilityLifecycle= |
 | *Fair-Step Convergence & Windowed Budget Potential* | Liveness & fairness (IPL'85, Springer'86, TOPLAS'94), Sagas (SIGMOD'87), fixed-window 2× boundary bursts (OWASP API4/API6:2023) | =FairStepProgress=, =WindowBudgetLaw= | =converges_under_helpful_budget=, =to_nonIncreasingPotential=, =windowBudget_span_bound=, =windowBudget_adjacent_window_bound= |
 | *Policy Equivalence & History Separation* (\(\text{Ref}_1 \wedge \text{Ref}_2\), \(A \cap B = \emptyset\)) | RBAC/SoD (Computer'96, CSFW'97, S&P'98), RT (S&P'02), Margrave change-impact (ICSE'05), Zanzibar (ATC'19), maker-checker & policy refactoring | =PolicyEquiv=, =HistorySeparationLaw= | =withSealedGuards_semantic_equiv=, =withSealedGuards_mem_equiv=, =historySeparation_no_self_pair= |
+| *Transitive Delegation & Hierarchical Sub-Budgets* (\(\text{anc} \preceq \text{leaf}\)) | Capabilities (CACM'66), Confused Deputy (OSR'88), speaks-for (TOCS'92), delegation certs (LNCS'99), Macaroons (NDSS'14), sub-allocation splitting | =LineageOf=, =AncestorRevocationLaw=, =HierarchicalBudgetLaw= | =blocks_descendant_trace=, =revocation_cascade_trace=, =descendant_bounded_by_initial_ancestor_cap= |
+| *Fail-Closed Quarantine & Compensable History* (\(\text{obs}(s_2)=\text{obs}(s_0) \wedge s_0 \le_H s_2\)) | WAL/ARIES recovery (LNCS'78, TODS'92), compensating LRTs (LNCS'05), monotone CRDT latches (SSS'11), crash-restart containment | =QuarantineLaw=, =CompensablePairLaw= | =persists_trace=, =blocks_restricted_trace=, =pair_restores_obs_preserves_history=, =embedded_compensation_preserves_obs= |
+| *Semantic Shared-State Rely-Guarantee* (\(G_1 \Rightarrow R_2 \wedge G_2 \Rightarrow R_1\)) | Rely-Guarantee (TOPLAS'83), modular temporal reasoning (1985), conjoining specs (TOPLAS'93,'95), assumption generation (ASE'02, TACAS'03) | =RelyGuaranteeContract=, =RelyGuaranteeDischarge=, =BusinessSpec.composeRelyGuarantee= | =composeRelyGuarantee_trace_sound=, =composeRelyGuarantee_preserves_shared_preorder=, =BusinessRefines.composeRelyGuarantee=, =RuntimeMonitor.composeRelyGuarantee= |
 
 * Open Research Frontiers (Active Unsolved Problems)              :frontiers:
 :PROPERTIES:

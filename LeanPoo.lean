@@ -511,6 +511,7 @@ import LeanPoo.Business.Composition
 import LeanPoo.Business.Monitor
 import LeanPoo.Business.Relational
 import LeanPoo.Business.Algebra
+import LeanPoo.Business.Modular
 import LeanPoo.Business.Strategy
 import LeanPoo.FFI.BitmaskInvalidation
 import LeanPoo.FFI.QuintExports

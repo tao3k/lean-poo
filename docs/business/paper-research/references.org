@@ -556,3 +556,132 @@ peer-reviewed publication. Citation keys match section anchors across
   year      = {2022}
 }
 #+end_src
+
+* Track VII: Delegation, Recovery & Rely-Guarantee           :bib:track7:
+:PROPERTIES:
+:CUSTOM_ID: bib-track7
+:END:
+
+#+NAME: bib:track7-entries
+#+CAPTION: Verified BibTeX entries for Track VII (Capabilities, Delegation Chains, Crash Recovery, Compensating Transactions & Rely-Guarantee Composition)
+#+begin_src bibtex
+@article{dennis1966capabilities,
+  author    = {Jack B. Dennis and Earl C. Van Horn},
+  title     = {Programming Semantics for Multiprogrammed Computations},
+  journal   = {Communications of the ACM (CACM)},
+  year      = {1966}
+}
+
+@incollection{gray1978notes,
+  author    = {Jim Gray},
+  title     = {Notes on Data Base Operating Systems},
+  booktitle = {Operating Systems, An Advanced Course},
+  series    = {Lecture Notes in Computer Science},
+  publisher = {Springer},
+  year      = {1978}
+}
+
+@article{jones1983relyguarantee,
+  author    = {Cliff B. Jones},
+  title     = {Tentative Steps Toward a Development Method for Interfering Programs},
+  journal   = {ACM Transactions on Programming Languages and Systems (TOPLAS)},
+  year      = {1983}
+}
+
+@incollection{pnueli1985modular,
+  author    = {Amir Pnueli},
+  title     = {In Transition from Global to Modular Temporal Reasoning about Programs},
+  booktitle = {Logics and Models of Concurrent Systems},
+  publisher = {Springer},
+  year      = {1985}
+}
+
+@article{hardy1988confused,
+  author    = {Norm Hardy},
+  title     = {The Confused Deputy: (or why capabilities might have been invented)},
+  journal   = {ACM SIGOPS Operating Systems Review},
+  volume    = {22},
+  number    = {4},
+  pages     = {36--38},
+  year      = {1988}
+}
+
+@article{lampson1992authentication,
+  author    = {Butler Lampson and Mart{\'i}n Abadi and Michael Burrows and Edward Wobber},
+  title     = {Authentication in Distributed Systems: Theory and Practice},
+  journal   = {ACM Transactions on Computer Systems (TOCS)},
+  volume    = {10},
+  number    = {4},
+  year      = {1992}
+}
+
+@article{mohan1992aries,
+  author    = {C. Mohan and Don Haderle and Bruce Lindsay and Hamid Pirahesh and Peter Schwarz},
+  title     = {ARIES: A Transaction Recovery Method Supporting Fine-Granularity Locking and Partial Rollbacks Using Write-Ahead Logging},
+  journal   = {ACM Transactions on Database Systems (TODS)},
+  year      = {1992}
+}
+
+@article{abadi1993composing,
+  author    = {Mart{\'i}n Abadi and Leslie Lamport},
+  title     = {Composing Specifications},
+  journal   = {ACM Transactions on Programming Languages and Systems (TOPLAS)},
+  year      = {1993}
+}
+
+@article{abadi1995conjoining,
+  author    = {Mart{\'i}n Abadi and Leslie Lamport},
+  title     = {Conjoining Specifications},
+  journal   = {ACM Transactions on Programming Languages and Systems (TOPLAS)},
+  year      = {1995}
+}
+
+@incollection{aura1999delegation,
+  author    = {Tuomas Aura},
+  title     = {Distributed Access-Rights Management with Delegation Certificates},
+  booktitle = {Secure Internet Programming: Security Issues for Distributed and Mobile Objects},
+  series    = {Lecture Notes in Computer Science},
+  volume    = {1603},
+  publisher = {Springer},
+  year      = {1999}
+}
+
+@inproceedings{giannakopoulou2002assumption,
+  author    = {Dimitra Giannakopoulou and Corina S. P{\u{a}}s{\u{a}}reanu and Howard Barringer},
+  title     = {Assumption Generation for Software Component Verification},
+  booktitle = {Proceedings of the 17th IEEE International Conference on Automated Software Engineering (ASE)},
+  year      = {2002}
+}
+
+@inproceedings{cobleigh2003learning,
+  author    = {Jamieson M. Cobleigh and Dimitra Giannakopoulou and Corina S. P{\u{a}}s{\u{a}}reanu},
+  title     = {Learning Assumptions for Compositional Verification},
+  booktitle = {Proceedings of the 9th International Conference on Tools and Algorithms for the Construction and Analysis of Systems (TACAS)},
+  year      = {2003}
+}
+
+@incollection{butler2005lrt,
+  author    = {Michael J. Butler and C. A. R. Hoare and Carla Ferreira},
+  title     = {A Trace Semantics for Long-Running Transactions},
+  booktitle = {Communicating Sequential Processes: The First 25 Years},
+  series    = {Lecture Notes in Computer Science},
+  volume    = {3525},
+  pages     = {133--150},
+  publisher = {Springer},
+  year      = {2005}
+}
+
+@inproceedings{shapiro2011crdt,
+  author    = {Marc Shapiro and Nuno Pregui{\c{c}}a and Carlos Baquero and Marek Zawirski},
+  title     = {Conflict-Free Replicated Data Types},
+  booktitle = {Proceedings of the 13th International Symposium on Stabilization, Safety, and Security of Distributed Systems (SSS)},
+  year      = {2011}
+}
+
+@inproceedings{birgisson2014macaroons,
+  author    = {Arnar Birgisson and Joe Gibbs Politz and {\'U}lfar Erlingsson and Ankur Taly and Michael Vrable and Mark Lentczner},
+  title     = {Macaroons: Cookies with Contextual Caveats for Decentralized Authorization in the Cloud},
+  booktitle = {Proceedings of the Network and Distributed System Security Symposium (NDSS)},
+  year      = {2014}
+}
+#+end_src
