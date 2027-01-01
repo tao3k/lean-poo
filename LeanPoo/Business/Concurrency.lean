@@ -457,8 +457,21 @@ def InterferenceMatrix.toQntSpec (m : InterferenceMatrix)
           guards := [.var myVar]
           updates := [(myVar, QntExpr.bool false)] }
       [enterAct, exitAct]
+  let phaseValidExpr : QntExpr :=
+    match m.phases with
+    | [] => QntExpr.eq (.var "phase") (QntExpr.str initPhase)
+    | phs => qntDisjOrFalse (phs.map fun ph => QntExpr.eq (.var "phase") (QntExpr.str ph))
+  let opsPhaseExpr : QntExpr :=
+    match m.ops with
+    | [] => QntExpr.bool true
+    | ops =>
+        .conj (ops.map fun op =>
+          QntExpr.or (QntExpr.not (.var (activeVarName op)))
+            (qntDisjOrFalse (op.phases.map fun ph => QntExpr.eq (.var "phase") (QntExpr.str ph))))
   let invs : List QntInv :=
-    [{ name := "no_concurrent_data_race", expr := QntExpr.not (.var "raceDetected") }]
+    [ { name := "no_concurrent_data_race", expr := QntExpr.not (.var "raceDetected") },
+      { name := "phase_valid", expr := phaseValidExpr },
+      { name := "ops_in_declared_phases", expr := opsPhaseExpr } ]
   QntSpec.stack
     [ QntSpec.addVars stateVars,
       QntSpec.addActions (phaseActions ++ opActions),
@@ -468,7 +481,7 @@ def InterferenceMatrix.toQntSpec (m : InterferenceMatrix)
 /-- Automatically derive one red-team negative mutant `QntSpec` for every
 `SyncRule` in `m.syncRules` by dropping that single rule via MOP prototype
 derivation (`InterferenceMatrix.dropSyncRule`), preserving the exact `invAll`
-oracle (`no_concurrent_data_race`). -/
+oracle (`no_concurrent_data_race`, `phase_valid`, `ops_in_declared_phases`). -/
 def InterferenceMatrix.deriveDropSyncMutants (m : InterferenceMatrix) : List QntSpec :=
   (List.range m.syncRules.length).zip m.syncRules |>.map fun (idx, rule) =>
     let mutMat := InterferenceMatrix.stack [InterferenceMatrix.dropSyncRule rule] m
@@ -483,15 +496,16 @@ theorem InterferenceMatrix.toQntSpec_frame_complete (m : InterferenceMatrix)
     v.name ∈ act.updatedVars ∨ v.name ∈ m.toQntSpec.frameVars act :=
   frameVars_cover_all_vars m.toQntSpec act v hv
 
-/-- Kernel oracle-preservation certificate: every derived drop-sync red-team
-mutant preserves the parent's exact `invariants` list (`no_concurrent_data_race`). -/
-theorem InterferenceMatrix.toQntSpec_invariants_eq (m : InterferenceMatrix)
+/-- Kernel oracle-preservation certificate: every compiled `InterferenceMatrix`
+exposes the exact canonical invariant name list covering all state variables. -/
+theorem InterferenceMatrix.toQntSpec_invariant_names_eq (m : InterferenceMatrix)
     (ov : Option String) :
-    (m.toQntSpec ov).invariants =
-      [{ name := "no_concurrent_data_race", expr := QntExpr.not (.var "raceDetected") }] := by
+    (m.toQntSpec ov).invariants.map QntInv.name =
+      ["no_concurrent_data_race", "phase_valid", "ops_in_declared_phases"] := by
   simp only [InterferenceMatrix.toQntSpec, QntSpec.stack,
     QntSpec.addVars, QntSpec.addActions, QntSpec.addInvariants, QntSpec.empty,
-    List.foldr, LeanPoo.Prototype.compose, LeanPoo.Prototype.identity, List.nil_append]
+    List.foldr, LeanPoo.Prototype.compose, LeanPoo.Prototype.identity, List.nil_append,
+    List.map]
 
 theorem InterferenceMatrix.deriveDropSyncMutants_preserves_invariants
     (m : InterferenceMatrix) (mutSpec : QntSpec)
@@ -500,7 +514,8 @@ theorem InterferenceMatrix.deriveDropSyncMutants_preserves_invariants
   unfold InterferenceMatrix.deriveDropSyncMutants at hMem
   rw [List.mem_map] at hMem
   rcases hMem with ⟨⟨idx, rule⟩, _, rfl⟩
-  rw [InterferenceMatrix.toQntSpec_invariants_eq, InterferenceMatrix.toQntSpec_invariants_eq]
+  rw [InterferenceMatrix.toQntSpec_invariant_names_eq,
+      InterferenceMatrix.toQntSpec_invariant_names_eq]
 
 /-- Compile an `OwnershipDiscipline` and its declared `ResourceAccessSite`s
 into a runnable Quint state machine (`QntSpec`) via `QntSpec.stack`. -/
@@ -531,7 +546,12 @@ def OwnershipDiscipline.toQntSpec (d : OwnershipDiscipline)
           [ ("breached", QntExpr.or (.var "breached") (QntExpr.bool isBreach)),
             ("execCount", QntExpr.add (.var "execCount") (QntExpr.int 1)) ] }
   let invs : List QntInv :=
-    [{ name := "no_ownership_breach", expr := QntExpr.not (.var "breached") }]
+    [ { name := "no_ownership_breach", expr := QntExpr.not (.var "breached") },
+      { name := "ctx_valid",
+        expr := QntExpr.or
+          (QntExpr.eq (.var "ctx") (QntExpr.str "concurrent"))
+          (QntExpr.eq (.var "ctx") (QntExpr.str "exclusiveStw")) },
+      { name := "exec_count_nonneg", expr := QntExpr.ge (.var "execCount") (QntExpr.int 0) } ]
   QntSpec.stack
     [ QntSpec.addVars vars,
       QntSpec.addActions (switchActions ++ siteActions),

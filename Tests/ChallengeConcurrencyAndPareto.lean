@@ -315,10 +315,10 @@ private def composedMopMatrix : InterferenceMatrix :=
 
 #guard composedMopMatrix.missingSyncConflicts.isEmpty == true
 #guard composedMopMatrix.toQntSpec.vars.length == 6
-#guard composedMopMatrix.toQntSpec.invariants.length == 1
+#guard composedMopMatrix.toQntSpec.invariants.length == 3
 #guard composedMopMatrix.deriveDropSyncMutants.length == 5
 #guard (composedMopMatrix.toQntSpec.emitModule.splitOn "no_concurrent_data_race").length > 1
-#guard (sampleDiscipline.toQntSpec [fixedOwnerSite, fixedAtomicCasSite]).invariants.length == 1
+#guard (sampleDiscipline.toQntSpec [fixedOwnerSite, fixedAtomicCasSite]).invariants.length == 3
 #guard (IntervalPartition.suiteToQntSpec "shrink_partition" [fixedShrinkPartition]).invariants.length == 1
 
 theorem mop_qnt_drop_mutants_keep_oracle :
