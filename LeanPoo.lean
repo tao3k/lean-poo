@@ -451,6 +451,7 @@ import LeanPoo.Proof.Gerbil.SccRankPublication
 import LeanPoo.Proof.Gerbil.SccSingletonProjection
 import LeanPoo.Proof.Gerbil.ShapeAdmission
 import LeanPoo.Proof.Gerbil.SlotAssembly
+import LeanPoo.Proof.Gerbil.RuntimeCacheAlignment
 
 import LeanPoo.Object.ClosConstruction
 import LeanPoo.Object.ClosAdmission.ClassDispatchDependencies
