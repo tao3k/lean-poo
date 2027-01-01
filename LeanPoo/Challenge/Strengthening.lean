@@ -1,0 +1,330 @@
+/-
+  SPDX-FileCopyrightText: 2026 tao3k team and Contributors
+  SPDX-License-Identifier: Apache-2.0 AND LGPL-2.1-or-later
+
+  Counterexample-Guided Monotonic Specification Strengthening
+  (`LeanPoo.Challenge.Strengthening`).
+
+  Addresses specification under-constraint (not code patching): when a semantic
+  fault mutant survives because the current `BusinessSpec` omitted a threat
+  predicate, an untrusted agent proposes a new `ThreatGoal` paired with a
+  concrete attack trace exposing the surviving mutant.
+
+  The Lean 4 kernel enforces three guarantees (`0 sorryAx`, `0 native_decide`):
+  1. **Zero-Regression Monotonicity (`applyThreat_preserves_attack`,
+     `applyThreat_preserves_mutant_kill`)**: appending a `ThreatGoal` via
+     `$appendOnly` `withThreat` never un-kills any previously refuted mutant.
+  2. **Non-Vacuous Strict Progress (`verify_strict_progress`)**: rejects vacuous
+     over-broad predicates (e.g. `isAttack := fun _ => true`) by requiring the
+     positive witness on `safeSys` to remain valid, proves the survivor is now
+     refuted, and exhibits a reachable state where the old spec was blind and
+     the strengthened spec detects the attack.
+  3. **Unforgeable Bounded Strengthening Loop (`runLoop_sound`)**: for any
+     arbitrary untrusted agent oracle, returning `.strengthened cert` proves
+     monotonic preservation, non-vacuity, and complete mutant refutation inside
+     the Lean 4 kernel.
+-/
+
+import LeanPoo.Challenge.Synthesis
+import LeanPoo.Business.Combinators
+
+namespace LeanPoo.Challenge.Strengthening
+
+open Lean (Json)
+open LeanPoo.Business
+open LeanPoo.Verification
+open LeanPoo.Challenge
+
+/-! ## 1. Monotonic Threat Strengthening -/
+
+/-- Strengthen a `BusinessSpec` monotonically by appending a new `ThreatGoal`
+via the `$appendOnly` POO mixin `withThreat`. -/
+def applyThreat {S A : Type}
+    (spec : BusinessSpec S A) (t : ThreatGoal S) : BusinessSpec S A :=
+  applyBusinessMixin (withThreat t) spec
+
+theorem applyThreat_anyThreatActive {S A : Type}
+    (spec : BusinessSpec S A) (t : ThreatGoal S) (s : S) :
+    (applyThreat spec t).anyThreatActive s =
+      (t.isAttack s || spec.anyThreatActive s) := rfl
+
+/-- **Monotonicity of Single-Trace Refutation**: appending any `ThreatGoal`
+never un-kills a previously verified attack trace. -/
+theorem applyThreat_preserves_attack {S A : Type}
+    (spec : BusinessSpec S A) (t : ThreatGoal S)
+    (mutant : CheckedSystem S A) (tr : AttackTrace S A)
+    (hOk : verifyAttackTrace spec mutant tr = true) :
+    verifyAttackTrace (applyThreat spec t) mutant tr = true := by
+  unfold verifyAttackTrace at *
+  simp only [Bool.and_eq_true, applyThreat_anyThreatActive] at *
+  exact ⟨hOk.1, by simp [hOk.2]⟩
+
+/-- **Monotonicity of Mutant-Suite Coverage**: appending `t` preserves every
+previously killed mutant under `checkMutantAttack`. -/
+theorem applyThreat_preserves_mutant_kill {S A : Type}
+    (spec : BusinessSpec S A) (t : ThreatGoal S)
+    (mutant : CheckedSystem S A) (attacks : List (String × AttackTrace S A))
+    (hOk : checkMutantAttack spec mutant attacks = true) :
+    checkMutantAttack (applyThreat spec t) mutant attacks = true := by
+  unfold checkMutantAttack at *
+  cases hFind : attacks.find? (fun kv => kv.1 == mutant.name) with
+  | none => simp [hFind] at hOk
+  | some pair =>
+      simp only [hFind] at hOk ⊢
+      exact applyThreat_preserves_attack spec t mutant pair.2 hOk
+
+/-! ## 2. Kernel Gate for Strict, Non-Vacuous Strengthening -/
+
+/-- Untrusted agent proposal to strengthen an under-constrained specification
+against a surviving semantic mutant. -/
+structure Proposal (S A : Type) where
+  newThreat : ThreatGoal S
+  killingTrace : AttackTrace S A
+
+/-- Decidable kernel gate checking whether `prop` strictly strengthens `spec`
+against `survivor` without collapsing `spec` into vacuity on `safeSys`:
+1. `verifyPositiveTrace spec' safeSys posTrace = true` (non-vacuity preserved),
+2. `verifyAttackTrace spec' survivor prop.killingTrace = true` (survivor killed),
+3. `!spec.anyThreatActive prop.killingTrace.finalState = true` (strict progress). -/
+def verify {S A : Type}
+    (spec : BusinessSpec S A)
+    (safeSys survivor : CheckedSystem S A)
+    (posTrace : AttackTrace S A)
+    (prop : Proposal S A) : Bool :=
+  let spec' := applyThreat spec prop.newThreat
+  verifyPositiveTrace spec' safeSys posTrace &&
+    verifyAttackTrace spec' survivor prop.killingTrace &&
+    !spec.anyThreatActive prop.killingTrace.finalState
+
+/-- **Strict-Progress Strengthening Theorem**: any proposal accepted by `verify`
+constructively establishes all four obligations inside the Lean 4 kernel:
+1. Monotonic preservation of every previously verified attack trace,
+2. Non-vacuity of `spec' := applyThreat spec prop.newThreat` on `safeSys`,
+3. Safety disproof of `survivor` under `spec'`, and
+4. An explicit reachable state of `survivor` where `spec` was blind (`false`)
+   and `spec'` detects the attack (`true`). -/
+theorem verify_strict_progress {S A : Type}
+    (spec : BusinessSpec S A)
+    (safeSys survivor : CheckedSystem S A)
+    (posTrace : AttackTrace S A)
+    (prop : Proposal S A)
+    (hOk : verify spec safeSys survivor posTrace prop = true) :
+    let spec' := applyThreat spec prop.newThreat
+    (∀ m tr, verifyAttackTrace spec m tr = true → verifyAttackTrace spec' m tr = true) ∧
+    (∃ s, Reachable safeSys.isInit safeSys.stepRel s ∧ spec'.anyThreatActive s = false) ∧
+    ¬ (∀ s, Reachable survivor.isInit survivor.stepRel s → spec'.anyThreatActive s = false) ∧
+    (∃ s, Reachable survivor.isInit survivor.stepRel s ∧
+      spec.anyThreatActive s = false ∧ spec'.anyThreatActive s = true) := by
+  unfold verify at hOk
+  dsimp only at hOk
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at hOk
+  rcases hOk with ⟨⟨hPos, hAtk⟩, hOldFalse⟩
+  have hAtk' := hAtk
+  unfold verifyAttackTrace at hAtk'
+  simp only [Bool.and_eq_true] at hAtk'
+  refine ⟨fun m tr h => applyThreat_preserves_attack spec prop.newThreat m tr h,
+    verifyPositiveTrace_witnesses_nonVacuity _ safeSys posTrace hPos,
+    verifyAttackTrace_disproves_safety _ survivor prop.killingTrace hAtk,
+    ⟨prop.killingTrace.finalState, verifyTrace_reachable survivor prop.killingTrace hAtk'.1,
+      hOldFalse, hAtk'.2⟩⟩
+
+/-! ## 3. Bounded Counterexample-Guided Strengthening Loop -/
+
+/-- Structured JSON feedback delivered to an untrusted agent identifying the
+surviving mutants and rejection diagnostics for the current strengthening round. -/
+structure Feedback where
+  round : Nat
+  targetMutant : String
+  survivingMutants : List String
+  note : String
+  deriving DecidableEq, Repr
+
+instance : Lean.ToJson Feedback where
+  toJson fb :=
+    Json.mkObj
+      [ ("round", Lean.toJson fb.round),
+        ("targetMutant", .str fb.targetMutant),
+        ("survivingMutants", .arr (fb.survivingMutants.map Json.str).toArray),
+        ("note", .str fb.note) ]
+
+/-- Kernel-certified result of monotonically strengthening an under-constrained
+specification until every mutant in the suite is refuted without vacuity. -/
+structure Certificate (S A : Type) where
+  roundsUsed : Nat
+  finalSpec : BusinessSpec S A
+  addedThreats : List (ThreatGoal S)
+  verifiedAttacks : List (String × AttackTrace S A)
+
+/-- Outcome of executing the bounded counterexample-guided strengthening loop. -/
+inductive Outcome (S A : Type) where
+  | strengthened (cert : Certificate S A)
+  | exhausted (history : List Feedback)
+
+/-- Recursive driver for `runLoop` (public so kernel evaluation and proofs can
+reduce concrete strengthening traces directly by `rfl`). -/
+def runLoopAux {S A : Type}
+    (safeSys : CheckedSystem S A)
+    (posTrace : AttackTrace S A)
+    (mutants : List (CheckedSystem S A))
+    (propose : Feedback → Proposal S A) :
+    Nat → Nat → BusinessSpec S A → List (ThreatGoal S) →
+    List (String × AttackTrace S A) → List Feedback → Outcome S A
+  | fuel, round, curSpec, added, curAttacks, history =>
+      if mutants.isEmpty then
+        let fb : Feedback :=
+          { round := round
+            targetMutant := ""
+            survivingMutants := []
+            note := "mutant suite is empty" }
+        .exhausted (history ++ [fb])
+      else if !verifyPositiveTrace curSpec safeSys posTrace then
+        let fb : Feedback :=
+          { round := round
+            targetMutant := ""
+            survivingMutants := mutants.map CheckedSystem.name
+            note := "positive witness invalid for current spec (vacuity risk)" }
+        .exhausted (history ++ [fb])
+      else
+        let survivors := mutants.filter fun m => !checkMutantAttack curSpec m curAttacks
+        match survivors with
+        | [] =>
+            .strengthened
+              { roundsUsed := round
+                finalSpec := curSpec
+                addedThreats := added
+                verifiedAttacks := curAttacks }
+        | target :: _ =>
+            match fuel with
+            | 0 =>
+                let fb : Feedback :=
+                  { round := round
+                    targetMutant := target.name
+                    survivingMutants := survivors.map CheckedSystem.name
+                    note := "strengthening budget exhausted with surviving mutants" }
+                .exhausted (history ++ [fb])
+            | fuel' + 1 =>
+                let fb : Feedback :=
+                  { round := round
+                    targetMutant := target.name
+                    survivingMutants := survivors.map CheckedSystem.name
+                    note := s!"propose threat + killing trace for surviving mutant '{target.name}'" }
+                let prop := propose fb
+                if verify curSpec safeSys target posTrace prop then
+                  let nextSpec := applyThreat curSpec prop.newThreat
+                  let nextAttacks := (target.name, prop.killingTrace) :: curAttacks
+                  runLoopAux safeSys posTrace mutants propose fuel' (round + 1)
+                    nextSpec (added ++ [prop.newThreat]) nextAttacks history
+                else
+                  let rejFb : Feedback :=
+                    { round := round
+                      targetMutant := target.name
+                      survivingMutants := survivors.map CheckedSystem.name
+                      note := s!"strengthening proposal rejected for mutant '{target.name}'" }
+                  runLoopAux safeSys posTrace mutants propose fuel' (round + 1)
+                    curSpec added curAttacks (history ++ [rejFb])
+
+/-- Execute a bounded counterexample-guided specification-strengthening loop
+against an arbitrary untrusted agent `propose`. -/
+def runLoop {S A : Type}
+    (baseSpec : BusinessSpec S A)
+    (safeSys : CheckedSystem S A)
+    (posTrace : AttackTrace S A)
+    (mutants : List (CheckedSystem S A))
+    (initialAttacks : List (String × AttackTrace S A))
+    (propose : Feedback → Proposal S A)
+    (maxRounds : Nat) : Outcome S A :=
+  runLoopAux safeSys posTrace mutants propose maxRounds 0 baseSpec [] initialAttacks []
+
+private theorem runLoopAux_sound {S A : Type}
+    (baseSpec : BusinessSpec S A)
+    (safeSys : CheckedSystem S A)
+    (posTrace : AttackTrace S A)
+    (mutants : List (CheckedSystem S A))
+    (propose : Feedback → Proposal S A) :
+    ∀ (fuel round : Nat) (curSpec : BusinessSpec S A)
+      (added : List (ThreatGoal S))
+      (curAttacks : List (String × AttackTrace S A))
+      (history : List Feedback)
+      (cert : Certificate S A),
+      (∀ s, baseSpec.anyThreatActive s = true → curSpec.anyThreatActive s = true) →
+      runLoopAux safeSys posTrace mutants propose fuel round curSpec added curAttacks history = .strengthened cert →
+      mutants ≠ [] ∧
+      (∀ m tr, verifyAttackTrace baseSpec m tr = true → verifyAttackTrace cert.finalSpec m tr = true) ∧
+      (∃ s, Reachable safeSys.isInit safeSys.stepRel s ∧ cert.finalSpec.anyThreatActive s = false) ∧
+      (∀ m ∈ mutants, ¬ (∀ s, Reachable m.isInit m.stepRel s → cert.finalSpec.anyThreatActive s = false))
+  | fuel, round, curSpec, added, curAttacks, history, cert, hMono, hRes => by
+      unfold runLoopAux at hRes
+      split at hRes
+      · cases hRes
+      · rename_i hNotEmpty
+        split at hRes
+        · cases hRes
+        · rename_i hPosNotFalse
+          have hPos : verifyPositiveTrace curSpec safeSys posTrace = true := by
+            cases hP : verifyPositiveTrace curSpec safeSys posTrace with
+            | true => rfl
+            | false => simp [hP] at hPosNotFalse
+          dsimp only at hRes
+          cases hSurv : mutants.filter (fun m => !checkMutantAttack curSpec m curAttacks) with
+          | nil =>
+              rw [hSurv] at hRes
+              injection hRes with hEq
+              subst hEq
+              refine ⟨?_, ?_, verifyPositiveTrace_witnesses_nonVacuity curSpec safeSys posTrace hPos, ?_⟩
+              · intro hNil
+                simp [hNil] at hNotEmpty
+              · intro m tr hAtk
+                unfold verifyAttackTrace at *
+                simp only [Bool.and_eq_true] at *
+                exact ⟨hAtk.1, hMono tr.finalState hAtk.2⟩
+              · intro m hMem
+                have hKill : checkMutantAttack curSpec m curAttacks = true := by
+                  cases hC : checkMutantAttack curSpec m curAttacks with
+                  | true => rfl
+                  | false =>
+                      have hIn : m ∈ mutants.filter (fun x => !checkMutantAttack curSpec x curAttacks) :=
+                        List.mem_filter.mpr ⟨hMem, by simp [hC]⟩
+                      rw [hSurv] at hIn
+                      cases hIn
+                exact checkMutantAttack_disproves_safety curSpec m curAttacks hKill
+          | cons target rest =>
+              rw [hSurv] at hRes
+              cases fuel with
+              | zero => cases hRes
+              | succ fuel' =>
+                  dsimp only at hRes
+                  split at hRes
+                  · apply runLoopAux_sound baseSpec safeSys posTrace mutants propose
+                      fuel' (round + 1) _ _ _ _ cert _ hRes
+                    intro s hBase
+                    rw [applyThreat_anyThreatActive, hMono s hBase]
+                    simp
+                  · exact runLoopAux_sound baseSpec safeSys posTrace mutants propose
+                      fuel' (round + 1) curSpec added curAttacks _ cert hMono hRes
+
+/-- **Unforgeable Specification-Strengthening Theorem**: for ANY arbitrary
+untrusted agent `propose`, whenever `runLoop` returns `.strengthened cert`:
+1. The mutant suite is non-empty,
+2. Every attack trace valid under `baseSpec` remains valid under `cert.finalSpec`
+   (monotonic zero-regression preservation),
+3. `cert.finalSpec` is provably non-vacuous on `safeSys`, and
+4. Every mutant `m ∈ mutants` has its safety provably DISPROVED under
+   `cert.finalSpec` inside the Lean 4 kernel. -/
+theorem runLoop_sound {S A : Type}
+    (baseSpec : BusinessSpec S A)
+    (safeSys : CheckedSystem S A)
+    (posTrace : AttackTrace S A)
+    (mutants : List (CheckedSystem S A))
+    (initialAttacks : List (String × AttackTrace S A))
+    (propose : Feedback → Proposal S A)
+    (maxRounds : Nat)
+    (cert : Certificate S A)
+    (hStr : runLoop baseSpec safeSys posTrace mutants initialAttacks propose maxRounds = .strengthened cert) :
+    mutants ≠ [] ∧
+    (∀ m tr, verifyAttackTrace baseSpec m tr = true → verifyAttackTrace cert.finalSpec m tr = true) ∧
+    (∃ s, Reachable safeSys.isInit safeSys.stepRel s ∧ cert.finalSpec.anyThreatActive s = false) ∧
+    (∀ m ∈ mutants, ¬ (∀ s, Reachable m.isInit m.stepRel s → cert.finalSpec.anyThreatActive s = false)) :=
+  runLoopAux_sound baseSpec safeSys posTrace mutants propose
+    maxRounds 0 baseSpec [] initialAttacks [] cert (fun _ h => h) hStr
+
+end LeanPoo.Challenge.Strengthening

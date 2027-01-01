@@ -1219,4 +1219,57 @@ peer-reviewed publication. Citation keys match section anchors across
   year      = {2025},
   doi       = {10.1109/ICSE55347.2025.00129}
 }
+
+@article{clarke2003cegar,
+  author    = {Edmund Clarke and Orna Grumberg and Somesh Jha and Yuan Lu and Helmut Veith},
+  title     = {Counterexample-Guided Abstraction Refinement for Symbolic Model Checking},
+  journal   = {Journal of the ACM},
+  volume    = {50},
+  number    = {5},
+  pages     = {752--794},
+  year      = {2003},
+  doi       = {10.1145/876638.876643}
+}
+
+@inproceedings{alur2013sygus,
+  author    = {Rajeev Alur and Rastislav Bod{\'{\i}}k and Garvit Juniwal and Milo M. K. Martin and Mukund Raghothaman and Sanjit A. Seshia and Rishabh Singh and Armando Solar-Lezama and Emina Torlak and Abhishek Udupa},
+  title     = {Syntax-Guided Synthesis},
+  booktitle = {Proceedings of Formal Methods in Computer-Aided Design (FMCAD 2013)},
+  pages     = {1--8},
+  publisher = {IEEE},
+  year      = {2013},
+  doi       = {10.1109/FMCAD.2013.6679385}
+}
+
+@inproceedings{garg2014ice,
+  author    = {Pranav Garg and Christof L{\"{o}}ding and P. Madhusudan and Daniel Neider},
+  title     = {ICE: A Robust Framework for Learning Invariants},
+  booktitle = {Proceedings of the 26th International Conference on Computer Aided Verification (CAV 2014)},
+  series    = {Lecture Notes in Computer Science},
+  volume    = {8559},
+  pages     = {69--87},
+  publisher = {Springer},
+  year      = {2014},
+  doi       = {10.1007/978-3-319-08867-9_5}
+}
+
+@inproceedings{padhi2016pie,
+  author    = {Saswat Padhi and Rahul Sharma and Todd Millstein},
+  title     = {Data-Driven Precondition Inference with Learned Features},
+  booktitle = {Proceedings of the 37th ACM SIGPLAN Conference on Programming Language Design and Implementation (PLDI 2016)},
+  pages     = {42--56},
+  publisher = {ACM},
+  year      = {2016},
+  doi       = {10.1145/2908080.2908099}
+}
+
+@inproceedings{wu2024lam4inv,
+  author    = {Guangyuan Wu and Weining Cao and Yuan Yao and Hengfeng Wei and Taolue Chen and Xiaoxing Ma},
+  title     = {LLM Meets Bounded Model Checking: Neuro-symbolic Loop Invariant Inference},
+  booktitle = {Proceedings of the 39th IEEE/ACM International Conference on Automated Software Engineering (ASE 2024)},
+  pages     = {406--417},
+  publisher = {ACM},
+  year      = {2024},
+  doi       = {10.1145/3691620.3695014}
+}
 #+end_src

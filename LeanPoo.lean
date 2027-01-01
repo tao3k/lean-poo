@@ -520,6 +520,8 @@ import LeanPoo.Challenge.Contract
 import LeanPoo.Challenge.Refutation
 import LeanPoo.Challenge.Audit
 import LeanPoo.Challenge.Synthesis
+import LeanPoo.Challenge.Strengthening
+import LeanPoo.Challenge.Oracle
 import LeanPoo.FFI.BitmaskInvalidation
 import LeanPoo.FFI.QuintExports
 import LeanPoo.FFI.BusinessExports

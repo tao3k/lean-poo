@@ -64,7 +64,7 @@ enforcement at runtime.
 :CUSTOM_ID: inventory
 :END:
 
-** Core Library Modules [21/21]
+** Core Library Modules [23/23]
 
 - [X] [[file:../../LeanPoo/Object/MOP.lean][LeanPoo/Object/MOP.lean]] :: Modular canonical C4 MOP package (=LeanPoo/Object/MOP/{Core,Generic,SimpleGeneric}.lean=) unifying monad-free CLOS multiple dispatch (=MOP.Generic=, =MOP.SimpleGeneric=, =:around=/=:primary=/=:refine=, =SimplePolicy=) with effectful =standard1=/=standard2=, strictly orthogonal to =Contract= wrappers.
 
@@ -85,6 +85,8 @@ enforcement at runtime.
 - [X] [[file:../../LeanPoo/Challenge/Refutation.lean][LeanPoo/Challenge/Refutation.lean]] :: Open refutation & anti-translator challenge prototypes (=Target=, =nonVacuity=, =backwardRefute=, =mutation=, =relational=, =differential=, =addStage=) defeating vacuous specs and mechanical 1-to-1 translation.
 - [X] [[file:../../LeanPoo/Challenge/Audit.lean][LeanPoo/Challenge/Audit.lean]] :: Open registry-driven audit orchestration (=quintEscalation=, =boundaryFrontier=, =PrototypeRegistry=, =defaultPipeline=, =fullAuditPipeline=) and C4-guarded JSON dynamic scheduling (=applyJsonConfig=).
 - [X] [[file:../../LeanPoo/Challenge/Synthesis.lean][LeanPoo/Challenge/Synthesis.lean]] :: Verifier-guided adversarial refutation synthesis (=CheckedSystem=, =DiscriminationWitness=, =runSynthesisLoop=) proving untrusted counterexample soundness, anti-translator impossibility, and unforgeable CEGIS certification inside Lean's kernel.
+- [X] [[file:../../LeanPoo/Challenge/Strengthening.lean][LeanPoo/Challenge/Strengthening.lean]] :: Monotonic counterexample-guided specification strengthening (=Strengthening.verify_strict_progress=, =Strengthening.runLoop_sound=) tightening under-constrained specs via =$appendOnly= =withThreat= without vacuity or kill regression.
+- [X] [[file:../../LeanPoo/Challenge/Oracle.lean][LeanPoo/Challenge/Oracle.lean]] :: Constructive counterexample oracles (=Oracle.fromBackwardSearch_sound=, =Oracle.verifyItf_disproves_safety=) bridging =BackwardSearch= and zero-trust external Quint/TLC/Apalache ITF traces into Lean's kernel.
 - [X] [[file:../../LeanPoo/Quint/Scheduler.lean][LeanPoo/Quint/Scheduler.lean]] :: Polymorphic Monad Transformer process & multi-backend scheduler (=DispatchM= vs. =TransactionalM=, =runStagesM=, =runFileM=) proving log preservation across fatal errors and early-exit skipping of TLC/Apalache at =m := Id= while executing live processes at =m := IO=.
 - [X] [[file:../../LeanPoo/Quint/Ir.lean][LeanPoo/Quint/Ir.lean]] :: Official =quint typecheck --out= typed & effect-checked JSON IR parser, frame-aware static business-logic effect auditor, and complexity feature extractor.
 - [X] [[file:../../LeanPoo/Quint/Itf.lean][LeanPoo/Quint/Itf.lean]] :: Standard ITF (=--out-itf=) counterexample trace parser, per-step state diff extractor, and =leanpoo.counterexample.v1= replay bridge.
@@ -100,12 +102,13 @@ core tests ([[file:../../Tests/BusinessSyntax.lean][Tests/BusinessSyntax.lean]],
 [[file:../../Tests/BusinessReconfiguration.lean][Tests/BusinessReconfiguration.lean]],
 [[file:../../Tests/ChallengePipeline.lean][Tests/ChallengePipeline.lean]],
 [[file:../../Tests/ChallengeSynthesis.lean][Tests/ChallengeSynthesis.lean]],
+[[file:../../Tests/ChallengeStrengthening.lean][Tests/ChallengeStrengthening.lean]],
 [[file:../../Tests/MopDispatch.lean][Tests/MopDispatch.lean]],
 [[file:../../Tests/QuintIrAndStrategy.lean][Tests/QuintIrAndStrategy.lean]],
 [[file:../../Tests/QuintScheduler.lean][Tests/QuintScheduler.lean]],
-[[file:../../Tests/FFIBusinessRoundtrip.lean][Tests/FFIBusinessRoundtrip.lean]]). Vertical-industry policy and financial-services
+[[file:../../Tests/FFIBusinessRoundtrip.lean][Tests/FFIBusinessRoundtrip.lean]]). Vertical-industry policy, authorization, and business-logic
 specifications live in downstream consumer repositories such as
-~hardenedlinux/cedar-poo-spec~, and computer-engineering subdomains live in
+~hardenedlinux/vertical-poo-spec~, and computer-engineering subdomains live in
 ~tao3k/deterministic-engineering~.
 
 #+begin_tip

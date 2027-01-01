@@ -1,0 +1,137 @@
+#+TITLE: Track XII-B: Monotonic Specification Strengthening & Counterexample Oracles
+#+SUBTITLE: Counterexample-Guided Specification Tightening, Constructive Backward Oracles, and Zero-Trust External ITF Replay
+#+CATEGORY: leanpoo-paper-research
+#+STARTUP: overview indent align
+#+OPTIONS: toc:2 num:t ^:nil
+#+PROPERTY: header-args :eval no
+#+LANGUAGE: en
+
+[[file:agent-adversarial-refutation.org][← Track XII-A: Agent Adversarial Refutation]] · [[file:README.org][Problem-Space Hub]] · [[file:references.org][Bibliography →]]
+
+#+begin_quote
+*Companion Focus (Track XII-B):* Track XII-A (=agent-adversarial-refutation.org=)
+proves how an untrusted agent produces kernel-certified counterexamples against
+a /fixed/ specification (=LeanPoo.Challenge.Synthesis=). This modular companion
+separates two further orthogonal concerns without overloading "code repair":
+
+1. *Monotonic Specification Strengthening (=LeanPoo.Challenge.Strengthening=):*
+   When a semantic fault mutant survives because the agent's initial
+   specification omitted a business red line, appending a kernel-checked
+   =ThreatGoal= via =$appendOnly= =withThreat= provably preserves every
+   previously killed mutant (=applyThreat_preserves_attack=), preserves
+   non-vacuity on the safe system, and proves strict discrimination progress
+   (=verify_strict_progress=, =runLoop_sound=).
+2. *Constructive Counterexample Oracles (=LeanPoo.Challenge.Oracle=):*
+   Pairs agent-formulated threat predicates with automated search engines
+   without enlarging the Lean 4 TCB (=0 sorryAx=, =0 native_decide=):
+   - *Hybrid Backward-Search Oracle (=Oracle.fromBackwardSearch_sound=,
+     =Oracle.fromBackwardSearch_depth_zero_complete=)* delegates exact path
+     synthesis to =LeanPoo.Verification.backwardSearch=.
+   - *Zero-Trust External ITF Replay (=Oracle.verifyItf_disproves_safety=)*
+     decodes counterexamples emitted by Zero-CLI =sim=, TLC, or Apalache
+     (dispatched via =LeanPoo.Quint.Scheduler.DispatchM=) and re-verifies every
+     transition step inside Lean's kernel.
+#+end_quote
+
+* Academic Foundations: CEGAR, SyGuS, ICE/PIE & Neuro-Symbolic Refinement :literature:
+:PROPERTIES:
+:CUSTOM_ID: strengthening-literature
+:END:
+
+Counterexample-guided specification strengthening rests on four classic formal
+synthesis paradigms plus recent neuro-symbolic verification loops:
+
+- *Counterexample-Guided Abstraction Refinement (Clarke et al. JACM'03)* ::
+  Demonstrated that spurious counterexamples systematically pinpoint missing
+  predicates in an over-approximated model, driving monotonic refinement until
+  either a real bug is confirmed or safety holds.
+- *Syntax-Guided Synthesis — SyGuS (Alur et al. FMCAD'13)* ::
+  Separates semantic specification constraints from syntactic grammar search,
+  enabling untrusted search heuristics to propose candidate expressions that
+  a sound verifier accepts or refutes with concrete counterexamples.
+- *ICE & Data-Driven Precondition Learning (Garg et al. CAV'14; Padhi et al. PLDI'16 PIE)* ::
+  Formalized *Implication Counterexamples (ICE)* and iterative feature-driven
+  precondition learning, showing that positive/negative examples alone are
+  insufficient for inductive invariants — learners must respect non-vacuity
+  (admitting valid positive traces) while rejecting invalid states.
+- *Neuro-Symbolic Bounded Model Checking (Wu et al. ASE'24 LaM4Inv)* ::
+  Introduced a *query–filter–reassemble* loop coupling LLM predicate proposals
+  with Bounded Model Checking so invalid neural predicates are discarded while
+  sound solver feedback guides iterative convergence.
+
+* Formalizing Monotonic Strengthening & Oracles in Lean 4      :formalization:
+:PROPERTIES:
+:CUSTOM_ID: strengthening-formalization
+:END:
+
+[[file:../../LeanPoo/Challenge/Strengthening.lean][LeanPoo/Challenge/Strengthening.lean]]
+and [[file:../../LeanPoo/Challenge/Oracle.lean][LeanPoo/Challenge/Oracle.lean]]
+(verified by [[file:../../Tests/ChallengeStrengthening.lean][Tests/ChallengeStrengthening.lean]])
+keep specification tightening strictly distinct from code repair and from
+search-engine replay:
+
+** 1. Monotonic Specification Strengthening (=LeanPoo.Challenge.Strengthening=)
+
+When a semantic mutant =survivor= evades the current specification =spec=,
+an untrusted agent submits =Strengthening.Proposal = { newThreat, killingTrace }=.
+The kernel gate =Strengthening.verify= requires all three conditions simultaneously:
+1. =verifyPositiveTrace (applyThreat spec newThreat) safeSys posTrace = true=
+   (blocks vacuous threats such as =isAttack := fun _ => true=);
+2. =verifyAttackTrace (applyThreat spec newThreat) survivor killingTrace = true=
+   (proves =survivor= is genuinely killed);
+3. =!spec.anyThreatActive killingTrace.finalState = true=
+   (proves strict discrimination progress beyond =spec=).
+
+- *Theorem (=Strengthening.applyThreat_preserves_attack=):* Adding any
+  =ThreatGoal= via =withThreat= never un-kills a previously verified attack trace.
+- *Theorem (=Strengthening.verify_strict_progress=):* Any accepted proposal
+  yields (i) zero regression on all prior kills, (ii) non-vacuity on =safeSys=,
+  (iii) safety disproof of =survivor=, and (iv) an explicit reachable witness
+  state separating =spec= from =spec'=.
+- *Theorem (=Strengthening.runLoop_sound=):* For /any/ arbitrary untrusted agent
+  oracle =propose=, a =.strengthened cert= result proves full mutant refutation,
+  monotonicity over =baseSpec=, and non-vacuity inside the Lean kernel.
+
+** 2. Constructive Counterexample Oracles (=LeanPoo.Challenge.Oracle=)
+
+Rather than forcing an LLM to guess long multi-step transition sequences by
+text generation alone, =LeanPoo.Challenge.Oracle= delegates path search cleanly:
+- The agent defines the domain threat predicate (=ThreatGoal=),
+- =Oracle.fromBackwardSearch= invokes =LeanPoo.Verification.backwardSearch= on
+  =BackwardSystem.ofForwardStep isInit states stepFn= from
+  =states.filter spec.anyThreatActive=.
+
+#+NAME: lst:oracle-bridges
+#+CAPTION: Hybrid backward-search oracle and zero-trust external ITF replay theorems
+#+begin_src lean
+-- Hybrid constructive soundness: every backward BFS trace passes verifyAttackTrace
+theorem Oracle.fromBackwardSearch_sound :
+    Oracle.fromBackwardSearch spec isInit states stepFn maxDepth maxExpanded = some tr →
+    verifyAttackTrace spec (CheckedSystem.ofForwardStep name isInit stepFn) tr = true
+
+-- Zero-trust external Quint/TLC/Apalache replay: zero external solvers in the TCB
+theorem Oracle.verifyItf_disproves_safety :
+    Oracle.verifyItf spec sys decodeState decodeAction itf = true →
+    ¬ (∀ s, Reachable sys.isInit sys.stepRel s → spec.anyThreatActive s = false)
+#+end_src
+
+- *Theorem (=Oracle.fromBackwardSearch_depth_zero_complete=):* Establishes
+  constructive depth-0 completeness when an initial state violates a threat.
+- When state spaces exceed in-kernel backward BFS budgets, the Monad Transformer
+  scheduler ([[file:../../LeanPoo/Quint/Scheduler.lean][LeanPoo/Quint/Scheduler.lean]],
+  =DispatchM IO=) escalates cleanly across Zero-CLI =sim=, TLC, and opt-in
+  Apalache, feeding emitted =ItfTrace= witnesses directly into
+  =Oracle.verifyItf=.
+
+* Module Boundary Separation Across =LeanPoo.Challenge=           :comparison:
+:PROPERTIES:
+:CUSTOM_ID: challenge-module-separation
+:END:
+
+#+NAME: tbl:synthesis-strengthening-oracle
+#+CAPTION: Clean separation of responsibilities across =Synthesis=, =Strengthening=, and =Oracle=
+| Module | Semantic Responsibility | Anti-Cheat / TCB Boundary |
+|--------+-------------------------+---------------------------|
+| =LeanPoo.Challenge.Synthesis= | Trace synthesis & anti-translator discrimination against a /fixed/ spec | =verifyTrace=, =verifyDiscrimination=, =mechanical_translator_cannot_discriminate= |
+| =LeanPoo.Challenge.Strengthening= | Monotonic tightening of an /under-constrained/ spec via =$appendOnly= =withThreat= | =Strengthening.verify= rejects vacuous =fun _ => true= & guarantees zero kill regression |
+| =LeanPoo.Challenge.Oracle= | Automated path search (=BackwardSearch=) & zero-trust external ITF replay (=sim=/=tlc=/=apalache=) | Every external or searched trace is re-checked step-by-step in Lean's kernel |
