@@ -166,6 +166,22 @@ def parseItfTraceE (rawJson : String) : Except String ItfTrace := do
   let j ← Lean.Json.parse rawJson
   parseItfTraceJsonE j
 
+instance : Lean.FromJson ItfTrace where
+  fromJson? := parseItfTraceJsonE
+
+instance : Lean.ToJson ItfValue where
+  toJson := ItfValue.toJson
+
+instance : Lean.ToJson ItfStepDiff where
+  toJson d :=
+    Lean.Json.mkObj
+      [ ("stepIndex", Lean.toJson d.stepIndex),
+        ("changedVars", .arr (d.changedVars.map fun (v, before, after) =>
+          Lean.Json.mkObj
+            [ ("var", .str v),
+              ("before", Lean.toJson before),
+              ("after", Lean.toJson after) ]).toArray) ]
+
 /-! ## 3. Slot Queries, State Diffs & Universal Counterexample Export -/
 
 def ItfState.get? (st : ItfState) (varName : String) : Option ItfValue :=

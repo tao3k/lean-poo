@@ -270,6 +270,9 @@ def parseQuintIrE (rawJson : String) : Except String QntIrDocument := do
   let j ← Lean.Json.parse rawJson
   parseQuintIrJsonE j
 
+instance : Lean.FromJson QntIrDocument where
+  fromJson? := parseQuintIrJsonE
+
 /-! ## 3. Frame-Aware AST Mutation, Guard-Read & Opcode Analysis -/
 
 /-- True iff `e` is a trivial identity frame assignment `v' = v`. -/
@@ -388,10 +391,56 @@ inductive IrAuditFinding where
   | uncoveredMutation (varName : String)
   deriving DecidableEq, Repr
 
+instance : Lean.ToJson IrAuditFinding where
+  toJson
+    | .uncheckedSensitiveMutation act target req =>
+        Lean.Json.mkObj
+          [ ("kind", .str "unchecked-sensitive-mutation"),
+            ("action", .str act),
+            ("targetVar", .str target),
+            ("requiredGuards", Lean.toJson req) ]
+    | .crossBoundaryMutation act fv =>
+        Lean.Json.mkObj
+          [ ("kind", .str "cross-boundary-mutation"),
+            ("action", .str act),
+            ("forbiddenVar", .str fv) ]
+    | .uncoveredMutation v =>
+        Lean.Json.mkObj
+          [ ("kind", .str "uncovered-mutation"),
+            ("varName", .str v) ]
+
+private def parseStrListMapJsonE (j : Lean.Json) (field : String) :
+    Except String (List (String × List String)) := do
+  match j.getObjVal? field with
+  | .error _ => pure []
+  | .ok (.obj m) =>
+      m.toList.mapM fun (k, v) => do
+        let strs : List String ← Lean.fromJson? v
+        pure (k, strs)
+  | .ok _ => .error s!"audit-policy.{field}: expected JSON object mapping name -> string[]"
+
+instance : Lean.FromJson IrAuditPolicy where
+  fromJson? j := do
+    match j with
+    | .null => pure {}
+    | _ =>
+        let sens ← parseStrListMapJsonE j "sensitiveGuards"
+        let bnd ← parseStrListMapJsonE j "boundaryRules"
+        let reqCov :=
+          match j.getObjVal? "requireInvariantCoverage" with
+          | .ok (.bool b) => b
+          | _ => true
+        pure { sensitiveGuards := sens, boundaryRules := bnd, requireInvariantCoverage := reqCov }
+
+private def selectDomainActions (profiles : List ActionEffectProfile) : List ActionEffectProfile :=
+  let nonDriver := profiles.filter fun p => p.actionName != "init" && p.actionName != "step"
+  if nonDriver.isEmpty then profiles.filter fun p => p.actionName != "init"
+  else nonDriver
+
 /-- Execute static business-logic effect auditing on a parsed Quint IR module. -/
 def auditIrModule (policy : IrAuditPolicy) (m : QntIrModule) : List IrAuditFinding :=
   let profiles := m.actionEffectProfiles
-  let domainActions := profiles.filter fun p => p.actionName != "init" && p.actionName != "step"
+  let domainActions := selectDomainActions profiles
   let unchecked : List IrAuditFinding :=
     domainActions.foldl (fun acc p =>
       policy.sensitiveGuards.foldl (fun acc2 (targetVar, reqGuards) =>
@@ -432,6 +481,19 @@ structure QntIrFeatures where
   maxActionMutations : Nat
   deriving DecidableEq, Repr
 
+instance : Lean.ToJson QntIrFeatures where
+  toJson feat :=
+    Lean.Json.mkObj
+      [ ("moduleName", .str feat.moduleName),
+        ("varCount", Lean.toJson feat.varCount),
+        ("actionCount", Lean.toJson feat.actionCount),
+        ("invariantCount", Lean.toJson feat.invariantCount),
+        ("hasNonlinearArith", .bool feat.hasNonlinearArith),
+        ("hasNondet", .bool feat.hasNondet),
+        ("hasQuantifiers", .bool feat.hasQuantifiers),
+        ("hasMapOrSetVars", .bool feat.hasMapOrSetVars),
+        ("maxActionMutations", Lean.toJson feat.maxActionMutations) ]
+
 /-- Extract solver-routing features directly from a typed `QntIrModule`. -/
 def extractIrFeatures (m : QntIrModule) : QntIrFeatures :=
   let allOps := dedupStrings (m.declarations.foldl (fun acc d =>
@@ -444,7 +506,7 @@ def extractIrFeatures (m : QntIrModule) : QntIrFeatures :=
   let hasMapOrSet := m.declarations.any fun
     | .varDecl _ _ tyKind => tyKind == "fun" || tyKind == "set" || tyKind == "list"
     | _ => false
-  let profiles := m.actionEffectProfiles.filter fun p => p.actionName != "init" && p.actionName != "step"
+  let profiles := selectDomainActions m.actionEffectProfiles
   let maxMut := profiles.foldl (fun mx p => max mx p.trueMutatedVars.length) 0
   { moduleName := m.name
     varCount := m.stateVarNames.length

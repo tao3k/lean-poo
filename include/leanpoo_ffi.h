@@ -48,6 +48,24 @@ extern lean_object *leanpoo_ffi_c4_error_node(lean_object *err);
 extern lean_object *leanpoo_ffi_impact_nodes(lean_object *g, lean_object *changed);
 extern lean_object *leanpoo_ffi_hash128_str(lean_object *payload);
 
+/* Universal Zero-CLI Quint IR / ITF / Policy exports (`LeanPoo.FFI.QuintExports`). */
+extern lean_object *initialize_LeanPoo_LeanPoo_FFI_QuintExports(uint8_t builtin);
+extern lean_object *leanpoo_ffi_quint_emit(lean_object *spec);
+extern lean_object *leanpoo_ffi_quint_extract_features(
+    lean_object *ir_json,
+    lean_object *module_name);
+extern lean_object *leanpoo_ffi_quint_audit_ir(
+    lean_object *ir_json,
+    lean_object *audit_policy_json,
+    lean_object *module_name);
+extern lean_object *leanpoo_ffi_quint_materialize_policy(
+    lean_object *base_policy_json,
+    lean_object *overlay_json);
+extern lean_object *leanpoo_ffi_quint_parse_itf(
+    lean_object *itf_json,
+    lean_object *property_name,
+    lean_object *backend_name);
+
 static pthread_once_t g_leanpoo_once = PTHREAD_ONCE_INIT;
 static int g_leanpoo_init_ok = 0;
 static __thread int tl_leanpoo_thread_ready = 0;

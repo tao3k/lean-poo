@@ -10,6 +10,25 @@ default:
 build-lib:
     lake build LeanPoo
 
+# Build the universal C11 string-ABI shared library (`libLeanPooCAbi.{dylib,so}`)
+# for zero-CLI in-process FFI callers (Bun `bun:ffi`, Python `ctypes`, Rust, Go, Gerbil).
+build-ffi:
+    lake build LeanPoo:shared
+    @lean_prefix="$(lean --print-prefix)"; \
+      ext="so"; [ "$(uname -s)" = "Darwin" ] && ext="dylib"; \
+      cc -O2 -fPIC -shared \
+        -Iinclude -I"$lean_prefix/include" \
+        ffi/leanpoo_cabi.c \
+        -L.lake/build/lib -lLeanPoo_LeanPoo \
+        -L"$lean_prefix/lib/lean" -lleanshared -lLake_shared \
+        -Wl,-rpath,"$(pwd)/.lake/build/lib" \
+        -Wl,-rpath,"$lean_prefix/lib/lean" \
+        -o ".lake/build/lib/libLeanPooCAbi.$ext"
+
+# Run the empirical CLI vs Zero-CLI Quint <-> libLeanPoo benchmark (requires `bun` + `quint`).
+bench-quint-zero-cli: build-ffi
+    bun --no-install ffi/bench_zero_cli.mjs
+
 # Check the standalone source-owned C4 types.
 check-types:
     {{lean}} LeanPoo/C4/Types.lean

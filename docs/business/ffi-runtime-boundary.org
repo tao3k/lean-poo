@@ -67,8 +67,10 @@ boundaries (=leanpoo.counterexample.v1= and =AttackTrace.toJson=):
 
 Universal Zero-CLI Quint C11 FFI exports live independently in
 [[file:../../LeanPoo/FFI/QuintExports.lean][LeanPoo/FFI/QuintExports.lean]]
-(zero dependency on =LeanPoo.Business=, benefiting all verification domains),
-while business-layer contract/strategy exports live in
+and [[file:../../LeanPoo/Quint/Bridge.lean][LeanPoo/Quint/Bridge.lean]]
+(see [[file:../quint-zero-cli-ffi.org][Universal Zero-CLI Quint & libLeanPoo Bridge]] — zero dependency on
+=LeanPoo.Business=, benefiting all verification domains), while business-layer
+contract/strategy exports live in
 [[file:../../LeanPoo/FFI/BusinessExports.lean][LeanPoo/FFI/BusinessExports.lean]]:
 
 #+NAME: tbl:c11-exports
