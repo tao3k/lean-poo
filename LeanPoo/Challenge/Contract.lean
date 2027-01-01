@@ -201,12 +201,15 @@ def upsertStage {Target : Type} (stages : List (Stage Target))
       else
         hd :: upsertStage tl st
 
-/-- Ensure every `sealed` stage from `baseStages` remains present in `candidate`. -/
+/-- Ensure every `sealed` stage from `baseStages` remains present identically
+in `candidate`, preventing any child prototype from stripping OR spoofing a
+sealed stage by reusing its name with a weaker evaluator. -/
 def preserveSealedStages {Target : Type}
     (baseStages candidate : List (Stage Target)) : List (Stage Target) :=
-  let missingSealed := baseStages.filter fun s =>
-    s.sealed && !(candidate.any fun c => c.name == s.name)
-  missingSealed ++ candidate
+  let sealedBase := baseStages.filter fun s => s.sealed
+  let unsealedCandidate := candidate.filter fun c =>
+    !(sealedBase.any fun s => s.name == c.name)
+  sealedBase ++ unsealedCandidate
 
 /-- Direct POO prototype stack composition (`self [...]`) via
 `LeanPoo.Object.MOP.stackProto`. -/
@@ -252,19 +255,30 @@ theorem build_nil {Target : Type} (base : Pipeline Target) :
 theorem build_singleton {Target : Type} (base : Pipeline Target) (m : Mixin Target) :
     build base [m] = m base base := rfl
 
+/-- **Exact Sealed-Stage Preservation**: every `sealed` stage in `baseStages`
+is preserved identically (exact evaluator, not merely by name) in
+`preserveSealedStages baseStages candidate`. -/
+theorem preserveSealedStages_mem_exact {Target : Type}
+    (baseStages candidate : List (Stage Target)) (st : Stage Target)
+    (hMem : st ∈ baseStages) (hSealed : st.sealed = true) :
+    st ∈ preserveSealedStages baseStages candidate := by
+  unfold preserveSealedStages
+  exact List.mem_append_left _ (List.mem_filter.mpr ⟨hMem, hSealed⟩)
+
 theorem preserveSealedStages_mem {Target : Type}
     (baseStages candidate : List (Stage Target)) (st : Stage Target)
     (hMem : st ∈ baseStages) (hSealed : st.sealed = true) :
-    ∃ s' ∈ preserveSealedStages baseStages candidate, s'.name = st.name := by
-  unfold preserveSealedStages
-  cases hAny : candidate.any (fun c => c.name == st.name) with
-  | true =>
-      have ⟨c, hcMem, hcEq⟩ := List.any_eq_true.mp hAny
-      exact ⟨c, List.mem_append_right _ hcMem, beq_iff_eq.mp hcEq⟩
-  | false =>
-      refine ⟨st, List.mem_append_left _ ?_, rfl⟩
-      rw [List.mem_filter]
-      exact ⟨hMem, by simp [hSealed, hAny]⟩
+    ∃ s' ∈ preserveSealedStages baseStages candidate, s'.name = st.name :=
+  ⟨st, preserveSealedStages_mem_exact baseStages candidate st hMem hSealed, rfl⟩
+
+/-- **Exact Monotonic Sealed-Contract Preservation**: extending `base` with ANY
+arbitrary prototype stack `protos` via `sealedExtend` preserves every `sealed`
+stage of `base` with its exact original evaluator (blocking name spoofing). -/
+theorem sealedExtend_preserves_sealed_exact {Target : Type}
+    (base : Pipeline Target) (protos : List (Mixin Target))
+    (st : Stage Target) (hMem : st ∈ base.stages) (hSealed : st.sealed = true) :
+    st ∈ (sealedExtend base protos).stages :=
+  preserveSealedStages_mem_exact base.stages (build base protos).stages st hMem hSealed
 
 /-- **Monotonic Sealed-Contract Preservation**: extending `base` with ANY
 arbitrary prototype stack `protos` via `sealedExtend` preserves every `sealed`
@@ -380,5 +394,19 @@ theorem run_rejected_blocks_pass {Target : Type}
     (hRej : st.run p.budget target = .rejected kind reason ev) :
     (p.run target).overallPassed = false :=
   run_rejects_failing_stage p target st hMem (by simp [hRej, Verdict.isPassed])
+
+/-- **Anti-Spoofing Monotonicity Theorem**: if any `sealed` stage `st` of `base`
+fails on `target` at the extended budget, then NO prototype stack `protos`
+(even one attempting to drop or spoof `st.name` with a fake passing stage) can
+ever make `(sealedExtend base protos).run target` pass. -/
+theorem sealedExtend_cannot_mask_sealed_failure {Target : Type}
+    (base : Pipeline Target) (protos : List (Mixin Target))
+    (target : Target) (st : Stage Target)
+    (hMem : st ∈ base.stages) (hSealed : st.sealed = true)
+    (hFail : (st.run (sealedExtend base protos).budget target).isPassed = false) :
+    ((sealedExtend base protos).run target).overallPassed = false :=
+  run_rejects_failing_stage (sealedExtend base protos) target st
+    (sealedExtend_preserves_sealed_exact base protos st hMem hSealed)
+    hFail
 
 end LeanPoo.Challenge

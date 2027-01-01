@@ -1,0 +1,169 @@
+#+TITLE: Track XII: Agent Adversarial Refutation Synthesis & Anti-Translator Proofs
+#+SUBTITLE: Proving How Untrusted AI Agents Produce Kernel-Certified Counterexamples Without Falling Into the 1-to-1 Translator Trap
+#+CATEGORY: leanpoo-paper-research
+#+STARTUP: overview indent align
+#+OPTIONS: toc:2 num:t ^:nil
+#+PROPERTY: header-args :eval no
+#+LANGUAGE: en
+
+[[file:monad-transformers-vs-mop.org][← Track XI-B: Monad Transformers vs. MOP]] · [[file:README.org][Problem-Space Hub]] · [[file:references.org][Bibliography →]]
+
+#+begin_quote
+*Core Scientific Question:* When an AI Agent writes formal specifications and
+adversarial checks in Lean 4, /how can we mathematically prove that the Agent
+produces genuine adversarial refutations rather than mechanically translating
+buggy code 1-to-1 into a vacuous or self-confirming specification?/
+
+*Answer (Proof-Carrying Adversarial Synthesis):* We never trust the LLM/Agent
+or attempt to prove neural weights sound. Instead, we place the untrusted Agent
+inside a *kernel-verified Counterexample-Guided Adversarial Synthesis (CEGIS)
+protocol* (=LeanPoo.Challenge.Synthesis=) where the Lean 4 kernel enforces three
+unforgeable mathematical properties:
+1. *Untrusted Trace Soundness (=verifyAttackTrace_disproves_safety=):* Any
+   agent-proposed attack trace that passes constructive step checking yields a
+   kernel disproof of safety.
+2. *Anti-Translator Specification Discrimination (=verifyDiscrimination_separates_systems=,
+   =mechanical_translator_cannot_discriminate=):* Every specification must
+   simultaneously admit a reachable positive trace on the safe design AND
+   refute semantic fault mutants — proving mathematically that a 1-to-1
+   translator cannot forge a passing witness.
+3. *Unforgeable Bounded CEGIS Loop (=runSynthesisLoop_sound=):* For /any/
+   arbitrary or hallucinating agent oracle, a =.certified= outcome is
+   unconditionally sound in Lean's kernel, and child prototypes cannot spoof
+   sealed anti-translator stages (=sealedExtend_cannot_mask_sealed_failure=).
+#+end_quote
+
+* Dimension XXVIII: Neuro-Symbolic Adversarial Verification & CEGIS :dim28:
+:PROPERTIES:
+:CUSTOM_ID: dim28-agent-adversarial-refutation
+:END:
+
+** The Mechanical Translator Trap in LLM-Assisted Verification
+
+Recent empirical and formal-methods studies on LLM-assisted verification reveal
+a structural failure mode whenever agents generate formal specifications from
+source code without adversarial feedback:
+
+- *Postcondition & Specification Synthesis (Endres et al. FSE'24; Wen et al. CAV'24 AutoSpec; Ma et al. ICSE'25 SpecGen)* ::
+  LLMs can translate natural-language intent and code into candidate formal
+  assertions, yet generated specifications routinely suffer from two opposite
+  pathologies: (a) *over-constrained vacuity* (preconditions reject valid
+  inputs, making safety hold trivially) and (b) *implementation mirroring*
+  (postconditions merely paraphrase the buggy implementation, passing every
+  forward proof while missing real business-logic vulnerabilities).
+- *Whole-Proof & Neuro-Symbolic Verification (First et al. ESEC/FSE'23 Baldur; Wu et al. ICLR'24 Lemur)* ::
+  *Baldur* demonstrates that feeding compiler/verifier error diagnostics back to
+  an LLM substantially increases proof repair success, while *Lemur* establishes
+  the crucial formal principle: wrap the untrusted LLM inside a *sound formal
+  calculus* where external verifiers discharge every logical step so LLM
+  hallucinations can never corrupt soundness.
+- *Counterexample-Guided & Oracle-Guided Synthesis (Solar-Lezama et al. ASPLOS'06; Jha et al. ICSE'10)* ::
+  CEGIS separates *inductive search* (an unconstrained proposer exploring
+  candidate hypotheses) from *deductive validation* (a sound checker that either
+  certifies the candidate or returns a concrete distinguishing counterexample).
+- *Mutation Discrimination Theory (Andrews et al. ICSE'05; Jia & Harman TSE'11)* ::
+  Mutation analysis empirically validates that killing semantic fault mutants
+  approximates real-fault detection far better than coverage alone — turning
+  "did the agent only translate the code?" into a mathematically decidable
+  *specification discrimination* test.
+
+* Formalizing Agent Adversarial Refutation in =LeanPoo.Challenge=   :formalization:
+:PROPERTIES:
+:CUSTOM_ID: synthesis-formalization
+:END:
+
+[[file:../../LeanPoo/Challenge/Synthesis.lean][LeanPoo/Challenge/Synthesis.lean]]
+and [[file:../../LeanPoo/Challenge/Contract.lean][LeanPoo/Challenge/Contract.lean]]
+elevate these four research lines into kernel-proved Lean 4 theorems
+(=0 sorryAx=, =0 native_decide=):
+
+** 1. Decoupling Agent Creativity from Kernel Soundness
+
+An untrusted agent may discover candidate counterexamples via any strategy —
+LLM threat modeling, Quint Zero-CLI / TLC ITF replay, randomized fuzzing, or
+backward BFS (=LeanPoo.Business.refuteBusinessThreats=). Once proposed,
+=verifyAttackTrace= checks initial-state membership, every concrete transition
+step via =CheckedSystem.stepCheck=, and terminal threat activation inside Lean:
+
+- *Theorem (=verifyAttackTrace_disproves_safety=):* If =verifyAttackTrace spec sys tr = true=,
+  then \(\neg (\forall s,\, \text{Reachable}(s) \to \text{anyThreatActive}(s) = \text{false})\).
+- *Theorem (=verifyPositiveTrace_witnesses_nonVacuity=):* If =verifyPositiveTrace spec sys tr = true=,
+  then \(\exists s,\, \text{Reachable}(s) \wedge \text{anyThreatActive}(s) = \text{false}\).
+
+** 2. Mathematical Characterization of Anti-Translator Discrimination
+
+A specification =spec= *discriminates* semantic fault mutant =mutantSys= from
+intended system =safeSys= via a =DiscriminationWitness= =(positiveTrace, attackTrace)=:
+
+- *Theorem (=verifyDiscrimination_separates_systems=):* Passing
+  =verifyDiscrimination= simultaneously establishes non-vacuity on =safeSys= AND
+  safety disproof on =mutantSys=.
+- *Theorem (=verifyDiscrimination_proves_semantic_gap=):* Whenever =safeSys= is
+  genuinely safe, a passing witness proves =mutantSys= reaches a state strictly
+  unreachable in =safeSys=.
+- *Theorem (=mechanical_translator_cannot_discriminate=):* If a 1-to-1
+  mechanical translator evaluates a safe specification against an unmutated copy
+  of =safeSys=, *no =DiscriminationWitness= can ever pass* — formally sealing
+  the translator trap.
+
+** 3. Unforgeable Verifier-Guided CEGIS Loop (=runSynthesisLoop=)
+
+#+NAME: lst:cegis-agent-loop
+#+CAPTION: Verifier-guided adversarial synthesis loop separating untrusted agent proposals from kernel certification
+#+begin_src lean
+-- Any untrusted agent (LLM + Quint/TLC + backward search) implements:
+--   propose : SynthesisFeedback → SynthesisProposal S A
+-- The Lean 4 kernel checks every round and emits JSON feedback on failure:
+--   runSynthesisLoop spec safeSys mutants propose maxRounds : SynthesisOutcome S A
+--
+-- Kernel Theorem (runSynthesisLoop_sound):
+--   ∀ propose, runSynthesisLoop ... = .certified cert →
+--     mutants ≠ [] ∧
+--     (∃ s, Reachable safeSys s ∧ spec.anyThreatActive s = false) ∧
+--     (∀ m ∈ mutants, ¬ Safe m spec)
+#+end_src
+
+Even if an adversarial or hallucinating agent fabricates impossible transition
+jumps, =checkTraceSteps_sound= rejects the forged trace, emits structured
+=Lean.Data.Json= =SynthesisFeedback= naming the surviving mutants, and either
+guides the agent to a valid counterexample in a later round or fails closed with
+=.exhausted history= (=runSynthesisLoop_rounds_bounded=).
+
+** 4. Anti-Spoofing Monotonicity in Prototype Extension (=sealedExtend=)
+
+When an agent dynamically composes open POO challenge prototypes
+(=self [protoA, protoB, ...]=) via =LeanPoo.Challenge.sealedExtend= and
+=applyJsonConfig=:
+- =preserveSealedStages_mem_exact= and =sealedExtend_preserves_sealed_exact=
+  preserve every =sealed= stage *identically* (including its exact evaluator,
+  not merely its string name), blocking stage-name spoofing.
+- =sealedExtend_cannot_mask_sealed_failure= proves that if any =sealed= stage
+  (such as =non-vacuity=, =backward-refute=, or =mutation-challenge=) fails at
+  the extended budget, *no child prototype stack can ever force
+  =overallPassed = true=*.
+
+* Honest Limits & Open Frontiers in Agentic Refutation              :critique:
+:PROPERTIES:
+:CUSTOM_ID: agentic-limits
+:END:
+
+Scientific rigor requires stating clearly what kernel-verified adversarial
+synthesis *does not* automatically guarantee:
+
+1. *Completeness of the Mutant & Threat Corpus* ::
+   =runSynthesisLoop_sound= proves that every mutant in =mutants= is genuinely
+   killed, /not/ that =mutants= exhausts every possible real-world business
+   vulnerability. Discovering novel semantic fault classes (e.g., cross-protocol
+   economic exploits or subtle authorization-cache races) still benefits from
+   richer domain threat libraries, Quint/TLC exploration, and open JSON-driven
+   challenge prototypes.
+2. *Equivalent Mutants & Search Budget Exhaustion* ::
+   As Jia & Harman (TSE'11) emphasize, semantically equivalent mutants cannot be
+   killed by any sound specification, and deep multi-step attacks may exhaust
+   bounded fuel (=maxRounds=, =maxDepth=), requiring escalation to explicit-state
+   TLC (=LeanPoo.Quint.Scheduler.DispatchM IO=) or symbolic BMC.
+3. *Intent Alignment Beyond Formalized Properties* ::
+   Anti-translator discrimination eliminates vacuous and self-confirming specs,
+   but verifying that the formalized =BusinessSpec= matches an organization's
+   unwritten business intent still requires human/domain review of the concise
+   declarative laws.

@@ -338,7 +338,7 @@ instance : Lean.ToJson OrchestrationReport where
         ("plan", Lean.toJson r.plan),
         ("outcomes", Lean.toJson r.outcomes) ]
 
-private def runQuintCliBackend (backend : VerificationBackend)
+def runQuintCliBackend (backend : VerificationBackend)
     (qntPath : System.FilePath) (main init step invariant : String)
     (cfg : OrchestratorConfig) : IO StageOutcome := do
   let t0 ← IO.monoMsNow
@@ -396,7 +396,7 @@ private def runQuintCliBackend (backend : VerificationBackend)
 /-- Run a Zero-CLI stage via `sess`, transparently falling back from
 `.zeroCliRust` to `.zeroCliTs` if the native Rust evaluator is unavailable or
 fails with a runtime/i64 error (`QNT601`). -/
-private def runZeroCliStage (sess : QuintBridgeSession) (policy : IrAuditPolicy)
+def runZeroCliStage (sess : QuintBridgeSession) (policy : IrAuditPolicy)
     (src name baseDir mainName init step invariant : String)
     (cfg : OrchestratorConfig) (stage : BackendStage) (rustAvailable : Bool) :
     IO StageOutcome := do

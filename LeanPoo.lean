@@ -485,6 +485,7 @@ import LeanPoo.Quint.Ir
 import LeanPoo.Quint.Itf
 import LeanPoo.Quint.Bridge
 import LeanPoo.Quint.Orchestrator
+import LeanPoo.Quint.Scheduler
 import LeanPoo.Verification.LeanDagModel
 import LeanPoo.Verification.LeanDag
 import LeanPoo.Verification.AdaptiveProfile
@@ -518,6 +519,7 @@ import LeanPoo.Business.Strategy
 import LeanPoo.Challenge.Contract
 import LeanPoo.Challenge.Refutation
 import LeanPoo.Challenge.Audit
+import LeanPoo.Challenge.Synthesis
 import LeanPoo.FFI.BitmaskInvalidation
 import LeanPoo.FFI.QuintExports
 import LeanPoo.FFI.BusinessExports

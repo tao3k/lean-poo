@@ -57,16 +57,16 @@ enforcement at runtime.
 | 4 | [[file:dsl-metatheory.org][DSL Scientific Foundation & Formal Metatheory]] | Kernel-proved semilattice laws, trace simulation, zero-brittleness, Prolog duality, non-vacuity | [[file:dsl-metatheory.org::#refinement-preorder][Refinement Preorder]], [[file:dsl-metatheory.org::#semilattice-laws][Semilattice]], [[file:dsl-metatheory.org::#prolog-duality][Prolog Duality]] |
 | 5 | [[file:amplification-pipeline.org][Vulnerability Amplification Pipeline]] | Quint =sim=/=tlc= + =BackwardSearch= + =AlgorithmicRefutation= + =AttackReplay= (5-vuln benchmark) | [[file:amplification-pipeline.org::#quint-smt-discipline][SMT Discipline]], [[file:amplification-pipeline.org::#five-vuln-benchmark][5-Vuln Matrix]] |
 | 6 | [[file:ffi-runtime-boundary.org][Runtime C11 FFI vs Offline Check Boundary]] | Strict separation between in-process C11 ABI and offline Quint/TLC runners; host purity | [[file:ffi-runtime-boundary.org::#two-zone-boundary][Two-Zone Boundary]], [[file:ffi-runtime-boundary.org::#c11-abi][C11 ABI Table]] |
-| 7 | [[file:paper-research/README.org][CS Problem-Space Research Suite]] | 27-dimensional academic + industrial problem space (PL, Security, DB, Systems, FM), minimal algebraic unification, MOP-vs-Monad reflection & open frontiers | [[file:paper-research/README.org::#problem-space][Problem Space]], [[file:paper-research/README.org::#problem-to-algebra][Algebra Map]], [[file:paper-research/README.org::#open-frontiers][Open Frontiers]] |
+| 7 | [[file:paper-research/README.org][CS Problem-Space Research Suite]] | 28-dimensional academic + industrial problem space (PL, Security, DB, Systems, FM), minimal algebraic unification, MOP-vs-Monad-Transformer reflection, agent adversarial synthesis & open frontiers | [[file:paper-research/README.org::#problem-space][Problem Space]], [[file:paper-research/README.org::#problem-to-algebra][Algebra Map]], [[file:paper-research/README.org::#open-frontiers][Open Frontiers]] |
 
 * Verified Implementation & Audit Inventory                        :inventory:
 :PROPERTIES:
 :CUSTOM_ID: inventory
 :END:
 
-** Core Library Modules [19/19]
+** Core Library Modules [21/21]
 
-- [X] [[file:../../LeanPoo/Object/MOP.lean][LeanPoo/Object/MOP.lean]] :: Canonical C4 MOP module unifying functional (zero-monad / zero-=Id=) CLOS multiple dispatch (=MOP.Generic=, =:around=/=:primary=/=:refine=, =Generic.extend=) with effectful =standard1=/=standard2=, strictly orthogonal to =Contract= wrappers.
+- [X] [[file:../../LeanPoo/Object/MOP.lean][LeanPoo/Object/MOP.lean]] :: Modular canonical C4 MOP package (=LeanPoo/Object/MOP/{Core,Generic,SimpleGeneric}.lean=) unifying monad-free CLOS multiple dispatch (=MOP.Generic=, =MOP.SimpleGeneric=, =:around=/=:primary=/=:refine=, =SimplePolicy=) with effectful =standard1=/=standard2=, strictly orthogonal to =Contract= wrappers.
 
 - [X] [[file:../../LeanPoo/Business/Interface.lean][LeanPoo/Business/Interface.lean]] :: Orthogonal law algebra (=ConservationLaw=, =LifecycleLaw=, =SealedGuard=, =IdempotencyLaw=, =ObservationLaw= with derived =agreement=/=boundedDiff=, =ThreatGoal=, =EconomicLaw=), =BusinessSpec= (=derive_dictionary=), =BusinessMixin=, =TwoTraceProperty=, =SliceNonInterference=, =TracePotentialBound= / =NonIncreasingPotential=, =toContractNode=.
 - [X] [[file:../../LeanPoo/Business/Combinators.lean][LeanPoo/Business/Combinators.lean]] :: Monotonic POO combinators (=withSealedGuard=, =withForbid=, =withIdempotency=, =withObservation=, =withConservation=, =withLifecycle=, =withThreat=, =withAssumeGuarantee=) + kernel nonlinear accounting (=exactBasisPointSplit=, =ceilDiv_subadditive=, =proRataDustDistribution=).
@@ -84,6 +84,8 @@ enforcement at runtime.
 - [X] [[file:../../LeanPoo/Challenge/Contract.lean][LeanPoo/Challenge/Contract.lean]] :: Top-level prototype-extensible challenge contract (=Budget=, =Verdict=, =Stage=, =Pipeline=, =Mixin=, =sealedExtend=) dual to =LeanPoo.Proof=, with open JSON parameters, open stage categories, and kernel-proved fail-closed conjunction and monotonic sealed-stage preservation.
 - [X] [[file:../../LeanPoo/Challenge/Refutation.lean][LeanPoo/Challenge/Refutation.lean]] :: Open refutation & anti-translator challenge prototypes (=Target=, =nonVacuity=, =backwardRefute=, =mutation=, =relational=, =differential=, =addStage=) defeating vacuous specs and mechanical 1-to-1 translation.
 - [X] [[file:../../LeanPoo/Challenge/Audit.lean][LeanPoo/Challenge/Audit.lean]] :: Open registry-driven audit orchestration (=quintEscalation=, =boundaryFrontier=, =PrototypeRegistry=, =defaultPipeline=, =fullAuditPipeline=) and C4-guarded JSON dynamic scheduling (=applyJsonConfig=).
+- [X] [[file:../../LeanPoo/Challenge/Synthesis.lean][LeanPoo/Challenge/Synthesis.lean]] :: Verifier-guided adversarial refutation synthesis (=CheckedSystem=, =DiscriminationWitness=, =runSynthesisLoop=) proving untrusted counterexample soundness, anti-translator impossibility, and unforgeable CEGIS certification inside Lean's kernel.
+- [X] [[file:../../LeanPoo/Quint/Scheduler.lean][LeanPoo/Quint/Scheduler.lean]] :: Polymorphic Monad Transformer process & multi-backend scheduler (=DispatchM= vs. =TransactionalM=, =runStagesM=, =runFileM=) proving log preservation across fatal errors and early-exit skipping of TLC/Apalache at =m := Id= while executing live processes at =m := IO=.
 - [X] [[file:../../LeanPoo/Quint/Ir.lean][LeanPoo/Quint/Ir.lean]] :: Official =quint typecheck --out= typed & effect-checked JSON IR parser, frame-aware static business-logic effect auditor, and complexity feature extractor.
 - [X] [[file:../../LeanPoo/Quint/Itf.lean][LeanPoo/Quint/Itf.lean]] :: Standard ITF (=--out-itf=) counterexample trace parser, per-step state diff extractor, and =leanpoo.counterexample.v1= replay bridge.
 
@@ -97,8 +99,10 @@ core tests ([[file:../../Tests/BusinessSyntax.lean][Tests/BusinessSyntax.lean]],
 [[file:../../Tests/BusinessGovernance.lean][Tests/BusinessGovernance.lean]],
 [[file:../../Tests/BusinessReconfiguration.lean][Tests/BusinessReconfiguration.lean]],
 [[file:../../Tests/ChallengePipeline.lean][Tests/ChallengePipeline.lean]],
+[[file:../../Tests/ChallengeSynthesis.lean][Tests/ChallengeSynthesis.lean]],
 [[file:../../Tests/MopDispatch.lean][Tests/MopDispatch.lean]],
 [[file:../../Tests/QuintIrAndStrategy.lean][Tests/QuintIrAndStrategy.lean]],
+[[file:../../Tests/QuintScheduler.lean][Tests/QuintScheduler.lean]],
 [[file:../../Tests/FFIBusinessRoundtrip.lean][Tests/FFIBusinessRoundtrip.lean]]). Vertical-industry policy and financial-services
 specifications live in downstream consumer repositories such as
 ~hardenedlinux/cedar-poo-spec~, and computer-engineering subdomains live in

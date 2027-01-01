@@ -1144,4 +1144,79 @@ peer-reviewed publication. Citation keys match section anchors across
   year      = {2015},
   doi       = {10.1145/2804302.2804319}
 }
+
+@inproceedings{andrews2005mutation,
+  author    = {James H. Andrews and Lionel C. Briand and Yvan Labiche},
+  title     = {Is Mutation an Appropriate Tool for Testing Experiments?},
+  booktitle = {Proceedings of the 27th International Conference on Software Engineering (ICSE '05)},
+  pages     = {402--411},
+  year      = {2005},
+  doi       = {10.1145/1062455.1062530}
+}
+
+@inproceedings{solarlezama2006sketching,
+  author    = {Armando Solar-Lezama and Liviu Tancau and Rastislav Bod{\'\i}k and Sanjit A. Seshia and Vijay A. Saraswat},
+  title     = {Combinatorial Sketching for Finite Programs},
+  booktitle = {Proceedings of the 12th International Conference on Architectural Support for Programming Languages and Operating Systems (ASPLOS XII)},
+  pages     = {404--415},
+  year      = {2006},
+  doi       = {10.1145/1168857.1168907}
+}
+
+@inproceedings{jha2010oracle,
+  author    = {Susmit Jha and Sumit Gulwani and Sanjit A. Seshia and Ashish Tiwari},
+  title     = {Oracle-Guided Component-Based Program Synthesis},
+  booktitle = {Proceedings of the 32nd ACM/IEEE International Conference on Software Engineering (ICSE '10)},
+  pages     = {215--224},
+  year      = {2010},
+  doi       = {10.1145/1806799.1806833}
+}
+
+@inproceedings{first2023baldur,
+  author    = {Emily First and Markus N. Rabe and Talia Ringer and Yuriy Brun},
+  title     = {Baldur: Whole-Proof Generation and Repair with Large Language Models},
+  booktitle = {Proceedings of the 31st ACM Joint European Software Engineering Conference and Symposium on the Foundations of Software Engineering (ESEC/FSE '23)},
+  pages     = {1229--1241},
+  year      = {2023},
+  doi       = {10.1145/3611643.3616243}
+}
+
+@inproceedings{wu2024lemur,
+  author    = {Haoze Wu and Clark Barrett and Nina Narodytska},
+  title     = {Lemur: Integrating Large Language Models in Automated Program Verification},
+  booktitle = {Proceedings of the Twelfth International Conference on Learning Representations (ICLR 2024)},
+  year      = {2024},
+  eprint    = {2310.04870},
+  archivePrefix = {arXiv}
+}
+
+@article{endres2024postconditions,
+  author    = {Madeline Endres and Sarah Fakhoury and Saikat Chakraborty and Shuvendu K. Lahiri},
+  title     = {Can Large Language Models Transform Natural Language Intent into Formal Method Postconditions?},
+  journal   = {Proceedings of the ACM on Software Engineering},
+  volume    = {1},
+  number    = {FSE},
+  year      = {2024},
+  doi       = {10.1145/3660791}
+}
+
+@inproceedings{wen2024autospec,
+  author    = {Cheng Wen and Jialun Cao and Jie Su and Zhiwu Xu and Shengchao Qin and Mengda He and Haokun Li and Shing-Chi Cheung and Cong Tian},
+  title     = {Enchanting Program Specification Synthesis by Large Language Models Using Static Analysis and Program Verification},
+  booktitle = {Proceedings of the 36th International Conference on Computer Aided Verification (CAV 2024)},
+  series    = {Lecture Notes in Computer Science},
+  volume    = {14682},
+  pages     = {302--328},
+  publisher = {Springer},
+  year      = {2024},
+  doi       = {10.1007/978-3-031-65630-9_16}
+}
+
+@inproceedings{ma2025specgen,
+  author    = {Lezhi Ma and Shangqing Liu and Yi Li and Xiaofei Xie and Lei Bu},
+  title     = {SpecGen: Automated Generation of Formal Program Specifications via Large Language Models},
+  booktitle = {Proceedings of the IEEE/ACM 47th International Conference on Software Engineering (ICSE 2025)},
+  year      = {2025},
+  doi       = {10.1109/ICSE55347.2025.00129}
+}
 #+end_src
