@@ -34,10 +34,10 @@ open LeanPoo.Verification
 
 /-! ## 1. Strictly Non-SMT Quint Profile (Zero Z3) -/
 
-/-- Default non-SMT Quint verification profile for business-logic suites:
-enables deterministic tests, concrete simulation (`sim`), explicit-state BFS
-(`tlc`), and mutant oracle checks while locking `includeApalache := false`
-(disabling the Z3-backed symbolic BMC backend). -/
+/-- Preset non-SMT Quint verification profile (`includeApalache := false`) for
+concrete simulation (`sim`) and explicit-state BFS (`tlc`). For case-adaptive
+multi-backend selection (`sim` / `tlc` / `apalache`) driven dynamically by AI
+agents via C3/C4 JSON-POO overlays, see `LeanPoo.Business.Strategy`. -/
 def strictNonSmtQuintProfile : QuintPolicyProfile :=
   { name := "business-non-smt"
     includeTest := true

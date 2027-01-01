@@ -111,6 +111,37 @@ theorem BusinessRefines.transfers_trace_property {State Effect : Type}
     P s0 tr s1 :=
   hParent s0 tr s1 (hRef.trace_inclusion hChild)
 
+/-- **Universal O(1) 2-Trace Hyperproperty Transfer**: any relational 2-trace
+property `R` (split-order non-arbitrage, commutativity, cross-tenant
+non-interference) proved for `parent` transfers automatically to EVERY refined
+`child` without re-proving a single transition (overcoming single-method
+single-trace verifier limits). -/
+theorem BusinessRefines.transfers_twoTrace_property {State Effect : Type}
+    {child parent : BusinessSpec State Effect}
+    (hRef : BusinessRefines child parent)
+    (R : TwoTraceProperty State Effect)
+    (hParent : ∀ a0 trA a1 b0 trB b1,
+      AuthorizedTrace parent.protocol.toEffectSystem a0 trA a1 →
+      AuthorizedTrace parent.protocol.toEffectSystem b0 trB b1 →
+      R a0 trA a1 b0 trB b1)
+    {a0 a1 b0 b1 : State} {trA trB : List Effect}
+    (hA : AuthorizedTrace child.protocol.toEffectSystem a0 trA a1)
+    (hB : AuthorizedTrace child.protocol.toEffectSystem b0 trB b1) :
+    R a0 trA a1 b0 trB b1 :=
+  hParent a0 trA a1 b0 trB b1 (hRef.trace_inclusion hA) (hRef.trace_inclusion hB)
+
+/-- **O(1) Cross-Tenant / Slice Non-Interference Transfer**: eliminates Dynamic
+Frames (`Repr`/`reads`/`modifies`) boilerplate across arbitrarily deep policy
+refinement stacks. -/
+theorem BusinessRefines.preserves_nonInterference {State Effect Slice : Type}
+    {child parent : BusinessSpec State Effect}
+    (hRef : BusinessRefines child parent)
+    (project : State → Slice) (disjoint : Effect → Prop)
+    (hParent : SliceNonInterference parent project disjoint) :
+    SliceNonInterference child project disjoint := by
+  intro s0 tr s1 hTr hDisj
+  exact hParent s0 tr s1 (hRef.trace_inclusion hTr) hDisj
+
 /-- **Structural Immunity to Liskov Precondition Weakening**: if `parent` is
 sealed-consistent and `child` refines `parent`, then every authorized transition
 of `child` MUST satisfy all `SealedGuard`s registered on `parent`. -/
@@ -210,6 +241,15 @@ theorem withStrengthenedInv_policyMixin {State Effect : Type}
 theorem withConservation_policyMixin {State Effect : Type}
     (law : ConservationLaw State) (targetTotal : Int) :
     PolicyMixin (withConservation (Effect := Effect) law targetTotal) :=
+  fun _ _ =>
+    { inv_implies := fun _ h => h.1
+      auth_antitone := fun _ _ h => h
+      trans_antitone := fun _ _ _ h => h.1
+      threat_monotone := fun _ h => h }
+
+theorem withLifecycle_policyMixin {State Effect Phase : Type}
+    (law : LifecycleLaw State Phase) :
+    PolicyMixin (withLifecycle (Effect := Effect) law) :=
   fun _ _ =>
     { inv_implies := fun _ h => h.1
       auth_antitone := fun _ _ h => h

@@ -142,7 +142,7 @@ Each combinator is a pure =BusinessMixin= delegating directly to existing
 
 #+begin_tip
 *O(1) Incremental Proof Reuse in Action:* In
-[[file:../../Examples/BusinessOrderSettlement.lean][Examples/BusinessOrderSettlement.lean]],
+[[file:../../Examples/Business/OrderSettlement.lean][Examples/Business/OrderSettlement.lean]] (plus [[file:../../Examples/Business/NonlinearClearing.lean][NonlinearClearing.lean]] and [[file:../../Examples/Business/DeepPolicyEscrow.lean][DeepPolicyEscrow.lean]]),
 layering a new =vipAuditCapGuard= onto =safeOrderSpec= transfers the unbounded
 =Nat= conservation invariant across arbitrary traces in /one line/—zero base
 steps re-proved, zero solver calls, zero butterfly effect:

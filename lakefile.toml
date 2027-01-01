@@ -1,14 +1,20 @@
 name = "LeanPoo"
 version = "0.1.2"
 defaultTargets = ["LeanPoo"]
-weakLeanArgs = ["-j2", "-M2048"]
+weakLeanArgs = ["-j1", "-M2048"]
 
 [[lean_lib]]
 name = "LeanPoo"
 
 [[lean_lib]]
 name = "Examples"
-roots = ["Examples.Support.GeneralizedFork", "Examples.Support.ComponentRounds", "Examples.Support.JointTopology", "Examples.Support.JointReceipts", "Examples.Support.RecursiveTopology", "Examples.Support.RecursiveApprovals", "Examples.QuintProjection", "Examples.BusinessOrderSettlement"]
+globs = ["Examples.+"]
+moreLeanArgs = ["-M2048", "-T10000000"]
+
+[[lean_lib]]
+name = "Tests"
+globs = ["Tests.+"]
+moreLeanArgs = ["-M2048", "-T10000000"]
 
 [[lean_exe]]
 name = "c4Scale"

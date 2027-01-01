@@ -116,6 +116,8 @@ declare_syntax_cat businessClause
 
 scoped syntax "sealed_guard: " term : businessClause
 scoped syntax "idempotency: " term : businessClause
+scoped syntax "conservation: " term " total: " term : businessClause
+scoped syntax "lifecycle: " term : businessClause
 scoped syntax "threat: " term : businessClause
 scoped syntax "contract: " "assumes: " term " guarantees: " term : businessClause
 
@@ -125,6 +127,8 @@ scoped syntax "business_clause_mixin " businessClause : term
 macro_rules
   | `(business_clause_mixin sealed_guard: $g) => `(withSealedGuard $g)
   | `(business_clause_mixin idempotency: $law) => `(withIdempotency $law)
+  | `(business_clause_mixin conservation: $law total: $tot) => `(withConservation $law $tot)
+  | `(business_clause_mixin lifecycle: $law) => `(withLifecycle $law)
   | `(business_clause_mixin threat: $t) => `(withThreat $t)
   | `(business_clause_mixin contract: assumes: $as guarantees: $gs) =>
       `(withAssumeGuarantee $as $gs)

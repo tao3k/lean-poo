@@ -2,21 +2,17 @@
   SPDX-FileCopyrightText: 2026 tao3k team and Contributors
   SPDX-License-Identifier: Apache-2.0 AND LGPL-2.1-or-later
 
-  Zero-Serialization Direct C11 Business-Verification ABI
-  (`LeanPoo.FFI.BusinessExports`).
+  Direct C11 Business-Verification ABI (`LeanPoo.FFI.BusinessExports`).
 
-  Separates **in-process runtime enforcement** from **offline check-time model checking**:
-  - **Runtime (any host language via C11 FFI)**: exposes fast, deterministic,
-    domain-agnostic Lean-verified primitives (`Assume-Guarantee` DAG closure,
-    callsite guard scanning, `leanpoo.counterexample.v1` witness admission,
-    and non-SMT policy flags) with zero Quint / TLC / JVM dependency.
-  - **Offline verification / CI check time**: exposes `leanpoo_ffi_business_emit_qnt`
-    to emit auto-framed `.qnt` modules from `QntSpec` handles for external
-    Quint (`sim` / `tlc`) runners.
+  Focused strictly on business-layer contract closure, call-site guard scanning,
+  counterexample schema admission, and business strategy presets.
+  Universal Quint IR/ITF/Policy/Emission C11 FFI exports live independently in
+  `LeanPoo.FFI.QuintExports` so every `LeanPoo` verification domain benefits.
 -/
 
 import LeanPoo.Business.Projection
-import LeanPoo.Quint.Emit
+import LeanPoo.Business.Strategy
+import LeanPoo.FFI.QuintExports
 
 namespace LeanPoo.FFI
 
@@ -67,7 +63,7 @@ def exportBusinessCallsiteViolations
       windowLines := windowLines.toNat }
   (evalCallsiteGuardOnText spec sourceText).length.toUInt32
 
-/-! ## 3. Universal Counterexample (`leanpoo.counterexample.v1`) & Non-SMT Policy Checks -/
+/-! ## 3. Counterexample Admission & Business Strategy Presets -/
 
 /-- Fail-closed validation of a `leanpoo.counterexample.v1` JSON payload
 (`1` = valid schema & kind, `0` = rejected). -/
@@ -80,20 +76,22 @@ def exportBusinessValidateCounterexampleJson (payload : String) : UInt8 :=
       | some _ => 1
       | none => 0
 
-/-- Returns `1` iff the default `LeanPoo.Business` Quint profile strictly disables
-the Z3-backed `apalache` backend (`includeApalache = false`, `sim` + `tlc` only). -/
+/-- Returns `1` iff the non-SMT preset profile locks `includeApalache = false`. -/
 @[export leanpoo_ffi_business_quint_non_smt_locked]
 def exportBusinessQuintNonSmtLocked : UInt8 :=
   if !strictNonSmtQuintProfile.includeApalache &&
      strictNonSmtQuintProfile.includeSim &&
      strictNonSmtQuintProfile.includeTlc then 1 else 0
 
-/-! ## 4. Generic Check-Time Quint Emission Helper (`QntSpec -> String`) -/
+/-- Business-layer convenience wrapper over `LeanPoo.Business.Strategy`
+materializing `baseBusinessStrategyJson` with an optional Agent JSON overlay. -/
+@[export leanpoo_ffi_business_materialize_strategy]
+def exportBusinessMaterializeStrategy (overlayJson : String) : String :=
+  exportQuintMaterializePolicy baseBusinessStrategyJson.compress overlayJson
 
-/-- Emit any auto-framed `QntSpec` prototype handle as a `.qnt` module string
-for offline `quint run` (`sim`) / `quint verify --backend=tlc` checking. -/
+/-- Legacy alias forwarding to universal `leanpoo_ffi_quint_emit`. -/
 @[export leanpoo_ffi_business_emit_qnt]
 def exportBusinessEmitQnt (spec : QntSpec) : String :=
-  spec.emitModule
+  exportQuintEmit spec
 
 end LeanPoo.FFI

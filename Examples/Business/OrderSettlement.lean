@@ -2,7 +2,7 @@ import LeanPoo.Business.Projection
 
 /-!
   Order Settlement Vertical Slice Benchmark with Five Seeded Business-Logic
-  Vulnerability Injections (`Examples.BusinessOrderSettlement`).
+  Vulnerability Injections (`Examples.Business.OrderSettlement`).
 
   Demonstrates `LeanPoo.Business` end-to-end on a realistic financial domain
   (Order Settlement + Conservation + Risk Ceiling + VIP/Promo + Idempotent
@@ -31,7 +31,7 @@ import LeanPoo.Business.Projection
   (`0 sorryAx`, `0 native_decide`).
 -/
 
-namespace LeanPoo.Examples.BusinessOrderSettlement
+namespace LeanPoo.Examples.Business.OrderSettlement
 
 open LeanPoo.Business
 open LeanPoo.Prototype
@@ -578,4 +578,37 @@ theorem orderSettlementQntSpec_frames_untouched_slots :
   intro act _ v hv
   exact frameVars_cover_all_vars orderSettlementQntSpec act v hv
 
-end LeanPoo.Examples.BusinessOrderSettlement
+
+/-! ## 8. Self-Verification Checks & Kernel Axiom Audit -/
+
+#guard strictNonSmtQuintProfile.includeApalache == false
+#guard (refuteBusinessThreats vuln1Spec vuln1Sys vuln1States 4 32 == .refuted vuln1ExpectedTrace)
+#guard (refuteBusinessThreats vuln2Spec vuln2Sys vuln2States 4 32 == .refuted vuln2ExpectedTrace)
+#guard (refuteBusinessThreats vuln3Spec vuln3Sys vuln3States 4 32 == .refuted vuln3ExpectedTrace)
+#guard (refuteEconomicLaw splitOrderNoArbitrageLaw == some (100, 100))
+#guard ((checkBusinessClosure [buggyGatewayNode, settlementNode] []).isEmpty == false)
+#guard ((evalCallsiteGuardOnText settlementCallsiteGuard buggyGatewaySnippet).isEmpty == false)
+#guard (exactSplit 15 == (14, 1))
+#guard (evalCallsiteGuardOnText settlementCallsiteGuard fixedGatewaySnippet == [])
+#guard (checkBusinessClosure [fixedGatewayNode, settlementNode] ["gateway-auth-callsite-guarded"] == [])
+#guard ((CounterexampleWitness.fromJson? vuln3CounterexampleWitness.toJson).isSome)
+#guard ((CounterexampleWitness.fromJson? vuln4CounterexampleWitness.toJson).isSome)
+#guard ((orderSettlementQntSpec.emitModule.splitOn "module order_settlement").length > 1)
+#guard ((orderSettlementQntSpec.emitModule.splitOn "no_conservation_broken").length > 1)
+
+#print axioms safeOrderSpec_trace_sound
+#print axioms vipAuditedOrderSpec_reuses_proof
+#print axioms vuln1_vip_override_refuted
+#print axioms vuln1_sealed_guard_prevents_vip_bypass
+#print axioms vuln2_double_refund_refuted
+#print axioms vuln2_idempotency_blocks_replay
+#print axioms vuln3_rounding_drain_refuted
+#print axioms vuln3_split_equivalence_disproved
+#print axioms vuln4_split_order_arbitrage_refuted
+#print axioms vuln4_promo_noncommutativity_refuted
+#print axioms vuln4_fixed_price_no_split_arbitrage
+#print axioms vuln5_missing_gateway_assumption_caught
+#print axioms vuln5_fixed_closure_passes
+#print axioms orderSettlementQntSpec_frames_untouched_slots
+
+end LeanPoo.Examples.Business.OrderSettlement

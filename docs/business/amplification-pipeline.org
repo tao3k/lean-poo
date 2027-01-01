@@ -47,32 +47,50 @@ production. =LeanPoo.Business= breaks this trap by projecting a *single*
                   & `leanpoo.counterexample.v1`) → Live Attack Replay
 #+end_example
 
-* Scientific SMT Discipline Across Quint Backends            :quint:non_smt:
+* Dynamic Agent-Driven JSON-POO Strategy & Official Quint IR  :quint:strategy:
 :PROPERTIES:
 :CUSTOM_ID: quint-smt-discipline
-:MODULE:    LeanPoo/Quint/Policy.lean, LeanPoo/Business/Projection.lean
-:THEOREMS:  strictNonSmtQuintProfile_disables_apalache, projectThreatInvariants_preserves_vars
+:MODULE:    LeanPoo/Quint/Policy.lean, LeanPoo/Quint/Ir.lean, LeanPoo/Quint/Itf.lean, LeanPoo/Business/Strategy.lean
+:THEOREMS:  recommendProfileForIr_nonlinear_uses_symbolic, recommendProfileForIr_state_race_uses_tlc, trueMutatedVars_ignores_identity_frame
 :END:
 
-In [[file:../../LeanPoo/Quint/Policy.lean][LeanPoo/Quint/Policy.lean]], Quint's
-three execution backends have distinct mathematical solver architectures and are
-governed explicitly:
+=LeanPoo.Business= cleanly separates *proof soundness* from *bug-hunting
+backend selection*:
 
-- =sim= (=quint run --backend=rust=) ::
-  Concrete randomized trace simulator—*strictly non-SMT* (enabled by default).
-- =tlc= (=quint verify --backend=tlc=) ::
-  Explicit-state breadth-first model checker (JVM)—*strictly non-SMT* (enabled
-  in =strictNonSmtQuintProfile=).
-- =apalache= (=quint verify --backend=apalache=) ::
-  Symbolic bounded model checker backed by *Z3 SMT*—*locked off by default*
-  (=strictNonSmtQuintProfile.includeApalache = false=).
+- *Lean 4 Proof Kernel (TCB):* strictly Zero-SMT (=0 sorryAx=, =0 native_decide=)—
+  invariance, refinement, and conservation proofs never depend on Z3.
+- *Quint Refutation Backends (=sim= / =tlc= / =apalache=):* dynamically composed
+  per case by AI agents through C3/C4 JSON-POO strategy prototypes in
+  [[file:../../LeanPoo/Business/Strategy.lean][LeanPoo/Business/Strategy.lean]]
+  (built on [[file:../../LeanPoo/Quint/Policy.lean][LeanPoo/Quint/Policy.lean]]):
+  - =business-fast-sim= :: Fast concrete Rust simulation (=sim=, non-SMT) with
+    C4 =$sealed= (=[includeTest, includeSim]=) and =$min= safety floors.
+  - =business-state-race= :: Extends =business-fast-sim= with =tlc= BFS for
+    multi-step Linux kernel TOCTOU, escrow lifecycle races, and deadlocks.
+  - =business-symbolic-arith= :: Extends =business-fast-sim= by dynamically
+    enabling =apalache= (Z3 symbolic BMC) for nonlinear arithmetic and narrow
+    guard synthesis where randomized simulation misses corner cases.
+  - =business-full-audit= :: C3 diamond combining =business-state-race= and
+    =business-symbolic-arith= (=sim= + =tlc= + =apalache= + mutants).
+  - =strictNonSmtQuintProfile= :: Preset locking =includeApalache = false= when
+    a caller explicitly requires a non-SMT execution profile.
 
 #+begin_important
-*How =LeanPoo.Business= Amplifies Quint (Rather Than Competing With It):*
-1. *Zero manual frame boilerplate:* =QntSpec.frameVars= automatically emits
+*Official Typed Quint IR & ITF Replay Loop (Zero Coarse Scanner Guesswork):*
+1. [[file:../../LeanPoo/Quint/Ir.lean][LeanPoo/Quint/Ir.lean]] parses official
+   =quint typecheck --out=<ir.json>= output (=modules=, =declarations=, =expr=,
+   =types=, =effects=), filters out trivial identity frames (=v' = v=), runs
+   static business-logic effect auditing (unchecked sensitive writes,
+   cross-boundary mutations, uncovered writes) *before* launching any solver,
+   and extracts =QntIrFeatures= to route JSON-POO strategies automatically.
+2. [[file:../../LeanPoo/Quint/Itf.lean][LeanPoo/Quint/Itf.lean]] parses standard
+   ITF (=--out-itf=) counterexample traces from =sim=, =tlc=, or =apalache=,
+   computes per-step state diffs, and converts them directly into
+   =leanpoo.counterexample.v1= JSON for unified replay.
+3. *Zero manual frame boilerplate:* =QntSpec.frameVars= automatically emits
    =v' = v= for untouched state variables, backed by kernel theorem
    =frameVars_cover_all_vars=.
-2. *POO mixin inheritance & mutant killing:* Child specs inherit vars, actions,
+4. *POO mixin inheritance & mutant killing:* Child specs inherit vars, actions,
    and invariants via =QntSpec.stack=; red-team mutants (=dropActionGuard=,
    =overrideAction=) verify non-vacuity by forcing invariants to catch injected bugs.
 3. *Unbounded proofs stay in Lean:* Quint/TLC explores bounded finite spaces
@@ -111,13 +129,13 @@ governed explicitly:
 * Five-Vulnerability Benchmark Matrix [5/5]                   :benchmark:e2e:
 :PROPERTIES:
 :CUSTOM_ID: five-vuln-benchmark
-:EXAMPLE:   Examples/BusinessOrderSettlement.lean
-:TEST:      Tests/BusinessOrderSettlement.lean
+:EXAMPLE:   Examples/Business/OrderSettlement.lean
+:TEST:      Examples/Business/lakefile.toml
 :END:
 
 All five canonical business-logic exploit classes are formally injected,
 constructively refuted, and root-cause fixed (zero defensive call-site patches)
-in [[file:../../Examples/BusinessOrderSettlement.lean][Examples/BusinessOrderSettlement.lean]]:
+in [[file:../../Examples/Business/OrderSettlement.lean][Examples/Business/OrderSettlement.lean]]:
 
 #+NAME: tbl:five-vulns
 #+CAPTION: End-to-end 5-seeded-vulnerability refutation and root-cause proof matrix
@@ -133,7 +151,7 @@ in [[file:../../Examples/BusinessOrderSettlement.lean][Examples/BusinessOrderSet
 *Live Quint Execution Evidence:* Executing the Lean-emitted =order_settlement=
 module with =/opt/homebrew/bin/quint run --backend=rust= passes the safe spec
 (26ms) and immediately kills the injected double-refund mutant (14ms). All 18
-axioms audited in [[file:../../Tests/BusinessOrderSettlement.lean][Tests/BusinessOrderSettlement.lean]]
+axioms self-audited in [[file:../../Examples/Business/OrderSettlement.lean][Examples/Business/OrderSettlement.lean]]
 confirm strictly =[propext]= / =[propext, Quot.sound]= (=0 sorryAx=, =0 native_decide=).
 #+end_note
 

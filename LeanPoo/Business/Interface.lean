@@ -50,6 +50,20 @@ structure LifecycleLaw (State Phase : Type) where
   legalEdge : Phase → Phase → Prop
   isTerminal : Phase → Bool := fun _ => false
 
+/-- Single-step lifecycle validity: every step follows a declared `legalEdge`,
+and once a state enters a terminal phase (`isTerminal = true`), its phase can
+never change. -/
+def LifecycleLaw.stepValid {State Phase : Type} (law : LifecycleLaw State Phase)
+    (s s' : State) : Prop :=
+  law.legalEdge (law.phaseOf s) (law.phaseOf s') ∧
+    (law.isTerminal (law.phaseOf s) = true → law.phaseOf s' = law.phaseOf s)
+
+/-- Universal 2-trace relational hyperproperty over pairs of authorized traces
+(e.g. split-order non-arbitrage, order commutativity, cross-tenant
+non-interference). -/
+abbrev TwoTraceProperty (State Effect : Type) :=
+  State → List Effect → State → State → List Effect → State → Prop
+
 /-- Non-bypassable authorization, risk, or compliance guard composed strictly
 via conjunctive `contract-and` (`∧`). -/
 structure SealedGuard (State Effect : Type) where
@@ -176,5 +190,16 @@ def toContractNode {State Effect : Type} (spec : BusinessSpec State Effect)
     guarantees := spec.guarantees }
 
 end BusinessSpec
+
+/-- Cross-tenant / slice non-interference predicate: effects satisfying
+`disjoint` leave `project s` invariant across arbitrary authorized traces. -/
+def SliceNonInterference {State Effect Slice : Type}
+    (spec : BusinessSpec State Effect)
+    (project : State → Slice)
+    (disjoint : Effect → Prop) : Prop :=
+  ∀ s0 tr s1,
+    AuthorizedTrace spec.protocol.toEffectSystem s0 tr s1 →
+    (∀ e, e ∈ tr → disjoint e) →
+    project s1 = project s0
 
 end LeanPoo.Business

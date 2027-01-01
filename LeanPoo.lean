@@ -481,6 +481,8 @@ import LeanPoo.Quint.Cache
 import LeanPoo.Quint.Loader
 import LeanPoo.Quint.Runner
 import LeanPoo.Quint.Policy
+import LeanPoo.Quint.Ir
+import LeanPoo.Quint.Itf
 import LeanPoo.Verification.LeanDagModel
 import LeanPoo.Verification.LeanDag
 import LeanPoo.Verification.AdaptiveProfile
@@ -503,6 +505,8 @@ import LeanPoo.Business.Combinators
 import LeanPoo.Business.Projection
 import LeanPoo.Business.Syntax
 import LeanPoo.Business.Metatheory
+import LeanPoo.Business.Strategy
 import LeanPoo.FFI.BitmaskInvalidation
+import LeanPoo.FFI.QuintExports
 import LeanPoo.FFI.BusinessExports
 import LeanPoo.FFI.Exports

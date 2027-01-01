@@ -65,24 +65,31 @@ boundaries (=leanpoo.counterexample.v1= and =AttackTrace.toJson=):
 :MODULE:    LeanPoo/FFI/BusinessExports.lean
 :END:
 
-[[file:../../LeanPoo/FFI/BusinessExports.lean][LeanPoo/FFI/BusinessExports.lean]]
-exports eight domain-agnostic =LEAN_EXPORT= C11 symbols alongside
-[[file:../../LeanPoo/FFI/Exports.lean][LeanPoo/FFI/Exports.lean]]:
+Universal Zero-CLI Quint C11 FFI exports live independently in
+[[file:../../LeanPoo/FFI/QuintExports.lean][LeanPoo/FFI/QuintExports.lean]]
+(zero dependency on =LeanPoo.Business=, benefiting all verification domains),
+while business-layer contract/strategy exports live in
+[[file:../../LeanPoo/FFI/BusinessExports.lean][LeanPoo/FFI/BusinessExports.lean]]:
 
 #+NAME: tbl:c11-exports
-#+CAPTION: Domain-agnostic C11 FFI symbols exported by =LeanPoo.FFI.BusinessExports=
-| C11 Symbol (=LEAN_EXPORT=) | Native C11 Signature | Zone | Semantics |
-|----------------------------+----------------------+------+-----------|
-| =leanpoo_ffi_business_nodes_nil= | =() -> lean_object*= | Runtime | Construct empty =List ContractNodeSpec= handle (0 serialization) |
-| =leanpoo_ffi_business_nodes_cons= | =(id, rank, assumes, guarantees, nodes) -> lean_object*= | Runtime | Prepend service node onto in-memory contract DAG handle |
-| =leanpoo_ffi_business_closure_violations= | =(nodes, premises) -> uint32_t= | Runtime | Acyclic Assume-Guarantee DAG closure check (=0= = closed) |
-| =leanpoo_ffi_business_closure_diagnostics= | =(nodes, premises) -> lean_object*= | Runtime | Structured diagnostic list on closure failure |
-| =leanpoo_ffi_business_callsite_violations= | =(callees, guards, window, src) -> uint32_t= | Runtime | Exhaustive =callsiteMustGuard= scan over host source text |
-| =leanpoo_ffi_business_validate_counterexample_json= | =(payload) -> uint8_t= | Runtime | Fail-closed =leanpoo.counterexample.v1= validator (=1= valid, =0= rejected) |
-| =leanpoo_ffi_business_quint_non_smt_locked= | =() -> uint8_t= | Both | Confirms default Quint policy locks =includeApalache = false= (=1=) |
-| =leanpoo_ffi_business_emit_qnt= | =(spec : QntSpec) -> lean_object*= | Check Time | Emits auto-framed =.qnt= module string for offline Quint runners |
+#+CAPTION: Domain-agnostic C11 FFI symbols across =LeanPoo.FFI.QuintExports= and =LeanPoo.FFI.BusinessExports=
+| C11 Symbol (=LEAN_EXPORT=) | Module | Zone | Semantics |
+|----------------------------+--------+------+-----------|
+| =leanpoo_ffi_quint_emit= | =QuintExports= | Universal Quint FFI | Emit auto-framed =.qnt= module string from any =QntSpec= |
+| =leanpoo_ffi_quint_extract_features= | =QuintExports= | Universal Quint FFI | Extract =QntIrFeatures= from official Quint JSON IR (zero CLI) |
+| =leanpoo_ffi_quint_audit_ir= | =QuintExports= | Universal Quint FFI | Frame-aware static effect audit over official Quint JSON IR |
+| =leanpoo_ffi_quint_materialize_policy= | =QuintExports= | Universal Quint FFI | General C3/C4 JSON-POO =QuintSuitePolicy= materialization |
+| =leanpoo_ffi_quint_parse_itf= | =QuintExports= | Universal Quint FFI | Parse ITF counterexample trace, per-step diffs & =leanpoo.counterexample.v1= |
+| =leanpoo_ffi_business_nodes_nil= | =BusinessExports= | Business Runtime | Construct empty =List ContractNodeSpec= handle (0 serialization) |
+| =leanpoo_ffi_business_nodes_cons= | =BusinessExports= | Business Runtime | Prepend service node onto in-memory contract DAG handle |
+| =leanpoo_ffi_business_closure_violations= | =BusinessExports= | Business Runtime | Acyclic Assume-Guarantee DAG closure check (=0= = closed) |
+| =leanpoo_ffi_business_closure_diagnostics= | =BusinessExports= | Business Runtime | Structured diagnostic list on closure failure |
+| =leanpoo_ffi_business_callsite_violations= | =BusinessExports= | Business Runtime | Exhaustive =callsiteMustGuard= scan over host source text |
+| =leanpoo_ffi_business_validate_counterexample_json= | =BusinessExports= | Business Runtime | Fail-closed =leanpoo.counterexample.v1= validator (=1= valid, =0= rejected) |
+| =leanpoo_ffi_business_materialize_strategy= | =BusinessExports= | Business Strategy | Business preset wrapper over =leanpoo_ffi_quint_materialize_policy= |
+| =leanpoo_ffi_business_quint_non_smt_locked= | =BusinessExports= | Business Preset | Confirms non-SMT preset locks =includeApalache = false= (=1=) |
 
-- [X] Verified end-to-end by [[file:../../Tests/FFIBusinessRoundtrip.lean][Tests/FFIBusinessRoundtrip.lean]]
+- [X] Verified end-to-end by [[file:../../Tests/FFIQuintRoundtrip.lean][Tests/FFIQuintRoundtrip.lean]] and [[file:../../Tests/FFIBusinessRoundtrip.lean][Tests/FFIBusinessRoundtrip.lean]]
 - [X] Compiles directly into Lean C11 IR (=BusinessExports.c=) with zero demo imports
 
 [[file:amplification-pipeline.org][← Vulnerability Amplification Pipeline]] · [[file:README.org][Business Hub]]

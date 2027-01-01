@@ -1,40 +1,67 @@
 import LeanPoo.Business.Metatheory
-import Examples.BusinessOrderSettlement
 
 /-!
-  Metatheory Verification & Axiom Audit (`Tests/BusinessMetatheory.lean`).
+  Self-Contained Metatheory Verification & Axiom Audit (`Tests/BusinessMetatheory.lean`).
 
-  Audits every scientific metatheorem of the POO-based Lean-Prolog DSL
-  (`LeanPoo.Business.Metatheory`), confirming:
-  - Behavioral refinement preorder & trace simulation (`BusinessRefines`)
-  - Meet-semilattice commutativity / associativity / idempotence of `sealed_rule`
-  - Zero-brittleness conservative extension of `business_refine`
-  - Forward-proof ↔ backward-resolution Prolog duality (zero spurious counterexamples)
-  - Non-vacuity witness & strict kernel-only axioms (`0 sorryAx`, `0 native_decide`).
+  Strictly decoupled from `Examples/`: audits every scientific metatheorem of
+  `LeanPoo.Business.Metatheory` and `LeanPoo.Business.Combinators` strictly
+  inside the Lean 4 kernel (`0 sorryAx`, `0 native_decide`, zero SMT in TCB).
 -/
 
 namespace LeanPoo.Tests.BusinessMetatheory
 
 open LeanPoo.Business
 open LeanPoo.Business.Metatheory
-open LeanPoo.Examples.BusinessOrderSettlement
+open LeanPoo.Proof
 open LeanPoo.Functional.Transformation
 open scoped LeanPoo.Business.Syntax
 
-/-- Apply `stackBusinessMixins_conservative` directly to the Order Settlement
-policy stack, obtaining refinement, identical `inv`, identical `transition`,
-and preserved `isSealedConsistent` in one step. -/
-theorem orderPolicyStack_conservative :
-    let refined := business_refine baseOrderSpec where
-      sealed_guard: riskCeilingGuard
-      idempotency:  refundIdempotencyLaw
-      threat:       (threat_query "conservation-broken" (s : OrderState)
-        ?- (s.userBal + s.merchantBal + s.feeBal != s.totalSupply))
-      contract:     assumes: ["gateway-auth-verified"] guarantees: ["order-conservation"]
-    BusinessRefines refined baseOrderSpec ∧
-      refined.protocol.inv = baseOrderSpec.protocol.inv ∧
-      refined.protocol.transition = baseOrderSpec.protocol.transition ∧
-      (baseOrderSpec.isSealedConsistent → refined.isSealedConsistent) := by
+structure TwoTenantState where
+  balA : Nat
+  balB : Nat
+  seen : List Nat
+  deriving DecidableEq, Repr
+
+inductive TwoTenantEffect where
+  | touchA (reqId : Nat) (delta : Nat)
+  | touchB (reqId : Nat) (delta : Nat)
+  deriving DecidableEq, Repr
+
+def baseTwoTenantSpec : BusinessSpec TwoTenantState TwoTenantEffect :=
+  { name := "two-tenant-base"
+    protocol :=
+      { inv := fun _ => True
+        authorized := fun _ _ => True
+        transition := fun s e s' =>
+          match e with
+          | .touchA reqId d => s' = { s with balA := s.balA + d, seen := reqId :: s.seen }
+          | .touchB reqId d => s' = { s with balB := s.balB + d, seen := reqId :: s.seen }
+        step_sound := fun _ _ _ _ _ _ => trivial } }
+
+def guardMaxDelta : SealedGuard TwoTenantState TwoTenantEffect :=
+  sealed_rule "max-delta" (_s : TwoTenantState) (e : TwoTenantEffect)
+    :- match e with | .touchA _ d => d ≤ 100 | .touchB _ d => d ≤ 100
+
+def guardPositiveDelta : SealedGuard TwoTenantState TwoTenantEffect :=
+  sealed_rule "pos-delta" (_s : TwoTenantState) (e : TwoTenantEffect)
+    :- match e with | .touchA _ d => 0 < d | .touchB _ d => 0 < d
+
+def reqIdempotency : IdempotencyLaw TwoTenantState TwoTenantEffect Nat :=
+  { name := "req-idempotency"
+    reqKey := fun | .touchA r _ => some r | .touchB r _ => some r
+    seenKeys := fun s k => k ∈ s.seen }
+
+/-- Conservative extension theorem applied to a 4-clause `business_refine` stack. -/
+theorem twoTenantStack_conservative :
+    let refined := business_refine baseTwoTenantSpec where
+      sealed_guard: guardMaxDelta
+      idempotency:  reqIdempotency
+      threat:       (threat_query "bal-overflow" (s : TwoTenantState) ?- (s.balA > 10000))
+      contract:     assumes: ["tenant-auth"] guarantees: ["tenant-isolation"]
+    BusinessRefines refined baseTwoTenantSpec ∧
+      refined.protocol.inv = baseTwoTenantSpec.protocol.inv ∧
+      refined.protocol.transition = baseTwoTenantSpec.protocol.transition ∧
+      (baseTwoTenantSpec.isSealedConsistent → refined.isSealedConsistent) := by
   apply stackBusinessMixins_conservative
   intro m hm
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
@@ -44,27 +71,66 @@ theorem orderPolicyStack_conservative :
   · exact withThreat_conservative _
   · exact withAssumeGuarantee_conservative _ _
 
-/-- Order-independence check on concrete Order Settlement guards:
-stacking `[riskCeilingGuard, gatewayAuthGuard]` vs `[gatewayAuthGuard, riskCeilingGuard]`
-admits the exact same transitions. -/
-theorem orderGuards_commute (s : OrderState) (e : OrderEffect) :
-    let specRG := business_refine baseOrderSpec where
-      sealed_guard: riskCeilingGuard
-      sealed_guard: gatewayAuthGuard
-    let specGR := business_refine baseOrderSpec where
-      sealed_guard: gatewayAuthGuard
-      sealed_guard: riskCeilingGuard
-    specRG.protocol.authorized s e ↔ specGR.protocol.authorized s e :=
-  business_refine_sealed_guard_order_independent baseOrderSpec
-    riskCeilingGuard gatewayAuthGuard s e
+/-- Order-independence of declarative `sealed_guard:` clauses. -/
+theorem twoTenantGuards_commute (s : TwoTenantState) (e : TwoTenantEffect) :
+    let specAB := business_refine baseTwoTenantSpec where
+      sealed_guard: guardMaxDelta
+      sealed_guard: guardPositiveDelta
+    let specBA := business_refine baseTwoTenantSpec where
+      sealed_guard: guardPositiveDelta
+      sealed_guard: guardMaxDelta
+    specAB.protocol.authorized s e ↔ specBA.protocol.authorized s e :=
+  business_refine_sealed_guard_order_independent baseTwoTenantSpec
+    guardMaxDelta guardPositiveDelta s e
 
--- Axiom audit: every metatheorem must rely strictly on Lean core axioms
--- (`0 sorryAx`, `0 native_decide`).
+/-- Base cross-tenant non-interference: tenant B actions never mutate `balA`. -/
+theorem base_tenantA_nonInterference :
+    SliceNonInterference baseTwoTenantSpec (fun s => s.balA)
+      (fun e => match e with | .touchB _ _ => True | .touchA _ _ => False) := by
+  intro s0 tr s1 hTr hDisj
+  induction hTr with
+  | nil _ => rfl
+  | step _ hStep _ ih =>
+      rename_i a e b c trRest
+      have hE := hDisj e (List.mem_cons_self ..)
+      cases e with
+      | touchA _ _ => exact False.elim hE
+      | touchB _ _ =>
+          rcases hStep with rfl
+          exact ih (fun e' he' => hDisj e' (List.mem_cons_of_mem _ he'))
+
+/-- O(1) transfer of cross-tenant non-interference through `business_refine`. -/
+theorem refined_tenantA_nonInterference :
+    let refined := business_refine baseTwoTenantSpec where
+      sealed_guard: guardMaxDelta
+      sealed_guard: guardPositiveDelta
+      idempotency:  reqIdempotency
+    SliceNonInterference refined (fun s => s.balA)
+      (fun e => match e with | .touchB _ _ => True | .touchA _ _ => False) := by
+  have hRef : BusinessRefines
+      (business_refine baseTwoTenantSpec where
+        sealed_guard: guardMaxDelta
+        sealed_guard: guardPositiveDelta
+        idempotency:  reqIdempotency)
+      baseTwoTenantSpec := by
+    apply stackBusinessMixins_refines
+    intro m hm
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
+    rcases hm with rfl | rfl | rfl
+    · exact (withSealedGuard_conservative _).refines
+    · exact (withSealedGuard_conservative _).refines
+    · exact (withIdempotency_conservative _).refines
+  exact hRef.preserves_nonInterference _ _ base_tenantA_nonInterference
+
+-- Complete kernel axiom audit (`0 sorryAx`, `0 native_decide`).
 #print axioms BusinessRefines.trace_inclusion
 #print axioms BusinessRefines.transfers_trace_property
+#print axioms BusinessRefines.transfers_twoTrace_property
+#print axioms BusinessRefines.preserves_nonInterference
 #print axioms BusinessRefines.cannot_bypass_parent_sealedGuards
 #print axioms stackBusinessMixins_refines
 #print axioms stackBusinessMixins_conservative
+#print axioms withLifecycle_policyMixin
 #print axioms sealedGuard_comm
 #print axioms sealedGuard_assoc
 #print axioms sealedGuard_idem
@@ -76,7 +142,8 @@ theorem orderGuards_commute (s : OrderState) (e : OrderEffect) :
 #print axioms prolog_duality_refutation_precludes_inductive_inv
 #print axioms prolog_duality_refinement_preserves_nonrefutability
 #print axioms dsl_non_vacuity_witness
-#print axioms orderPolicyStack_conservative
-#print axioms orderGuards_commute
+#print axioms twoTenantStack_conservative
+#print axioms twoTenantGuards_commute
+#print axioms refined_tenantA_nonInterference
 
 end LeanPoo.Tests.BusinessMetatheory

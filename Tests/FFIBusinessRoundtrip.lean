@@ -59,4 +59,19 @@ private def validWitnessJson : String :=
 #guard exportBusinessValidateCounterexampleJson "{\"schema\":\"wrong\",\"kind\":\"algebraic-law\"}" == 0
 #guard exportBusinessValidateCounterexampleJson "not-json" == 0
 
+-- 5. Business-preset JSON-POO strategy materialization + C4 fail-closed rails
+private def agentDynamicOverlayFfi : String :=
+  "{\"defaultProfile\":\"agent-sym\",\"profiles\":{\"agent-sym\":{\"extends\":\"business-state-race\",\"includeApalache\":true,\"maxSteps\":18}}}"
+
+private def stratOkRes : String :=
+  exportBusinessMaterializeStrategy agentDynamicOverlayFfi
+
+private def stratBlockedRes : String :=
+  exportBusinessMaterializeStrategy "{\"profiles\":{\"business-fast-sim\":{\"includeSim\":false}}}"
+
+#guard (stratOkRes.splitOn "\"ok\":true").length > 1
+#guard (stratOkRes.splitOn "\"defaultProfile\":\"agent-sym\"").length > 1
+#guard (stratOkRes.splitOn "\"includeApalache\":true").length > 1
+#guard (stratBlockedRes.splitOn "\"ok\":false").length > 1
+
 end LeanPoo.Tests.FFIBusinessRoundtrip

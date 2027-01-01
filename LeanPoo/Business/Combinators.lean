@@ -75,6 +75,19 @@ on every authorized step. -/
         inherited.protocol
       conservation := law :: inherited.conservation }
 
+/-- Attach a `LifecycleLaw` restricting every transition to declared legal edges
+and making terminal phases (`law.isTerminal = true`) strictly irreversible. -/
+@[instance_reducible] def withLifecycle {State Effect Phase : Type}
+    (law : LifecycleLaw State Phase) : BusinessMixin State Effect :=
+  fun _ inherited =>
+    { inherited with
+      protocol := Protocol.applyMixin
+        (Protocol.strengthenInvMixin
+          (fun _ => True)
+          (fun s _ s' => law.stepValid s s')
+          (fun _ _ _ _ _ => trivial))
+        inherited.protocol }
+
 /-- Append an adversarial `ThreatGoal` (`$appendOnly`: child prototypes inherit
 every parent threat without modifying the verified `protocol`). -/
 @[instance_reducible] def withThreat {State Effect : Type}
@@ -221,5 +234,114 @@ theorem withConservation_trace_sound {State Effect : Type}
   have h := (applyBusinessMixin (withConservation law targetTotal) base).trace_sound
     ⟨hInitBase, hInitTotal, hInitBound⟩ hTr
   exact ⟨h.1, h.2.1, h.2.2⟩
+
+/-- **Lifecycle Terminal Irreversibility**: once a state enters a terminal phase
+(`law.isTerminal (law.phaseOf s0) = true`), EVERY state reachable along ANY
+finite `AuthorizedTrace` under `withLifecycle law` stays locked in `law.phaseOf s0`. -/
+theorem withLifecycle_terminal_irreversible {State Effect Phase : Type}
+    (base : BusinessSpec State Effect) (law : LifecycleLaw State Phase) :
+    ∀ {s0 s1 : State} {tr : List Effect},
+      law.isTerminal (law.phaseOf s0) = true →
+      AuthorizedTrace (applyBusinessMixin (withLifecycle law) base).protocol.toEffectSystem
+        s0 tr s1 →
+      law.phaseOf s1 = law.phaseOf s0
+  | _, _, _, _, .nil _ => rfl
+  | s0, _, _, hTerm, .step (middle := sm) _ hTrans hRest => by
+      have hPhaseEq : law.phaseOf sm = law.phaseOf s0 := hTrans.2.2 hTerm
+      have hTermNext : law.isTerminal (law.phaseOf sm) = true := by
+        rw [hPhaseEq]; exact hTerm
+      exact (withLifecycle_terminal_irreversible base law hTermNext hRest).trans hPhaseEq
+
+/-! ## 3. Kernel-Verified Nonlinear Accounting Primitives (Zero SMT / Zero Matching Loops) -/
+
+/-- Exact basis-point split `(net, fee)` with `fee = (amount * bps) / denom` and
+`net = amount - fee`. Never loses or mints a single unit when `bps ≤ denom`. -/
+def exactBasisPointSplit (amount bps denom : Nat) : Nat × Nat :=
+  let fee := (amount * bps) / denom
+  (amount - fee, fee)
+
+/-- **Exact Conservation of Basis-Point Splits**: for any `amount`, `bps ≤ denom`,
+and `0 < denom`, `net + fee = amount` holds universally inside Lean's kernel. -/
+theorem exactBasisPointSplit_conserved (amount bps denom : Nat)
+    (hPos : 0 < denom) (hLe : bps ≤ denom) :
+    (exactBasisPointSplit amount bps denom).1 + (exactBasisPointSplit amount bps denom).2 = amount := by
+  unfold exactBasisPointSplit
+  dsimp only
+  have hMul : amount * bps ≤ amount * denom := Nat.mul_le_mul_left amount hLe
+  have hFeeLe : (amount * bps) / denom ≤ amount := by
+    calc (amount * bps) / denom
+        ≤ (amount * denom) / denom := Nat.div_le_div_right hMul
+      _ = amount := Nat.mul_div_cancel amount hPos
+  exact Nat.sub_add_cancel hFeeLe
+
+/-- Ceiling integer division `⌈num / denom⌉` for anti-arbitrage fee schedules. -/
+def ceilDiv (num denom : Nat) : Nat :=
+  (num + denom - 1) / denom
+
+/-- **Universal Subadditivity of Ceiling Division (Split-Order Fee Non-Arbitrage)**:
+for ALL `a b : Nat` and `0 < d`, `⌈(a + b) / d⌉ ≤ ⌈a / d⌉ + ⌈b / d⌉`.
+Guarantees that splitting an order into two smaller orders can NEVER reduce
+the total ceiling-rounded fee—eliminating flash-split rounding arbitrage
+universally across all natural numbers with zero SMT. -/
+theorem ceilDiv_subadditive (a b d : Nat) (hd : 0 < d) :
+    ceilDiv (a + b) d ≤ ceilDiv a d + ceilDiv b d := by
+  unfold ceilDiv
+  have ha : a ≤ ((a + d - 1) / d) * d := by
+    have h1 := Nat.div_add_mod (a + d - 1) d
+    have h2 : (a + d - 1) % d ≤ d - 1 := Nat.le_sub_one_of_lt (Nat.mod_lt _ hd)
+    have h3 : d * ((a + d - 1) / d) = ((a + d - 1) / d) * d := Nat.mul_comm _ _
+    omega
+  have hb : b ≤ ((b + d - 1) / d) * d := by
+    have h1 := Nat.div_add_mod (b + d - 1) d
+    have h2 : (b + d - 1) % d ≤ d - 1 := Nat.le_sub_one_of_lt (Nat.mod_lt _ hd)
+    have h3 : d * ((b + d - 1) / d) = ((b + d - 1) / d) * d := Nat.mul_comm _ _
+    omega
+  have hSum : a + b + d - 1 < ((a + d - 1) / d + (b + d - 1) / d + 1) * d := by
+    have hDistrib : ((a + d - 1) / d + (b + d - 1) / d + 1) * d =
+        ((a + d - 1) / d) * d + ((b + d - 1) / d) * d + d := by
+      rw [Nat.add_mul, Nat.add_mul, Nat.one_mul]
+    omega
+  have hDiv : (a + b + d - 1) / d < (a + d - 1) / d + (b + d - 1) / d + 1 :=
+    (Nat.div_lt_iff_lt_mul hd).mpr hSum
+  omega
+
+/-- Auxiliary pro-rata payout accumulator carrying original `origPool`,
+`remaining` pool balance, and `totalWeight` so every creditor receives
+`min remaining ((origPool * w) / totalWeight)` and residual truncation dust is
+explicitly returned. -/
+def proRataSweep (origPool remaining totalWeight : Nat) : List Nat → List Nat × Nat
+  | [] => ([], remaining)
+  | w :: ws =>
+      let payout := if totalWeight = 0 then 0 else min remaining ((origPool * w) / totalWeight)
+      let (rest, dust) := proRataSweep origPool (remaining - payout) totalWeight ws
+      (payout :: rest, dust)
+
+theorem proRataSweep_conserved (origPool remaining totalWeight : Nat) (ws : List Nat) :
+    (proRataSweep origPool remaining totalWeight ws).1.sum +
+      (proRataSweep origPool remaining totalWeight ws).2 = remaining := by
+  induction ws generalizing remaining with
+  | nil =>
+      simp [proRataSweep]
+  | cons w ws ih =>
+      simp only [proRataSweep, List.sum_cons]
+      have hLe : (if totalWeight = 0 then 0 else min remaining ((origPool * w) / totalWeight)) ≤ remaining := by
+        split
+        · exact Nat.zero_le remaining
+        · exact Nat.min_le_left _ _
+      have hRest := ih (remaining - if totalWeight = 0 then 0 else min remaining ((origPool * w) / totalWeight))
+      omega
+
+/-- Exact multi-creditor pro-rata liquidation distribution `(payouts, dust)`
+computed from `pool` and creditor `weights`, with explicit residual `dust`. -/
+def proRataDustDistribution (pool : Nat) (weights : List Nat) : List Nat × Nat :=
+  proRataSweep pool pool weights.sum weights
+
+/-- **Universal Multi-Creditor Pro-Rata Conservation**: for ANY pool balance and
+ANY list of creditor weights, `payouts.sum + dust = pool` with zero rounding
+loss or phantom minting (resolving Dafny nonlinear loop/matching-loop issues). -/
+theorem proRataDustDistribution_conserved (pool : Nat) (weights : List Nat) :
+    (proRataDustDistribution pool weights).1.sum +
+      (proRataDustDistribution pool weights).2 = pool :=
+  proRataSweep_conserved pool pool weights.sum weights
 
 end LeanPoo.Business

@@ -63,21 +63,26 @@ enforcement at runtime.
 :CUSTOM_ID: inventory
 :END:
 
-** Core Engine Modules [5/5]
+** Core Engine Modules [8/8]
 
-- [X] [[file:../../LeanPoo/Business/Interface.lean][LeanPoo/Business/Interface.lean]] :: Six orthogonal law primitives, =BusinessSpec= (=derive_dictionary=), =BusinessMixin=, =toContractNode=.
-- [X] [[file:../../LeanPoo/Business/Combinators.lean][LeanPoo/Business/Combinators.lean]] :: Monotonic POO combinators (=withSealedGuard=, =withIdempotency=, =withConservation=, =withThreat=, =withAssumeGuarantee=) and O(1) proof-reuse theorems.
-- [X] [[file:../../LeanPoo/Business/Projection.lean][LeanPoo/Business/Projection.lean]] :: =strictNonSmtQuintProfile= (=includeApalache = false=), =refuteBusinessThreats=, =refuteEconomicLaw=, =checkBusinessClosure=, =projectThreatInvariants=.
-- [X] [[file:../../LeanPoo/Business/Syntax.lean][LeanPoo/Business/Syntax.lean]] :: Lexically scoped Lean-Prolog DSL (=sealed_rule=, =threat_query=, =economic_law=, =business_refine=).
-- [X] [[file:../../LeanPoo/Business/Metatheory.lean][LeanPoo/Business/Metatheory.lean]] :: Formal scientific metatheory of the DSL (15+ kernel-checked theorems, 12 of which depend on *zero axioms*).
+- [X] [[file:../../LeanPoo/Business/Interface.lean][LeanPoo/Business/Interface.lean]] :: Six orthogonal law primitives, =BusinessSpec= (=derive_dictionary=), =BusinessMixin=, =TwoTraceProperty=, =SliceNonInterference=, =toContractNode=.
+- [X] [[file:../../LeanPoo/Business/Combinators.lean][LeanPoo/Business/Combinators.lean]] :: Monotonic POO combinators (=withSealedGuard=, =withIdempotency=, =withConservation=, =withLifecycle=, =withThreat=, =withAssumeGuarantee=) + kernel nonlinear accounting (=exactBasisPointSplit=, =ceilDiv_subadditive=, =proRataDustDistribution=).
+- [X] [[file:../../LeanPoo/Business/Projection.lean][LeanPoo/Business/Projection.lean]] :: =refuteBusinessThreats=, =refuteEconomicLaw=, =checkBusinessClosure=, =projectThreatInvariants=, =strictNonSmtQuintProfile= preset.
+- [X] [[file:../../LeanPoo/Business/Strategy.lean][LeanPoo/Business/Strategy.lean]] :: Agent-driven dynamic JSON-POO verification strategy (=business-fast-sim=, =business-state-race=, =business-symbolic-arith=, =business-full-audit=) with C4 =$sealed=/=$min= guardrails and IR-adaptive routing (=sim=/=tlc=/=apalache=).
+- [X] [[file:../../LeanPoo/Business/Syntax.lean][LeanPoo/Business/Syntax.lean]] :: Lexically scoped Lean-Prolog DSL (=sealed_rule=, =threat_query=, =economic_law=, 6-clause =business_refine=).
+- [X] [[file:../../LeanPoo/Business/Metatheory.lean][LeanPoo/Business/Metatheory.lean]] :: Formal scientific metatheory of the DSL (22 kernel-checked theorems, including 2-trace & non-interference O(1) transfer).
+- [X] [[file:../../LeanPoo/Quint/Ir.lean][LeanPoo/Quint/Ir.lean]] :: Official =quint typecheck --out= typed & effect-checked JSON IR parser, frame-aware static business-logic effect auditor, and complexity feature extractor.
+- [X] [[file:../../LeanPoo/Quint/Itf.lean][LeanPoo/Quint/Itf.lean]] :: Standard ITF (=--out-itf=) counterexample trace parser, per-step state diff extractor, and =leanpoo.counterexample.v1= replay bridge.
 
-** FFI, Benchmark & Test Entrypoints [5/5]
+** FFI, Decoupled Complex Examples & Test Entrypoints [7/7]
 
 - [X] [[file:../../LeanPoo/FFI/BusinessExports.lean][LeanPoo/FFI/BusinessExports.lean]] :: Domain-agnostic C11 =LEAN_EXPORT= symbols (=leanpoo_ffi_business_*=).
-- [X] [[file:../../Examples/BusinessOrderSettlement.lean][Examples/BusinessOrderSettlement.lean]] :: 5-seeded-vulnerability Order Settlement benchmark, constructive refutations, and root-cause fixes.
-- [X] [[file:../../Tests/BusinessMetatheory.lean][Tests/BusinessMetatheory.lean]] :: Axiom audit for all 18 DSL metatheorems (=0 sorryAx=, =0 native_decide=).
-- [X] [[file:../../Tests/BusinessOrderSettlement.lean][Tests/BusinessOrderSettlement.lean]] :: Executable =#guard= checks and axiom audit for all 5 vulnerabilities.
-- [X] [[file:../../Tests/BusinessSyntax.lean][Tests/BusinessSyntax.lean]] & [[file:../../Tests/FFIBusinessRoundtrip.lean][Tests/FFIBusinessRoundtrip.lean]] :: DSL elaboration checks and C11 FFI round-trip checks.
+- [X] [[file:../../Examples/Business/lakefile.toml][Examples/Business/lakefile.toml]] :: Standalone Lake consumer package (~require LeanPoo from "../.."~), strictly decoupled from ~LeanPoo~'s ~defaultTargets~.
+- [X] [[file:../../Examples/Business/NonlinearClearing.lean][Examples/Business/NonlinearClearing.lean]] :: Nonlinear bps clearing, pro-rata dust conservation, and 2-trace flash-split rounding arbitrage (~dafny#1248/#1764/#4760/#6158~).
+- [X] [[file:../../Examples/Business/DeepPolicyEscrow.lean][Examples/Business/DeepPolicyEscrow.lean]] :: 5-layer multi-tenant escrow hierarchy, irreversible terminal lifecycle, O(1) cross-tenant non-interference, and 3-step post-release drain (~dafny#1152/#7125/#7126/#5840/#2354/#1628~).
+- [X] [[file:../../Examples/Business/KernelCapLifecycle.lean][Examples/Business/KernelCapLifecycle.lean]] :: Linux kernel/systems capability, stale-FD TOCTOU privilege escalation, double-put refcount UAF, irreversible ~.freed~ lifecycle, cgroup quota conservation, and live Quint IR + ITF round-trip.
+- [X] [[file:../../Examples/Business/OrderSettlement.lean][Examples/Business/OrderSettlement.lean]] :: 5-vector cross-service Order Settlement benchmark, constructive refutations, and self-contained axiom audits.
+- [X] [[file:../../Tests/BusinessSyntax.lean][Tests/BusinessSyntax.lean]], [[file:../../Tests/BusinessMetatheory.lean][Tests/BusinessMetatheory.lean]], [[file:../../Tests/QuintIrAndStrategy.lean][Tests/QuintIrAndStrategy.lean]] & [[file:../../Tests/FFIBusinessRoundtrip.lean][Tests/FFIBusinessRoundtrip.lean]] :: Self-contained DSL, metatheory, Quint IR/ITF/Strategy, and C11 FFI tests (zero dependency on ~Examples/~).
 
 #+begin_tip
 *Recommended reading order:* Start with [[file:dafny-pain-points.org][Dafny Pain Points]] for empirical
