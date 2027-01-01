@@ -804,4 +804,96 @@ peer-reviewed publication. Citation keys match section anchors across
   booktitle = {Proceedings of the 10th USENIX Symposium on Operating Systems Design and Implementation (OSDI)},
   year      = {2012}
 }
+
+@incollection{belnap1977fourvalued,
+  author    = {Nuel D. Belnap},
+  title     = {A Useful Four-Valued Logic},
+  booktitle = {Modern Uses of Multiple-Valued Logic},
+  editor    = {J. Michael Dunn and George Epstein},
+  publisher = {D. Reidel Publishing Company},
+  pages     = {5--37},
+  year      = {1977}
+}
+
+@article{jajodia2001flexible,
+  author    = {Sushil Jajodia and Pierangela Samarati and Maria Luisa Sapino and V. S. Subrahmanian},
+  title     = {Flexible Support for Multiple Access Control Policies},
+  journal   = {ACM Transactions on Database Systems (TODS)},
+  volume    = {26},
+  number    = {2},
+  pages     = {214--260},
+  year      = {2001}
+}
+
+@article{bonatti2002algebra,
+  author    = {Piero A. Bonatti and Sabrina De Capitani di Vimercati and Pierangela Samarati},
+  title     = {An Algebra for Composing Access Control Policies},
+  journal   = {ACM Transactions on Information and System Security (TISSEC)},
+  volume    = {5},
+  number    = {1},
+  pages     = {1--35},
+  year      = {2002}
+}
+
+@inproceedings{tschantz2006reasonability,
+  author    = {Michael Carl Tschantz and Shriram Krishnamurthi},
+  title     = {Towards Reasonability Properties for Access-Control Policy Languages},
+  booktitle = {Proceedings of the 11th ACM Symposium on Access Control Models and Technologies (SACMAT)},
+  year      = {2006}
+}
+
+@article{lamport2010reconfiguring,
+  author    = {Leslie Lamport and Dahlia Malkhi and Lidong Zhou},
+  title     = {Reconfiguring a State Machine},
+  journal   = {ACM SIGACT News},
+  volume    = {41},
+  number    = {1},
+  pages     = {63--73},
+  year      = {2010}
+}
+
+@article{bruns2011belnap,
+  author    = {Glenn Bruns and Michael Huth},
+  title     = {Access Control via Belnap Logic: Intuitive, Expressive, and Analyzable Policy Composition},
+  journal   = {ACM Transactions on Information and System Security (TISSEC)},
+  volume    = {14},
+  number    = {1},
+  year      = {2011}
+}
+
+@inproceedings{ongaro2014raft,
+  author    = {Diego Ongaro and John Ousterhout},
+  title     = {In Search of an Understandable Consensus Algorithm},
+  booktitle = {Proceedings of the 2014 USENIX Annual Technical Conference (USENIX ATC)},
+  pages     = {305--319},
+  year      = {2014}
+}
+
+@article{angeris2020uniswap,
+  author    = {Guillermo Angeris and Hsien-Tang Kao and Rei Chiang and Charlie Noyes and Tarun Chitra},
+  title     = {An Analysis of Uniswap Markets},
+  journal   = {Cryptoeconomic Systems},
+  year      = {2020}
+}
+
+@inproceedings{daian2020flashboys,
+  author    = {Philip Daian and Steven Goldfeder and Tyler Kell and Yunqi Li and Xueyuan Zhao and Iddo Bentov and Lorenz Breidenbach and Ari Juels},
+  title     = {Flash Boys 2.0: Frontrunning in Decentralized Exchanges, Miner Extractable Value, and Consensus Instability},
+  booktitle = {Proceedings of the 2020 IEEE Symposium on Security and Privacy (S\&P)},
+  year      = {2020}
+}
+
+@inproceedings{bartoletti2021lending,
+  author    = {Massimo Bartoletti and James Hsin-yu Chiang and Alberto Lluch-Lafuente},
+  title     = {SoK: Lending Pools in Decentralized Finance},
+  booktitle = {Proceedings of the 25th International Conference on Financial Cryptography and Data Security (FC)},
+  year      = {2021}
+}
+
+@inproceedings{qin2022bev,
+  author    = {Kaihua Qin and Liyi Zhou and Arthur Gervais},
+  title     = {Quantifying Blockchain Extractable Value: How Dark Is the Forest?},
+  booktitle = {Proceedings of the 2022 IEEE Symposium on Security and Privacy (S\&P)},
+  year      = {2022}
+}
 #+end_src

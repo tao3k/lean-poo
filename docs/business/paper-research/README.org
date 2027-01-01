@@ -18,24 +18,25 @@ five orthogonal mathematical dimensions (extended with compositional,
 commutativity, conformance, information-flow, liveness, heterogeneous
 refinement, linear resource, fairness/budget, policy-equivalence, delegation
 attenuation, recovery persistence, shared-state rely-guarantee, weighted
-threshold quorums, bounded-skew leases, and pivot-split saga dimensions
-across Tracks IV–VIII), derives minimal
+threshold quorums, bounded-skew leases, pivot-split sagas, dynamic quorum
+reconfiguration, multi-asset directional rounding, and four-valued policy
+composition lattices across Tracks IV–IX), derives minimal
 general algebraic abstractions (not domain-hardcoded features) for
 =LeanPoo.Business=, and documents the genuinely open research frontiers that
 remain active across academia and industry.
 #+end_quote
 
-* The Twenty-Dimensional CS Problem Space                     :problem_space:
+* The Twenty-Three-Dimensional CS Problem Space                :problem_space:
 :PROPERTIES:
 :CUSTOM_ID: problem-space
 :SCOPE:     Academia (PL, Security, DB, Distributed Systems, FM) + Industry (Web/API, Payments, IAM, DeFi, Cloud)
-:CORPUS:    75+ peer-reviewed landmark papers (1966–2025) + industrial post-mortems & standards
+:CORPUS:    85+ peer-reviewed landmark papers (1966–2025) + industrial post-mortems & standards
 :END:
 
 Across web commerce, identity federation, database-backed APIs, cloud
 authorization, distributed storage, microservices, and decentralized finance,
 business-logic failures are not random implementation typos. They cluster into
-*twenty fundamental computer-science dimensions*:
+*twenty-three fundamental computer-science dimensions*:
 
 1. *Dimension I — Cross-Boundary Semantic Alignment (Trust & Context)* ::
    When a single logical transaction spans multiple principals or administrative
@@ -127,6 +128,19 @@ business-logic failures are not random implementation typos. They cluster into
     Long-running multi-service workflows require three-phase
     compensable–pivot–retriable closure so pre-pivot aborts restore abstract
     state with monotone history while post-pivot commitments never revert.
+21. *Dimension XXI — Dynamic Quorum Reconfiguration & Joint Consensus* ::
+    Live rotation of signers or validators creates split-brain windows between
+    old and new majorities unless handover requires simultaneous satisfaction
+    of both old-epoch and new-epoch quorums.
+22. *Dimension XXII — Multi-Asset Vector Conservation & Directional Rounding* ::
+    Multi-currency clearing and AMM pools require indexed per-asset balance
+    conservation coupled with protocol-favorable directional rounding so
+    split-and-merge traces cannot extract fractional dust.
+23. *Dimension XXIII — Four-Valued Policy Composition & Conflict Lattices* ::
+    Multi-authority authorization policies require explicit four-valued
+    outcomes (abstain, permit, deny, conflict) with commutative, associative,
+    fail-closed deny-overrides combination to prevent ordering bugs and silent
+    contradiction leaks.
 
 * Modular Research Architecture                                   :index:nav:
 :PROPERTIES:
@@ -145,7 +159,8 @@ business-logic failures are not random implementation typos. They cluster into
 | 6 | [[file:resources-fairness-and-delegation.org][Track VI: Linear Resources, Temporal Fairness & Policy Equivalence]] | Dimensions XII–XIV (linear capabilities & non-resurrection, fair-scheduling convergence & windowed budgets, history separation of duties & policy refactoring equivalence) | Alpern & Schneider (IPL'85), Francez (Springer'86), Girard (TCS'87), Wadler (IFIP'90), Lamport (TOPLAS'94), Sandhu et al. (Computer'96), Simon & Zurko (CSFW'97), Gligor et al. (S&P'98), Li et al. (S&P'02), Fisler et al. (ICSE'05), Miller (PhD'06), Pang et al. (ATC'19), Coblenz et al. (TOPLAS'20), Dill et al. (CAV'22) | =CapabilityLifecycleLaw=, =FairStepProgress=, =WindowBudgetLaw= (via =NonIncreasingPotential=), =HistorySeparationLaw=, =PolicyEquiv= & =withSealedGuards_semantic_equiv= |
 | 7 | [[file:delegation-recovery-and-rely-guarantee.org][Track VII: Delegation Attenuation, Recovery Persistence & Rely-Guarantee]] | Dimensions XV–XVII (transitive ancestor revocation & hierarchical sub-budgets, fail-closed quarantine & history-preserving compensation, semantic shared-state rely-guarantee composition) | Dennis & Van Horn (CACM'66), Gray (LNCS'78), Jones (TOPLAS'83), Pnueli (1985), Hardy (OSR'88), Lampson et al. (TOCS'92), Mohan et al. (TODS'92), Abadi & Lamport (TOPLAS'93, '95), Aura (LNCS'99), Giannakopoulou et al. (ASE'02), Cobleigh et al. (TACAS'03), Butler et al. (LNCS'05), Shapiro et al. (SSS'11), Birgisson et al. (NDSS'14) | =LineageOf=, =AncestorRevocationLaw=, =HierarchicalBudgetLaw=, =QuarantineLaw=, =CompensablePairLaw=, =RelyGuaranteeContract= & =BusinessSpec.composeRelyGuarantee= |
 | 8 | [[file:quorum-leases-and-sagas.org][Track VIII: Threshold Quorums, Bounded-Skew Leases & Pivot-Split Sagas]] | Dimensions XVIII–XX (weighted distinct-principal quorums & intersection, physical clock-skew lease envelopes & zero-staleness margins, compensable–pivot–retriable saga closure) | Lamport (CACM'78), Shamir (CACM'79), Gifford (SOSP'79), Gray & Cheriton (SOSP'89), Mehrotra et al. (ICDCS'92), Gray & Reuter (1993), Berenson et al. (SIGMOD'95), Alonso et al. (ICDE'96), Malkhi & Reiter (DC'98), Adya et al. (ICDE'00), Crampton (SACMAT'03), Helland (CIDR'07), Li et al. (TISSEC'07), Corbett et al. (OSDI'12) | =WeightedQuorumLaw=, =quorum_intersection_of_majority=, =BoundedLeaseLaw=, =StrictUncertaintyLeaseLaw=, =SagaPhase=, =PivotSagaLaw= |
-| 9 | [[file:references.org][Verified Academic Bibliography]] | Citation & BibTeX registry | All 75+ primary peer-reviewed citations | Verifiable academic grounding |
+| 9 | [[file:reconfiguration-rounding-and-policy-lattices.org][Track IX: Reconfiguration, Directional Rounding & Policy Lattices]] | Dimensions XXI–XXIII (joint-consensus dual-quorum handover, multi-asset vector conservation & protocol-favorable rounding, Belnap four-valued policy conflict lattices) | Belnap (1977), Jajodia et al. (TODS'01), Bonatti et al. (TISSEC'02), Tschantz & Krishnamurthi (SACMAT'06), Lamport et al. (SIGACT News'10), Bruns & Huth (TISSEC'11), Ongaro & Ousterhout (USENIX ATC'14), Angeris et al. (2020), Daian et al. (S&P'20), Bartoletti et al. (FC'21), Qin et al. (S&P'22) | =JointQuorumLaw=, =intersects_old_and_new=, =MultiAssetConservationLaw=, =RoundingDirectionLaw=, =PolicyDecision=, =denyOverrides=, =infoJoin=, =PolicyLatticeLaw= |
+| 10 | [[file:references.org][Verified Academic Bibliography]] | Citation & BibTeX registry | All 85+ primary peer-reviewed citations | Verifiable academic grounding |
 
 * From Problem Space to Minimal Orthogonal Algebra                 :taxonomy:
 :PROPERTIES:
@@ -183,6 +198,9 @@ underlying mathematical structures*.
 | *Weighted Threshold Quorum* (\(\text{Nodup}(Q) \wedge \sum_{p \in Q} w(p) \ge T\)) | Threshold sharing (CACM'79), weighted voting (SOSP'79), Byzantine quorums (DC'98), RBAC/SoD constraints (CSFW'97, SACMAT'03, TISSEC'07) | =WeightedQuorumLaw=, =weightedQuorumGuard=, =totalWeight= | =weightedQuorum_blocks_single_below_threshold=, =quorum_intersection_of_majority=, =preserves_weightedQuorum= |
 | *Bounded-Skew Lease Envelope* (\(|t_L - t_A| \le \epsilon\)) | Distributed clocks (CACM'78), cache leases (SOSP'89), TrueTime uncertainty bounds (OSDI'12), geo-replicated revocation caches | =BoundedLeaseLaw=, =StrictUncertaintyLeaseLaw=, =leaseValidityGuard= | =boundedLease_auth_envelope=, =boundedLease_trace_rejects_past_envelope=, =strictLease_zero_staleness= |
 | *Three-Phase Pivot Saga Closure* (\(\text{Comp} \to \text{Pivot} \to \text{Done}\)) | Multidatabase sagas (ICDCS'92, ICDE'96), TP models (1993), weak isolation (SIGMOD'95, ICDE'00), beyond-2PC services (CIDR'07) | =SagaPhase=, =PivotSagaLaw= | =pivot_never_reverts_trace=, =pivot_commitment_persists_trace=, =abort_trace_restores_obs_preserves_history= |
+| *Joint-Consensus Handover* (\(w_{\text{old}}(Q) \ge T_{\text{old}} \wedge w_{\text{new}}(Q) \ge T_{\text{new}}\)) | State-machine reconfiguration (SIGACT News'10), Raft joint consensus (USENIX ATC'14), live signer/validator rotation | =JointQuorumLaw=, =jointQuorumGuard= | =JointQuorumLaw.intersects_old_and_new=, =blocks_below_old=, =blocks_below_new= |
+| *Multi-Asset Vector Conservation & Directional Rounding* (\(\Delta \text{surplus} \ge 0\)) | AMM/lending pools (2020, FC'21), deterministic MEV/BEV extraction (S&P'20, S&P'22), multi-currency clearing dust | =MultiAssetConservationLaw=, =RoundingDirectionLaw= | =trace_conserved=, =trace_no_rounding_extraction=, =to_nonIncreasingPotential= |
+| *Four-Valued Policy Composition Lattice* (\(\{N, T, F, B\}\)) | Belnap four-valued logic (1977), multi-policy access control (TODS'01, TISSEC'02, SACMAT'06, TISSEC'11) | =PolicyDecision=, =denyOverrides=, =infoJoin=, =PolicyLatticeLaw= | =denyOverrides_assoc=, =evalPolicies_denyOverrides_mem_deny=, =PolicyLatticeLaw.conflict_blocks= |
 
 * Open Research Frontiers (Active Unsolved Problems)              :frontiers:
 :PROPERTIES:

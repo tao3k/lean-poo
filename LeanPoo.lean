@@ -513,6 +513,7 @@ import LeanPoo.Business.Relational
 import LeanPoo.Business.Algebra
 import LeanPoo.Business.Modular
 import LeanPoo.Business.Governance
+import LeanPoo.Business.Reconfiguration
 import LeanPoo.Business.Strategy
 import LeanPoo.FFI.BitmaskInvalidation
 import LeanPoo.FFI.QuintExports

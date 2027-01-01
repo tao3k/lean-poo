@@ -57,14 +57,14 @@ enforcement at runtime.
 | 4 | [[file:dsl-metatheory.org][DSL Scientific Foundation & Formal Metatheory]] | Kernel-proved semilattice laws, trace simulation, zero-brittleness, Prolog duality, non-vacuity | [[file:dsl-metatheory.org::#refinement-preorder][Refinement Preorder]], [[file:dsl-metatheory.org::#semilattice-laws][Semilattice]], [[file:dsl-metatheory.org::#prolog-duality][Prolog Duality]] |
 | 5 | [[file:amplification-pipeline.org][Vulnerability Amplification Pipeline]] | Quint =sim=/=tlc= + =BackwardSearch= + =AlgorithmicRefutation= + =AttackReplay= (5-vuln benchmark) | [[file:amplification-pipeline.org::#quint-smt-discipline][SMT Discipline]], [[file:amplification-pipeline.org::#five-vuln-benchmark][5-Vuln Matrix]] |
 | 6 | [[file:ffi-runtime-boundary.org][Runtime C11 FFI vs Offline Check Boundary]] | Strict separation between in-process C11 ABI and offline Quint/TLC runners; host purity | [[file:ffi-runtime-boundary.org::#two-zone-boundary][Two-Zone Boundary]], [[file:ffi-runtime-boundary.org::#c11-abi][C11 ABI Table]] |
-| 7 | [[file:paper-research/README.org][CS Problem-Space Research Suite]] | 20-dimensional academic + industrial problem space (PL, Security, DB, Systems, FM), minimal algebraic unification & open frontiers | [[file:paper-research/README.org::#problem-space][Problem Space]], [[file:paper-research/README.org::#problem-to-algebra][Algebra Map]], [[file:paper-research/README.org::#open-frontiers][Open Frontiers]] |
+| 7 | [[file:paper-research/README.org][CS Problem-Space Research Suite]] | 23-dimensional academic + industrial problem space (PL, Security, DB, Systems, FM), minimal algebraic unification & open frontiers | [[file:paper-research/README.org::#problem-space][Problem Space]], [[file:paper-research/README.org::#problem-to-algebra][Algebra Map]], [[file:paper-research/README.org::#open-frontiers][Open Frontiers]] |
 
 * Verified Implementation & Audit Inventory                        :inventory:
 :PROPERTIES:
 :CUSTOM_ID: inventory
 :END:
 
-** Core Library Modules [14/14]
+** Core Library Modules [15/15]
 
 - [X] [[file:../../LeanPoo/Business/Interface.lean][LeanPoo/Business/Interface.lean]] :: Orthogonal law algebra (=ConservationLaw=, =LifecycleLaw=, =SealedGuard=, =IdempotencyLaw=, =ObservationLaw= with derived =agreement=/=boundedDiff=, =ThreatGoal=, =EconomicLaw=), =BusinessSpec= (=derive_dictionary=), =BusinessMixin=, =TwoTraceProperty=, =SliceNonInterference=, =TracePotentialBound= / =NonIncreasingPotential=, =toContractNode=.
 - [X] [[file:../../LeanPoo/Business/Combinators.lean][LeanPoo/Business/Combinators.lean]] :: Monotonic POO combinators (=withSealedGuard=, =withForbid=, =withIdempotency=, =withObservation=, =withConservation=, =withLifecycle=, =withThreat=, =withAssumeGuarantee=) + kernel nonlinear accounting (=exactBasisPointSplit=, =ceilDiv_subadditive=, =proRataDustDistribution=).
@@ -77,6 +77,7 @@ enforcement at runtime.
 - [X] [[file:../../LeanPoo/Business/Algebra.lean][LeanPoo/Business/Algebra.lean]] :: Reusable policy equivalence & zero-regression guard-stack refactoring (=PolicyEquiv=, =withSealedGuards_semantic_equiv=, =withSealedGuards_mem_equiv=), linear capability lifecycles (=CapabilityLifecycleLaw=, =capabilityActiveGuard=), multi-step history separation (=HistorySeparationLaw=, =historySeparationGuard=), windowed budget envelopes (=WindowBudgetLaw=, =windowBudgetGuard=), and fair-step convergence (=FairStepProgress=).
 - [X] [[file:../../LeanPoo/Business/Modular.lean][LeanPoo/Business/Modular.lean]] :: Reusable transitive delegation & ancestor revocation (=LineageOf=, =AncestorRevocationLaw=, =ancestorRevocationGuard=), hierarchical lineage budgets (=HierarchicalBudgetLaw=, =hierarchicalBudgetGuard=), fail-closed quarantine persistence (=QuarantineLaw=, =quarantineGuard=), history-preserving compensable pairs (=CompensablePairLaw=), and semantic shared-state Rely-Guarantee composition (=RelyGuaranteeContract=, =RelyGuaranteeDischarge=, =BusinessSpec.composeRelyGuarantee=, =RuntimeMonitor.composeRelyGuarantee=).
 - [X] [[file:../../LeanPoo/Business/Governance.lean][LeanPoo/Business/Governance.lean]] :: Reusable weighted threshold quorum governance (=WeightedQuorumLaw=, =weightedQuorumGuard=, =quorum_intersection_of_majority=), bounded-skew & zero-staleness lease envelopes (=BoundedLeaseLaw=, =StrictUncertaintyLeaseLaw=, =leaseValidityGuard=), and three-phase compensable–pivot–retriable saga closure (=SagaPhase=, =PivotSagaLaw=).
+- [X] [[file:../../LeanPoo/Business/Reconfiguration.lean][LeanPoo/Business/Reconfiguration.lean]] :: Reusable joint-consensus epoch handover (=JointQuorumLaw=, =jointQuorumGuard=, =JointQuorumLaw.intersects_old_and_new=), multi-asset vector conservation & directional rounding safety (=MultiAssetConservationLaw=, =RoundingDirectionLaw=, =trace_no_rounding_extraction=), and four-valued policy composition lattices (=PolicyDecision=, =denyOverrides=, =infoJoin=, =PolicyLatticeLaw=, =policyLatticeGuard=).
 - [X] [[file:../../LeanPoo/Business/Strategy.lean][LeanPoo/Business/Strategy.lean]] :: Agent-driven dynamic JSON-POO verification strategy (=business-fast-sim=, =business-state-race=, =business-symbolic-arith=, =business-full-audit=) with C4 =$sealed=/=$min= guardrails and IR-adaptive routing (=sim=/=tlc=/=apalache=).
 - [X] [[file:../../LeanPoo/Quint/Ir.lean][LeanPoo/Quint/Ir.lean]] :: Official =quint typecheck --out= typed & effect-checked JSON IR parser, frame-aware static business-logic effect auditor, and complexity feature extractor.
 - [X] [[file:../../LeanPoo/Quint/Itf.lean][LeanPoo/Quint/Itf.lean]] :: Standard ITF (=--out-itf=) counterexample trace parser, per-step state diff extractor, and =leanpoo.counterexample.v1= replay bridge.
@@ -89,6 +90,7 @@ core tests ([[file:../../Tests/BusinessSyntax.lean][Tests/BusinessSyntax.lean]],
 [[file:../../Tests/BusinessComposition.lean][Tests/BusinessComposition.lean]], [[file:../../Tests/BusinessRelational.lean][Tests/BusinessRelational.lean]],
 [[file:../../Tests/BusinessAlgebra.lean][Tests/BusinessAlgebra.lean]], [[file:../../Tests/BusinessModular.lean][Tests/BusinessModular.lean]],
 [[file:../../Tests/BusinessGovernance.lean][Tests/BusinessGovernance.lean]],
+[[file:../../Tests/BusinessReconfiguration.lean][Tests/BusinessReconfiguration.lean]],
 [[file:../../Tests/QuintIrAndStrategy.lean][Tests/QuintIrAndStrategy.lean]],
 [[file:../../Tests/FFIBusinessRoundtrip.lean][Tests/FFIBusinessRoundtrip.lean]]). Vertical-industry policy and financial-services
 specifications live in downstream consumer repositories such as

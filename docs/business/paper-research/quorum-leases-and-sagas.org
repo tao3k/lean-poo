@@ -6,7 +6,7 @@
 #+PROPERTY: header-args :eval no
 #+LANGUAGE: en
 
-[[file:README.org][← Problem-Space Research Index]] · [[file:delegation-recovery-and-rely-guarantee.org][← Track VII: Delegation, Recovery & Rely-Guarantee]] · [[file:references.org][Verified Bibliography →]]
+[[file:README.org][← Problem-Space Research Index]] · [[file:delegation-recovery-and-rely-guarantee.org][← Track VII: Delegation, Recovery & Rely-Guarantee]] · [[file:reconfiguration-rounding-and-policy-lattices.org][Next: Track IX — Reconfiguration, Rounding & Policy Lattices →]]
 
 #+begin_quote
 *Scope:* Track VII closed transitive delegation revocation, fail-closed
