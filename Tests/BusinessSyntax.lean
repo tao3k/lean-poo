@@ -1,4 +1,5 @@
 import LeanPoo.Business.Syntax
+import LeanPoo.Business.Projection
 
 /-!
   Self-Contained Tests for the Declarative Lean-Prolog Business DSL

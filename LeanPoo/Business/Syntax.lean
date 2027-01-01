@@ -1,4 +1,4 @@
-import LeanPoo.Business.Projection
+import LeanPoo.Business.Combinators
 
 /-!
   Declarative Lean-Prolog-Style Business Rule & Query DSL

@@ -2,7 +2,6 @@ import LeanPoo.Object.Multimethod
 import LeanPoo.Object.MultimethodSemantics
 import LeanPoo.Object.MultimethodCombination
 import LeanPoo.Object.DispatchTable
-import LeanPoo.Object.Memo
 import LeanPoo.Prototype.MVP
 
 /-!
@@ -31,10 +30,6 @@ class C4Dispatch (α : Type u) where
 
 instance {Key : Type} {Value : Key → Type} : C4Dispatch (Plan Key Value) where
   precedence p := p.precedence
-
-instance {Key : Type} {Value : Key → Type} [BEq Key] [LawfulBEq Key] [Hashable Key] :
-    C4Dispatch (Memoized Key Value) where
-  precedence m := m.plan.precedence
 
 /-! ## 2. Native Record-Prototype Mixin Composition (`derive_dictionary`) -/
 

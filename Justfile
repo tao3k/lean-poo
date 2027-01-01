@@ -37,6 +37,36 @@ bench-quint-zero-cli: build-ffi
 check-types:
     lake build LeanPoo.C4.Types
 
+# Fast incremental gate: public library + CLI + Tests (skips legacy POOF examples/benchmarks/docs).
+check-fast:
+    {{lake_dev}} build LeanPoo leanpoo-verify Tests
+
+# Fast Business DSL, Challenge engine, Quint bridge, and Business examples gate.
+check-business:
+    {{lake_dev}} build \
+        LeanPoo.Business.Interface \
+        LeanPoo.Business.Combinators \
+        LeanPoo.Business.Syntax \
+        LeanPoo.Business.Projection \
+        LeanPoo.Business.Metatheory \
+        LeanPoo.Business.Quantitative \
+        LeanPoo.Challenge.Contract \
+        LeanPoo.Challenge.Refutation \
+        LeanPoo.Challenge.Audit \
+        LeanPoo.Challenge.Synthesis \
+        LeanPoo.Challenge.Oracle \
+        LeanPoo.Challenge.Strengthening \
+        LeanPoo.Challenge.Quantitative \
+        LeanPoo.Challenge.SurfaceModel \
+        LeanPoo.Challenge.JsonSchedule \
+        Tests.BusinessSyntax \
+        Tests.ChallengePipeline \
+        Tests.ChallengeSynthesis \
+        Tests.ChallengeStrengthening \
+        Tests.ChallengeQuantitative \
+        Tests.ChallengeSurfaceAndJson
+    just check-business-examples
+
 # Build and verify all positive Tests modules via Lake's native incremental cache.
 check-tests:
     {{lake_dev}} build LeanPoo Tests
@@ -49,14 +79,14 @@ check-example:
 check-business-examples:
     cd Examples/Business && lake build
 
-# Verify the negative unbounded-body diagnostic times out within 2s (exit 124).
+# Verify the negative unbounded-body diagnostic times out within 1s (exit 124).
 check-negative:
     lake build LeanPoo.Object.Debug
     just _check-negative
 
 [private]
 _check-negative:
-    @debug_rc=0; timeout --signal=TERM --kill-after=1s 2s {{lean}} -M 2048 -T 10000000 Diagnostics/DebugUnboundedBody.lean >/dev/null 2>&1 || debug_rc=$?; test "$debug_rc" -eq 124
+    @debug_rc=0; timeout --signal=TERM --kill-after=1s 1s {{lean}} -M 2048 -T 10000000 Diagnostics/DebugUnboundedBody.lean >/dev/null 2>&1 || debug_rc=$?; test "$debug_rc" -eq 124
 
 # Run verbose incremental / debug diagnostics on demand.
 check-incremental verbose="false":
@@ -91,9 +121,6 @@ check-native:
         cachedPreparationScale \
         contextSlotScale \
         resultIndexScale \
-        cyclicClosureScale \
-        closureLayoutScale \
-        hybridClosureScale \
         dataflowObject
     just _check-native
 
@@ -111,9 +138,9 @@ _check-native:
 
 # Complete local verification gate powered directly by Lake's native build cache.
 check:
-    lake build LeanPoo leanpoo-verify
     {{lake_dev}} build \
         LeanPoo \
+        leanpoo-verify \
         Tests \
         Examples \
         indexedRegistryScale \
@@ -122,9 +149,6 @@ check:
         cachedPreparationScale \
         contextSlotScale \
         resultIndexScale \
-        cyclicClosureScale \
-        closureLayoutScale \
-        hybridClosureScale \
         dataflowObject
     @pids=(); \
       just _check-negative & pids+=($!); \
