@@ -91,7 +91,7 @@ def jMetaMinMap (obj : Lean.Json) : List (String × Nat) :=
         | none => none
   | _ => []
 
-private def lookupMin? (mins : List (String × Nat)) (k : String) : Option Nat :=
+def lookupMin? (mins : List (String × Nat)) (k : String) : Option Nat :=
   match mins.find? fun kv => kv.1 == k with
   | some (_, n) => some n
   | none => none
@@ -179,7 +179,7 @@ def interpolateProtoPaths (ns : String) (envObj target : Lean.Json) : Lean.Json 
 
 /-! ## 2. C4 Sealed, Append-Only, Monotonic `$min`/`$max`, & `$required` POO Merge -/
 
-private def isProtoPolicyMetaKey (k : String) : Bool :=
+def isProtoPolicyMetaKey (k : String) : Bool :=
   k == "$sealed" || k == "$appendOnly" || k == "$required" || k == "$min" || k == "$max" || k == "$each"
 
 /-- Enforce C4 non-bypassable contract policies for a single child slot `(k, v)`

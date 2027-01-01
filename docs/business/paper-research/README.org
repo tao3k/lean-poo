@@ -19,24 +19,25 @@ commutativity, conformance, information-flow, liveness, heterogeneous
 refinement, linear resource, fairness/budget, policy-equivalence, delegation
 attenuation, recovery persistence, shared-state rely-guarantee, weighted
 threshold quorums, bounded-skew leases, pivot-split sagas, dynamic quorum
-reconfiguration, multi-asset directional rounding, and four-valued policy
-composition lattices across Tracks IV–IX), derives minimal
+reconfiguration, multi-asset directional rounding, four-valued policy
+composition lattices, specification vacuity, anti-translator mutation, and
+prototype-extensible challenge engines across Tracks IV–X), derives minimal
 general algebraic abstractions (not domain-hardcoded features) for
 =LeanPoo.Business=, and documents the genuinely open research frontiers that
 remain active across academia and industry.
 #+end_quote
 
-* The Twenty-Three-Dimensional CS Problem Space                :problem_space:
+* The Twenty-Six-Dimensional CS Problem Space                  :problem_space:
 :PROPERTIES:
 :CUSTOM_ID: problem-space
 :SCOPE:     Academia (PL, Security, DB, Distributed Systems, FM) + Industry (Web/API, Payments, IAM, DeFi, Cloud)
-:CORPUS:    85+ peer-reviewed landmark papers (1966–2025) + industrial post-mortems & standards
+:CORPUS:    95+ peer-reviewed landmark papers (1966–2025) + industrial post-mortems & standards
 :END:
 
 Across web commerce, identity federation, database-backed APIs, cloud
 authorization, distributed storage, microservices, and decentralized finance,
 business-logic failures are not random implementation typos. They cluster into
-*twenty-three fundamental computer-science dimensions*:
+*twenty-six fundamental computer-science dimensions*:
 
 1. *Dimension I — Cross-Boundary Semantic Alignment (Trust & Context)* ::
    When a single logical transaction spans multiple principals or administrative
@@ -141,6 +142,19 @@ business-logic failures are not random implementation typos. They cluster into
     outcomes (abstain, permit, deny, conflict) with commutative, associative,
     fail-closed deny-overrides combination to prevent ordering bugs and silent
     contradiction leaks.
+24. *Dimension XXIV — Specification Vacuity & Proof-Self-Challenge* ::
+    Over-constrained preconditions or unreachable workflows allow safety
+    theorems to pass vacuously; every verification run must challenge the
+    specification itself with explicit reachable positive witnesses.
+25. *Dimension XXV — Anti-Translator Mutation & Differential Oracles* ::
+    Mechanical 1-to-1 translation from code to spec shares the implementation's
+    blind spots and misses real bugs unless the specification is challenged by
+    semantic mutants and independent differential/metamorphic oracles.
+26. *Dimension XXVI — Prototype-Extensible Multi-Depth Falsification* ::
+    Verification engines must compose orthogonal challenge stages
+    (=self [proto1 proto2 ...]=) across scalable exploration depths with
+    monotonic sealed-contract preservation so agents can adapt depth and
+    domain stages without ever disabling core anti-translator checks.
 
 * Modular Research Architecture                                   :index:nav:
 :PROPERTIES:
@@ -160,7 +174,8 @@ business-logic failures are not random implementation typos. They cluster into
 | 7 | [[file:delegation-recovery-and-rely-guarantee.org][Track VII: Delegation Attenuation, Recovery Persistence & Rely-Guarantee]] | Dimensions XV–XVII (transitive ancestor revocation & hierarchical sub-budgets, fail-closed quarantine & history-preserving compensation, semantic shared-state rely-guarantee composition) | Dennis & Van Horn (CACM'66), Gray (LNCS'78), Jones (TOPLAS'83), Pnueli (1985), Hardy (OSR'88), Lampson et al. (TOCS'92), Mohan et al. (TODS'92), Abadi & Lamport (TOPLAS'93, '95), Aura (LNCS'99), Giannakopoulou et al. (ASE'02), Cobleigh et al. (TACAS'03), Butler et al. (LNCS'05), Shapiro et al. (SSS'11), Birgisson et al. (NDSS'14) | =LineageOf=, =AncestorRevocationLaw=, =HierarchicalBudgetLaw=, =QuarantineLaw=, =CompensablePairLaw=, =RelyGuaranteeContract= & =BusinessSpec.composeRelyGuarantee= |
 | 8 | [[file:quorum-leases-and-sagas.org][Track VIII: Threshold Quorums, Bounded-Skew Leases & Pivot-Split Sagas]] | Dimensions XVIII–XX (weighted distinct-principal quorums & intersection, physical clock-skew lease envelopes & zero-staleness margins, compensable–pivot–retriable saga closure) | Lamport (CACM'78), Shamir (CACM'79), Gifford (SOSP'79), Gray & Cheriton (SOSP'89), Mehrotra et al. (ICDCS'92), Gray & Reuter (1993), Berenson et al. (SIGMOD'95), Alonso et al. (ICDE'96), Malkhi & Reiter (DC'98), Adya et al. (ICDE'00), Crampton (SACMAT'03), Helland (CIDR'07), Li et al. (TISSEC'07), Corbett et al. (OSDI'12) | =WeightedQuorumLaw=, =quorum_intersection_of_majority=, =BoundedLeaseLaw=, =StrictUncertaintyLeaseLaw=, =SagaPhase=, =PivotSagaLaw= |
 | 9 | [[file:reconfiguration-rounding-and-policy-lattices.org][Track IX: Reconfiguration, Directional Rounding & Policy Lattices]] | Dimensions XXI–XXIII (joint-consensus dual-quorum handover, multi-asset vector conservation & protocol-favorable rounding, Belnap four-valued policy conflict lattices) | Belnap (1977), Jajodia et al. (TODS'01), Bonatti et al. (TISSEC'02), Tschantz & Krishnamurthi (SACMAT'06), Lamport et al. (SIGACT News'10), Bruns & Huth (TISSEC'11), Ongaro & Ousterhout (USENIX ATC'14), Angeris et al. (2020), Daian et al. (S&P'20), Bartoletti et al. (FC'21), Qin et al. (S&P'22) | =JointQuorumLaw=, =intersects_old_and_new=, =MultiAssetConservationLaw=, =RoundingDirectionLaw=, =PolicyDecision=, =denyOverrides=, =infoJoin=, =PolicyLatticeLaw= |
-| 10 | [[file:references.org][Verified Academic Bibliography]] | Citation & BibTeX registry | All 85+ primary peer-reviewed citations | Verifiable academic grounding |
+| 10 | [[file:challenge-engines-and-spec-mutation.org][Track X: Challenge Pipelines, Spec Vacuity & Anti-Translator Mutation]] | Dimensions XXIV–XXVI (vacuity & formal coverage, specification/design mutation & differential testing, prototype-extensible multi-depth refutation) | DeMillo et al. (Computer'78), McKeeman (DTJ'98), Black et al. (ASE'00), Claessen & Hughes (ICFP'00), Beer et al. (FMSD'01), Jackson (TOSEM'02), Kupferman & Vardi (STTT'03), Chockler et al. (STTT'06), Jia & Harman (TSE'11), Segura et al. (TSE'16) | =LeanPoo.Challenge= (=defaultPipeline=, =sealedExtend=, =nonVacuity=, =backwardRefute=, =mutation=, =PrototypeRegistry=, =applyJsonConfig=) |
+| 11 | [[file:references.org][Verified Academic Bibliography]] | Citation & BibTeX registry | All 95+ primary peer-reviewed citations | Verifiable academic grounding |
 
 * From Problem Space to Minimal Orthogonal Algebra                 :taxonomy:
 :PROPERTIES:
@@ -201,6 +216,7 @@ underlying mathematical structures*.
 | *Joint-Consensus Handover* (\(w_{\text{old}}(Q) \ge T_{\text{old}} \wedge w_{\text{new}}(Q) \ge T_{\text{new}}\)) | State-machine reconfiguration (SIGACT News'10), Raft joint consensus (USENIX ATC'14), live signer/validator rotation | =JointQuorumLaw=, =jointQuorumGuard= | =JointQuorumLaw.intersects_old_and_new=, =blocks_below_old=, =blocks_below_new= |
 | *Multi-Asset Vector Conservation & Directional Rounding* (\(\Delta \text{surplus} \ge 0\)) | AMM/lending pools (2020, FC'21), deterministic MEV/BEV extraction (S&P'20, S&P'22), multi-currency clearing dust | =MultiAssetConservationLaw=, =RoundingDirectionLaw= | =trace_conserved=, =trace_no_rounding_extraction=, =to_nonIncreasingPotential= |
 | *Four-Valued Policy Composition Lattice* (\(\{N, T, F, B\}\)) | Belnap four-valued logic (1977), multi-policy access control (TODS'01, TISSEC'02, SACMAT'06, TISSEC'11) | =PolicyDecision=, =denyOverrides=, =infoJoin=, =PolicyLatticeLaw= | =denyOverrides_assoc=, =evalPolicies_denyOverrides_mem_deny=, =PolicyLatticeLaw.conflict_blocks= |
+| *Prototype-Extensible Challenge Contract* (open POO =self [...]=) | Vacuity & coverage (FMSD'01, STTT'03, STTT'06), spec/code mutation (Computer'78, ASE'00, TSE'11), small-scope & differential testing (DTJ'98, ICFP'00, TOSEM'02, TSE'16) | =LeanPoo.Challenge= (=defaultPipeline=, =sealedExtend=, =nonVacuity=, =backwardRefute=, =mutation=, =PrototypeRegistry=, =applyJsonConfig=) | =sealedExtend_preserves_sealed=, =defaultPipeline_rejects_vacuous_spec=, =defaultPipeline_rejects_translator_trap=, =applyJsonConfig_rejects_sealed_override= |
 
 * Open Research Frontiers (Active Unsolved Problems)              :frontiers:
 :PROPERTIES:

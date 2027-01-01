@@ -1,0 +1,167 @@
+#+TITLE: Track X: Challenge Engines, Spec Vacuity & Anti-Translator Mutation
+#+SUBTITLE: Dimensions XXIV–XXVI — Proof-Self-Challenge, Specification Mutation & Prototype-Extensible Multi-Depth Refutation
+#+CATEGORY: leanpoo-paper-research
+#+STARTUP: overview indent align
+#+OPTIONS: toc:2 num:t ^:nil
+#+PROPERTY: header-args :eval no
+#+LANGUAGE: en
+
+[[file:README.org][← Problem-Space Research Index]] · [[file:reconfiguration-rounding-and-policy-lattices.org][← Track IX: Reconfiguration, Rounding & Policy Lattices]] · [[file:references.org][Verified Bibliography →]]
+
+#+begin_quote
+*Scope:* Tracks I–IX established a compositional algebraic foundation for
+modeling and proving business-logic laws in =LeanPoo.Business=. Yet empirical
+formal-methods practice—especially when AI agents or engineers author formal
+models from existing code—exposes a pervasive meta-level failure mode:
+*mechanical 1-to-1 translation*, where the formal specification merely mirrors
+the implementation's assumptions, passes every proof vacuously or
+tautologically, and fails to catch a single real design defect. Track X studies
+three foundational dimensions of *adversarial self-challenge* across formal
+verification and software testing:
+1. *Specification vacuity & formal coverage* (Dimension XXIV),
+2. *Specification/design mutation & differential anti-translator testing* (Dimension XXV), and
+3. *Prototype-extensible multi-depth refutation orchestration* (Dimension XXVI).
+All three unify into the top-level =LeanPoo.Challenge= prototype contract
+(=Contract=, =Refutation=, =Audit=; =self [proto1 proto2 ...]=).
+#+end_quote
+
+* Dimension XXIV: Specification Vacuity & Proof-Self-Challenge       :dim24:
+:PROPERTIES:
+:CUSTOM_ID: dim24-vacuity
+:LITERATURE: Beer et al. FMSD'01, Kupferman & Vardi STTT'03, Chockler et al. STTT'06
+:ABSTRACTION: nonVacuity, evalNonVacuity, defaultPipeline_rejects_vacuous_spec
+:END:
+
+** Empirical & Academic Failure Pattern
+
+A proof obligation \(\forall s.\, \text{Reachable}(s) \Rightarrow I(s)\) can
+pass cleanly in a theorem prover or model checker for the worst possible reason:
+the antecedent is never satisfied in any meaningful scenario:
+
+1. *Antecedent Vacuity & Unreachable Positive Paths* ::
+   Over-strengthened preconditions, contradictory guard stacks, or overly
+   restrictive state invariants cause every interesting transition to become
+   inadmissible. The system is trivially "safe" because it can never execute
+   any legitimate workflow (Beer, Ben-David, Eisner & Rodeh FMSD'01; Kupferman
+   & Vardi STTT'03).
+2. *Specification Insensitivity (Low Formal Coverage)* ::
+   Even when a formula is non-vacuous in one corner, large regions of the
+   transition system may be unconstrained by the asserted properties, so
+   critical state changes go completely unchallenged (Chockler, Kupferman &
+   Vardi STTT'06).
+
+** General Algebraic Abstraction (=LeanPoo.Challenge.Refutation=)
+
+=LeanPoo.Challenge= makes proof self-challenge a *sealed default stage*
+(=nonVacuityStage=, =nonVacuity=) rather than an optional afterthought:
+
+- Every =Target= supplies explicit =positiveWitnesses= certifying that
+  legitimate business workflows remain reachable and admissible.
+- =evalNonVacuity= fails closed with =Verdict.vacuous= whenever
+  =positiveWitnesses= is empty or zero witnesses succeed.
+- =defaultPipeline_rejects_vacuous_spec= proves inside the Lean kernel that any
+  pipeline retaining =nonVacuityStage= MUST report =overallPassed = false= on a
+  vacuous specification.
+
+* Dimension XXV: Anti-Translator Mutation & Differential Oracles     :dim25:
+:PROPERTIES:
+:CUSTOM_ID: dim25-mutation
+:LITERATURE: DeMillo et al. Computer'78, Black et al. ASE'00, Jia & Harman TSE'11, McKeeman DTJ'98, Segura et al. TSE'16
+:ABSTRACTION: mutation, differential, defaultPipeline_rejects_translator_trap
+:END:
+
+** Empirical & Academic Failure Pattern
+
+When a developer or coding agent translates production code directly into a
+formal specification—copying the same guards, branches, and assumptions—both
+the code and the model share the same blind spots:
+
+1. *The Mechanical Translator Trap* ::
+   A specification that tautologically restates an implementation's control
+   flow passes every safety proof and yields zero counterexamples on the
+   translated model—yet fails to detect injected defects when guards are
+   dropped, revocation checks are omitted, or stale revisions are replayed.
+   Mutation analysis (DeMillo, Lipton & Sayward Computer'78; Jia & Harman
+   TSE'11) and specification-level mutation operators (Black, Okun & Yesha
+   ASE'00) formalize bug-finding power empirically: a specification is only as
+   trustworthy as the semantic mutants it *kills*.
+2. *Missing Independent Reference & Metamorphic Relations* ::
+   Without comparing candidate implementations against an independent reference
+   model (McKeeman DTJ'98) or checking metamorphic/relational invariants across
+   transformed inputs (Segura et al. TSE'16), semantic drift between spec and
+   implementation remains invisible.
+
+** General Algebraic Abstraction (=LeanPoo.Challenge.Refutation=)
+
+=LeanPoo.Challenge= elevates mutant-killing and differential probing into
+composable prototype stages:
+
+- =mutationChallengeStage= (=mutation=, =sealed := true=) checks
+  every =MutantProbe= (including lifted =FaultCaseVerdict=s from
+  =ConformanceModel=). Declaring zero mutants, achieving zero kills, or
+  allowing any =mandatory= mutant to survive immediately returns
+  =Verdict.translatorTrap=.
+- =differentialProbeStage= (=differential=) compares reference models
+  against candidate implementations and fails closed with =Verdict.refuted= on
+  any divergence.
+- =defaultPipeline_rejects_translator_trap= and
+  =mutationStage_rejects_surviving_mandatory= prove in the Lean kernel that a
+  tautological translator can NEVER pass =defaultPipeline=.
+
+* Dimension XXVI: Prototype-Extensible Multi-Depth Falsification     :dim26:
+:PROPERTIES:
+:CUSTOM_ID: dim26-engine
+:LITERATURE: Jackson TOSEM'02, Claessen & Hughes ICFP'00
+:ABSTRACTION: Pipeline, Mixin, Budget, PrototypeRegistry, sealedExtend, defaultPipeline, fullAuditPipeline, applyJsonConfig
+:END:
+
+** Empirical & Academic Failure Pattern
+
+Real verification campaigns span vastly different depth and domain demands:
+lightweight inner-loop sanity checks need millisecond small-scope refutation
+(Jackson TOSEM'02; Claessen & Hughes ICFP'00), whereas release audits demand
+deep backward search, 2-trace economic hyperproperty refutation, Quint/TLC
+model checking, and Assume-Guarantee + host callsite-guard closure. Static
+monolithic pipelines force a false choice between brittle ad-hoc scripts and
+weak one-size-fits-all defaults.
+
+** General Algebraic Abstraction (=self [proto1 proto2 ...]=)
+
+=LeanPoo.Challenge= models the top-level verification pipeline itself as an
+open-recursive POO prototype (=Mixin Target := Prototype.Proto (Pipeline Target)
+(Pipeline Target) (Pipeline Target)=) composed via =LeanPoo.Object.MOP.stackProto=
+over an open =Budget= (arbitrary =maxDepth=, =maxExpanded=, and free-form
+=Lean.Data.Json= =params=) and open =Stage= categories—avoiding any closed
+hardcoded depth enum or numbered prototype list so agents can freely compose
+and register domain-specific challenge prototypes:
+
+#+NAME: tbl:challenge-prototypes
+#+CAPTION: Reusable semantic challenge prototypes in =LeanPoo.Challenge= (openly extensible via =addStage= and =PrototypeRegistry=)
+| Prototype Mixin | Category | Sealed Default | What It Challenges |
+|-----------------+----------+----------------+--------------------|
+| =nonVacuity= | =proof-self-challenge= | Yes | Challenges the proof/spec itself (rejects vacuous specs with =.vacuous=) |
+| =backwardRefute= | =design-refutation= | Yes | Challenges program design via goal-directed reverse BFS (=refuteBusinessThreats=) |
+| =mutation= | =anti-translator= | Yes | Challenges spec bug-finding power against semantic mutants (rejects =.translatorTrap=) |
+| =relational= | =hyperproperty-refutation= | Optional | Challenges 2-trace economic/algebraic hyperproperties (=refuteEconomicLaw=) |
+| =quintEscalation= | =multi-backend= | Optional | Checks =QntSpec= coverage and derives =Zero-CLI=/=TLC=/=Apalache= plans from late-bound =self.budget.params= |
+| =boundaryFrontier= | =boundary-closure= | Optional | Checks closed Assume-Guarantee frontier (=openAssumptions=) and host =CallsiteGuardSpec= |
+| =differential= | =differential-oracle= | Optional | Challenges candidate implementations against reference/metamorphic oracles |
+| =addStage= (open) | arbitrary | Caller-defined | Lets agents author and register arbitrary new challenge stages dynamically |
+
+Three kernel-proved guarantees lock the architecture fail-closed:
+
+1. *Monotonic Sealed Preservation (=sealedExtend_preserves_sealed=)* ::
+   Extending =defaultPipeline= with any prototype list via =sealedExtend= can
+   only add or deepen challenges; it can never strip a sealed stage or lower
+   =budget.maxDepth= / =budget.maxExpanded= (=sealedExtend_monotone_budget=).
+2. *Fail-Closed Conjunction (=run_rejects_failing_stage=)* ::
+   Any single stage returning =.refuted=, =.vacuous=, =.translatorTrap=,
+   =.openGap=, or open =.rejected= forces =overallPassed = false=.
+3. *C4-Guarded Open JSON Registry Scheduling (=applyJsonConfig=)* ::
+   Agents dynamically specify arbitrary =maxDepth=, =maxExpanded=, open
+   ="prototypes": [...]= names resolved against =PrototypeRegistry=, and
+   free-form ="params": {...}= via =Lean.Data.Json= overlays, while
+   =applyJsonConfig_rejects_sealed_override= and
+   =applyJsonConfig_rejects_below_min= kernel-prove that any attempt to
+   disable sealed anti-translator flags or drop below minimum search floors
+   fails closed.

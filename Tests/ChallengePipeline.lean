@@ -1,0 +1,277 @@
+/-
+  SPDX-FileCopyrightText: 2026 tao3k team and Contributors
+  SPDX-License-Identifier: Apache-2.0 AND LGPL-2.1-or-later
+
+  Verification & Metatheory Audit Suite for `LeanPoo.Challenge`
+  (`Tests/ChallengePipeline.lean`).
+
+  Exercises:
+  1. Vacuous-spec rejection (`defaultPipeline_rejects_vacuous_spec`).
+  2. Mechanical 1-to-1 translator-trap detection (`defaultPipeline_rejects_translator_trap`
+     & `mutationStage_rejects_surviving_mandatory`).
+  3. Concrete backward-search attack synthesis wired via `BackwardProbe.ofBusinessSpec`.
+  4. Unclosed Assume-Guarantee frontier & missing host guard detection via
+     `fullAuditPipeline`.
+  5. Open prototype extensibility: agent-defined custom challenge prototype
+     registered dynamically in `PrototypeRegistry` and invoked via `Lean.Data.Json`
+     (`"prototypes": [...]` + free-form `"params"`), with monotonic `$sealed`
+     preservation even under adversarial child prototype stripping.
+  6. C4-guarded `Lean.Data.Json` non-bypassability (`applyJsonConfig`).
+  7. Full `#print axioms` audit (`0 sorryAx`, `0 Lean.ofReduceBool`).
+-/
+
+import LeanPoo.Challenge.Audit
+
+namespace Tests.ChallengePipeline
+
+open Lean (Json)
+open LeanPoo.Challenge
+open LeanPoo.Business
+open LeanPoo.Proof
+open LeanPoo.Verification
+open LeanPoo.Quint
+
+/-! ## 1. Generic State Machine Fixture for Backward Refutation -/
+
+private structure ToyState where
+  armed : Bool
+  locked : Bool
+  releasedWhileLocked : Bool
+  deriving DecidableEq, Repr
+
+private inductive ToyAction where
+  | arm
+  | lock
+  | buggyRelease
+  | safeRelease
+  deriving DecidableEq, Repr
+
+private def allToyStates : List ToyState :=
+  [false, true].flatMap fun a =>
+    [false, true].flatMap fun l =>
+      [false, true].map fun r => ⟨a, l, r⟩
+
+private def allToyActions : List ToyAction :=
+  [.arm, .lock, .buggyRelease, .safeRelease]
+
+private def buggyStep (s : ToyState) (a : ToyAction) : Option ToyState :=
+  match a with
+  | .arm => some { s with armed := true }
+  | .lock => some { s with locked := true }
+  | .buggyRelease =>
+      if s.armed then some { s with releasedWhileLocked := s.releasedWhileLocked || s.locked } else none
+  | .safeRelease =>
+      if s.armed && !s.locked then some s else none
+
+private def buggyNext (s : ToyState) : List (ToyAction × ToyState) :=
+  allToyActions.filterMap fun a => (buggyStep s a).map (a, ·)
+
+private def buggySys : BackwardSystem ToyState ToyAction where
+  isInit s := !s.armed && !s.locked && !s.releasedWhileLocked
+  stepRel s a s' := (a, s') ∈ buggyNext s
+  predecessors := forwardPredecessors allToyStates buggyNext
+  pred_sound := forwardPredecessors_sound allToyStates buggyNext
+
+private def safeStep (s : ToyState) (a : ToyAction) : Option ToyState :=
+  match a with
+  | .arm => some { s with armed := true }
+  | .lock => some { s with locked := true }
+  | .buggyRelease => none
+  | .safeRelease =>
+      if s.armed && !s.locked then some s else none
+
+private def safeNext (s : ToyState) : List (ToyAction × ToyState) :=
+  allToyActions.filterMap fun a => (safeStep s a).map (a, ·)
+
+private def safeSys : BackwardSystem ToyState ToyAction where
+  isInit s := !s.armed && !s.locked && !s.releasedWhileLocked
+  stepRel s a s' := (a, s') ∈ safeNext s
+  predecessors := forwardPredecessors allToyStates safeNext
+  pred_sound := forwardPredecessors_sound allToyStates safeNext
+
+private def toySpec : BusinessSpec ToyState ToyAction where
+  name := "toy-release-spec"
+  protocol :=
+    { inv := fun _ => True
+      authorized := fun _ _ => True
+      transition := fun s a s' => safeStep s a = some s'
+      step_sound := fun _ _ _ _ _ _ => trivial }
+  threats :=
+    [ { name := "released-while-locked"
+        isAttack := fun s => s.releasedWhileLocked } ]
+
+private def encodeToyTrace (tr : AttackTrace ToyState ToyAction) : Json :=
+  Json.mkObj
+    [ ("length", Lean.toJson tr.length),
+      ("finalLocked", .bool tr.finalState.locked),
+      ("releasedWhileLocked", .bool tr.finalState.releasedWhileLocked) ]
+
+private def sampleQnt : QntSpec :=
+  QntSpec.stack
+    [ QntSpec.addInvariants
+        [ { name := "no_release_when_locked"
+            expr := QntExpr.not (QntExpr.and (.var "locked") (.var "released")) } ],
+      QntSpec.addActions
+        [ { name := "arm"
+            guards := [ .bool true ]
+            updates := [ ("armed", .bool true) ] } ],
+      QntSpec.addVars
+        [ { name := "armed", ty := .bool, init := .bool false },
+          { name := "locked", ty := .bool, init := .bool false },
+          { name := "released", ty := .bool, init := .bool false } ] ]
+    (QntSpec.empty "toy_release")
+
+private def sampleGuard : CallsiteGuardSpec :=
+  { calleeTokens := ["(release-item"]
+    guardTokens := ["locked?"]
+    windowLines := 3 }
+
+private def safeHostSnippet : String :=
+  "(define (do-release s)\n  (release-item s\n    (unless (locked? s) 'ok)))"
+
+private def unsafeHostSnippet : String :=
+  "(define (do-release s)\n  (release-item s 'ok))"
+
+/-! ## 2. Executable Anti-Translator & Open Prototype Scenarios -/
+
+/-- Vacuous specification (zero passing witnesses) rejected by `defaultPipeline`. -/
+private def vacuousTarget : Target :=
+  { name := "vacuous-model"
+    positiveWitnesses := [("happy-path", false)]
+    mutants := [{ name := "drop-lock-check", killed := true }] }
+
+#guard (defaultPipeline.run vacuousTarget).overallPassed == false
+
+/-- Mechanical 1-to-1 translator trap (passes witness, zero attacks on
+translated model, but kills zero mutants) caught by `defaultPipeline`. -/
+private def translatorTrapTarget : Target :=
+  { name := "naive-translator-model"
+    positiveWitnesses := [("happy-path", true)]
+    backwardProbes := [BackwardProbe.ofBusinessSpec "safe-model" toySpec safeSys allToyStates encodeToyTrace]
+    mutants :=
+      [ { name := "drop-lock-check", mandatory := true, killed := false },
+        { name := "drop-arm-check", mandatory := true, killed := false } ] }
+
+#guard (defaultPipeline.run translatorTrapTarget).overallPassed == false
+
+/-- Buggy design (lock bypassed on `buggyRelease`) refuted by `backwardRefute`. -/
+private def buggyDesignTarget : Target :=
+  { name := "buggy-release-design"
+    positiveWitnesses := [("happy-path", true)]
+    backwardProbes := [BackwardProbe.ofBusinessSpec "buggy-model" toySpec buggySys allToyStates encodeToyTrace]
+    mutants := [{ name := "drop-lock-check", killed := true }] }
+
+#guard (defaultPipeline.run buggyDesignTarget).overallPassed == false
+
+/-- Unclosed Assume-Guarantee frontier + missing host guard caught by `fullAuditPipeline`. -/
+private def openBoundaryTarget : Target :=
+  { name := "open-boundary-model"
+    positiveWitnesses := [("happy-path", true)]
+    backwardProbes := [BackwardProbe.ofBusinessSpec "safe-model" toySpec safeSys allToyStates encodeToyTrace]
+    mutants := [{ name := "drop-lock-check", mandatory := true, killed := true }]
+    quintSpec? := some sampleQnt
+    contractNodes := [{ id := "service-a", rank := 0, assumes := ["external-unbacked-clock"], guarantees := ["safe-release"] }]
+    hostGuards := [{ label := "scheme-release-guard", spec := sampleGuard, sourceText := unsafeHostSnippet }] }
+
+#guard (fullAuditPipeline.run openBoundaryTarget).overallPassed == false
+
+/-- Hardened specification passing ALL stages in `fullAuditPipeline`. -/
+private def hardenedTarget : Target :=
+  { name := "hardened-release-model"
+    positiveWitnesses := [("arm-then-safe-release", true)]
+    backwardProbes := [BackwardProbe.ofBusinessSpec "safe-model" toySpec safeSys allToyStates encodeToyTrace]
+    mutants :=
+      [ { name := "drop-lock-check", mandatory := true, killed := true },
+        { name := "drop-arm-check", mandatory := true, killed := true } ]
+    relationalProbes := [("split-conservation", none)]
+    differentialProbes := [("ref-vs-fastpath", none)]
+    quintSpec? := some sampleQnt
+    contractNodes :=
+      [ { id := "clock-service", rank := 0, assumes := [], guarantees := ["monotone-clock"] },
+        { id := "release-service", rank := 1, assumes := ["monotone-clock"], guarantees := ["safe-release"] } ]
+    hostGuards := [{ label := "scheme-release-guard", spec := sampleGuard, sourceText := safeHostSnippet }]
+    metadata := Json.mkObj [("minWitnessFloor", .num 1)] }
+
+#guard (fullAuditPipeline.run hardenedTarget).overallPassed == true
+#guard (fullAuditPipeline.run hardenedTarget).results.length == 7
+
+/-- Adversarial child prototype attempting to wipe all stages is defeated by `sealedExtend`. -/
+private def stripAllStagesProto : Mixin Target :=
+  fun _ inherited => { inherited with stages := [], budget := { maxDepth := 0, maxExpanded := 0 } }
+
+private def strippedPipeline : Pipeline Target :=
+  sealedExtend defaultPipeline [stripAllStagesProto]
+
+#guard (strippedPipeline.run translatorTrapTarget).overallPassed == false
+#guard strippedPipeline.budget.maxDepth == 4
+
+/-- Open Agent-Defined Prototype: reads a custom parameter directly from
+`Budget.params` without any hardcoded field or enum in `LeanPoo.Challenge`! -/
+private def witnessDensityProto : Mixin Target :=
+  addStage
+    { name := "witness-density"
+      category := "agent-custom"
+      sealed := false
+      run := fun b t =>
+        let minReq := (b.params.getObjValAs? Nat "minPositiveWitnesses").toOption.getD 1
+        let passing := (t.positiveWitnesses.filter fun kv => kv.2).length
+        if passing ≥ minReq then
+          .passed (Json.mkObj [("passing", Lean.toJson passing), ("required", Lean.toJson minReq)])
+        else
+          .rejected "insufficient-witness-density"
+            s!"needed {minReq} positive witnesses, got {passing}"
+            (Json.mkObj [("passing", Lean.toJson passing)]) }
+
+private def extendedRegistry : PrototypeRegistry Target :=
+  ("witness-density", witnessDensityProto) :: builtinRegistry
+
+private def maliciousDisableMutantsJson : Json :=
+  Json.mkObj [("requireMutantKill", .bool false)]
+
+private def maliciousLowDepthJson : Json :=
+  Json.mkObj [("maxDepth", .num 1)]
+
+private def agentDynamicOverlayJson : Json :=
+  Json.mkObj
+    [ ("maxDepth", .num 16),
+      ("maxExpanded", .num 1024),
+      ("prototypes", .arr #[.str "relational", .str "differential", .str "quint-escalation", .str "boundary-frontier", .str "witness-density"]),
+      ("params", Json.mkObj
+        [ ("minPositiveWitnesses", .num 1),
+          ("enableTlcEscalation", .bool true),
+          ("quintMaxSamples", .num 4000) ]) ]
+
+#guard (applyJsonConfig defaultPipeline maliciousDisableMutantsJson extendedRegistry).isOk == false
+#guard (applyJsonConfig defaultPipeline maliciousLowDepthJson extendedRegistry).isOk == false
+
+private def dynamicCustomPassed : Bool :=
+  match applyJsonConfig defaultPipeline agentDynamicOverlayJson extendedRegistry with
+  | .ok pipe =>
+      let rep := pipe.run hardenedTarget
+      rep.overallPassed && rep.results.length == 8 && pipe.budget.maxDepth == 16
+  | .error _ => false
+
+#guard dynamicCustomPassed == true
+
+/-! ## 3. Kernel Axiom Hygiene Audit (`0 sorryAx`, `0 Lean.ofReduceBool`) -/
+
+#print axioms LeanPoo.Challenge.Budget.join_ge_left
+#print axioms LeanPoo.Challenge.Budget.join_ge_right
+#print axioms LeanPoo.Challenge.sealedExtend_preserves_sealed
+#print axioms LeanPoo.Challenge.sealedExtend_monotone_budget
+#print axioms LeanPoo.Challenge.run_empty_fails_closed
+#print axioms LeanPoo.Challenge.run_rejects_failing_stage
+#print axioms LeanPoo.Challenge.run_passed_implies_all_stages_passed
+#print axioms LeanPoo.Challenge.nonVacuityStage_rejects_empty_witnesses
+#print axioms LeanPoo.Challenge.mutationStage_rejects_zero_kills
+#print axioms LeanPoo.Challenge.mutationStage_rejects_surviving_mandatory
+#print axioms LeanPoo.Challenge.backwardStage_rejects_first_counterexample
+#print axioms LeanPoo.Challenge.relationalStage_rejects_first_counterexample
+#print axioms LeanPoo.Challenge.boundaryStage_rejects_open_assumption
+#print axioms LeanPoo.Challenge.defaultPipeline_rejects_vacuous_spec
+#print axioms LeanPoo.Challenge.defaultPipeline_rejects_translator_trap
+#print axioms LeanPoo.Challenge.sealedExtend_defaultPipeline_preserves_core
+#print axioms LeanPoo.Challenge.applyJsonConfig_rejects_sealed_override
+#print axioms LeanPoo.Challenge.applyJsonConfig_rejects_below_min
+
+end Tests.ChallengePipeline

@@ -897,3 +897,117 @@ peer-reviewed publication. Citation keys match section anchors across
   year      = {2022}
 }
 #+end_src
+
+* Track X: Challenge Engines, Spec Vacuity & Mutation Verification :bib:track10:
+:PROPERTIES:
+:CUSTOM_ID: bib-track10
+:END:
+
+#+NAME: bib:track10-entries
+#+CAPTION: Verified BibTeX entries for Track X (Specification Vacuity, Formal Coverage, Mutation Testing, Differential/Metamorphic Oracles & Small-Scope Falsification)
+#+begin_src bibtex
+@article{demillo1978hints,
+  author    = {Richard A. DeMillo and Richard J. Lipton and Fred G. Sayward},
+  title     = {Hints on Test Data Selection: Help for the Practicing Programmer},
+  journal   = {IEEE Computer},
+  volume    = {11},
+  number    = {4},
+  pages     = {34--41},
+  year      = {1978},
+  doi       = {10.1109/C-M.1978.218136}
+}
+
+@article{mckeeman1998differential,
+  author    = {William M. McKeeman},
+  title     = {Differential Testing for Software},
+  journal   = {Digital Technical Journal},
+  volume    = {10},
+  number    = {1},
+  pages     = {100--107},
+  year      = {1998}
+}
+
+@inproceedings{black2000mutation,
+  author    = {Paul E. Black and Vadim Okun and Yaacov Yesha},
+  title     = {Mutation Operators for Specifications},
+  booktitle = {Proceedings of the 15th IEEE International Conference on Automated Software Engineering (ASE)},
+  pages     = {81--88},
+  year      = {2000},
+  doi       = {10.1109/ASE.2000.873653}
+}
+
+@inproceedings{claessen2000quickcheck,
+  author    = {Koen Claessen and John Hughes},
+  title     = {QuickCheck: A Lightweight Tool for Random Testing of Haskell Programs},
+  booktitle = {Proceedings of the 5th ACM SIGPLAN International Conference on Functional Programming (ICFP)},
+  pages     = {268--279},
+  year      = {2000},
+  doi       = {10.1145/351240.351266}
+}
+
+@article{beer2001vacuity,
+  author    = {Ilan Beer and Shoham Ben-David and Cindy Eisner and Yoav Rodeh},
+  title     = {Efficient Detection of Vacuity in Temporal Model Checking},
+  journal   = {Formal Methods in System Design (FMSD)},
+  volume    = {18},
+  number    = {2},
+  pages     = {141--163},
+  year      = {2001},
+  doi       = {10.1023/A:1008779610539}
+}
+
+@article{jackson2002alloy,
+  author    = {Daniel Jackson},
+  title     = {Alloy: A Lightweight Object Modelling Notation},
+  journal   = {ACM Transactions on Software Engineering and Methodology (TOSEM)},
+  volume    = {11},
+  number    = {2},
+  pages     = {256--290},
+  year      = {2002},
+  doi       = {10.1145/505145.505149}
+}
+
+@article{kupferman2003vacuity,
+  author    = {Orna Kupferman and Moshe Y. Vardi},
+  title     = {Vacuity Detection in Temporal Model Checking},
+  journal   = {International Journal on Software Tools for Technology Transfer (STTT)},
+  volume    = {4},
+  number    = {2},
+  pages     = {224--233},
+  year      = {2003},
+  doi       = {10.1007/s100090100062}
+}
+
+@article{chockler2006coverage,
+  author    = {Hana Chockler and Orna Kupferman and Moshe Y. Vardi},
+  title     = {Coverage Metrics for Formal Verification},
+  journal   = {International Journal on Software Tools for Technology Transfer (STTT)},
+  volume    = {8},
+  number    = {4--5},
+  pages     = {373--386},
+  year      = {2006},
+  doi       = {10.1007/s10009-004-0175-4}
+}
+
+@article{jia2011mutation,
+  author    = {Yue Jia and Mark Harman},
+  title     = {An Analysis and Survey of the Development of Mutation Testing},
+  journal   = {IEEE Transactions on Software Engineering (TSE)},
+  volume    = {37},
+  number    = {5},
+  pages     = {649--678},
+  year      = {2011},
+  doi       = {10.1109/TSE.2010.62}
+}
+
+@article{segura2016metamorphic,
+  author    = {Sergio Segura and Gordon Fraser and Ana B. S{\'a}nchez and Antonio Ruiz-Cort{\'e}s},
+  title     = {A Survey on Metamorphic Testing},
+  journal   = {IEEE Transactions on Software Engineering (TSE)},
+  volume    = {42},
+  number    = {9},
+  pages     = {805--824},
+  year      = {2016},
+  doi       = {10.1109/TSE.2016.2532875}
+}
+#+end_src
