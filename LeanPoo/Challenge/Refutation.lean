@@ -29,8 +29,6 @@ import LeanPoo.Challenge.Contract
 import LeanPoo.Challenge.SurfaceModel
 import LeanPoo.Business.Projection
 import LeanPoo.Verification.ConformanceModel
-import LeanPoo.Quint.Bridge
-import LeanPoo.Quint.Orchestrator
 
 namespace LeanPoo.Challenge
 
@@ -38,8 +36,6 @@ open Lean (Json)
 open LeanPoo.Business
 open LeanPoo.Verification
 open LeanPoo.Quint
-open LeanPoo.Quint.Bridge
-open LeanPoo.Quint.Orchestrator
 
 /-! ## 1. Unified Open Challenge Target -/
 
@@ -167,42 +163,6 @@ instance : Lean.ToJson QuintExecutionReceipt where
         ("findingCount", Lean.toJson r.findingCount),
         ("mutantsTotal", Lean.toJson r.mutantsTotal),
         ("mutantsKilled", Lean.toJson r.mutantsKilled) ]
-
-/-- Construct a `QuintExecutionReceipt` directly from a live Zero-CLI
-`BridgeAuditReport`. -/
-def QuintExecutionReceipt.ofBridgeAudit
-    (rep : BridgeAuditReport)
-    (backend : String := "zero-cli-rust")
-    (stepsPerSample : Nat := 0)
-    (mutantsTotal : Nat := 0)
-    (mutantsKilled : Nat := 0) : QuintExecutionReceipt :=
-  { moduleName := rep.moduleName
-    backend := backend
-    samplesExecuted := rep.samples
-    stepsPerSample := stepsPerSample
-    status := rep.simStatus
-    findingCount := rep.findings.length
-    mutantsTotal := mutantsTotal
-    mutantsKilled := mutantsKilled }
-
-/-- Construct a `QuintExecutionReceipt` directly from a multi-backend
-`OrchestrationReport`. -/
-def QuintExecutionReceipt.ofOrchestration
-    (rep : OrchestrationReport)
-    (mutantsTotal : Nat := 0)
-    (mutantsKilled : Nat := 0) : QuintExecutionReceipt :=
-  let totalSamples := rep.outcomes.foldl (fun acc o => acc + o.samples) 0
-  let maxSteps := rep.plan.stages.foldl (fun acc st => max acc st.maxSteps) 0
-  let backendSummary :=
-    String.intercalate "+" (rep.outcomes.map fun o => o.backend.asString)
-  { moduleName := rep.moduleName
-    backend := if backendSummary.isEmpty then "orchestrator" else backendSummary
-    samplesExecuted := totalSamples
-    stepsPerSample := maxSteps
-    status := rep.finalStatus
-    findingCount := rep.findings.length
-    mutantsTotal := mutantsTotal
-    mutantsKilled := mutantsKilled }
 
 /-- Domain-agnostic, open target bundle challenged by a `Pipeline`.
 Callers may also attach arbitrary domain-specific data in `metadata` or custom

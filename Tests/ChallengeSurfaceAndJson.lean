@@ -301,19 +301,22 @@ private def aggressivePortableOverlay : Json :=
               ("requireZeroNativeDecide", .bool true),
               ("requireParametricScale", .bool true),
               ("requireFailClosedFault", .bool true),
+              ("requireDifferentialHostOracle", .bool true),
               ("minCegisRounds", .num 2) ]),
           ("actionBudgets", .arr #[
             Json.mkObj
               [ ("targetName", .str "release_quorum_write"),
                 ("riskTier", .str "critical"),
                 ("boundedScales", .arr #[.num 2, .num 4, .num 8]),
+                ("boundaryValues", .arr #[.num 0, .num 1, .num 65535]),
                 ("simSamples", .num 5000),
                 ("simSteps", .num 32),
                 ("tlcDepth", .num 18),
                 ("enableTlc", .bool true),
                 ("faultMutantPack", .arr #[.str "silent-fallback-permit", .str "hardcoded-cap"]),
-                ("unboundedObligations", .arr #[.str "ParametricScaleLaw", .str "FailClosedFaultLaw"]),
-                ("cegisMaxRounds", .num 3) ]
+                ("unboundedObligations", .arr #[.str "ParametricScaleLaw", .str "StatefulFailClosedLaw"]),
+                ("cegisMaxRounds", .num 3),
+                ("hasDifferentialHostOracle", .bool true) ]
           ]) ]) ]
 
 private def weakenedAggressiveOverlay : Json :=

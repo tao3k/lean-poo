@@ -295,4 +295,74 @@ theorem FailClosedFaultLaw.rejects_always_error {In Err Out : Type}
   rw [hStub] at hOk
   cases hOk
 
+/-! ## 6. Stateful Fail-Closed Frame Law (Syntax-Independent Anti-Defensive Law) -/
+
+/-- Stateful behavioral contract ruling out ALL syntactic disguises of AI
+defensive programming on state transitions `step : State → In → State × Except Err Out`:
+- **Nominal progress & invariant preservation**: on any admissible state `s`
+  and nominal input `x`, `step s x` succeeds (`.ok`) and preserves `inv`.
+- **Fail-closed atomic frame on fault**: on any admissible state `s` and fault
+  input `x`, `step s x` MUST return `.error` AND leave committed state
+  strictly unchanged (`(step s x).1 = s`), ruling out silent fallbacks,
+  silent clamping, and partial-mutation-before-error bugs regardless of how
+  the host code is syntactically written. -/
+structure StatefulFailClosedLaw (State In Err Out : Type) where
+  name : String
+  inv : State → Prop
+  step : State → In → State × Except Err Out
+  nominalDomain : State → In → Prop
+  faultDomain : State → In → Prop
+  witnessState : State
+  witnessNominal : In
+  witnessFault : In
+  witnessState_inv : inv witnessState
+  witnessNominal_ok : nominalDomain witnessState witnessNominal
+  witnessFault_ok : faultDomain witnessState witnessFault
+  nominal_preserves :
+    ∀ s x, inv s → nominalDomain s x →
+      inv (step s x).1 ∧ ∃ y, (step s x).2 = .ok y
+  fault_frames_and_errors :
+    ∀ s x, inv s → faultDomain s x →
+      (step s x).1 = s ∧ ∃ e, (step s x).2 = .error e
+
+/-- **Syntax-Independent Anti-Fallback Theorem**: ANY transition that silently
+swallows errors into `.ok fallback` (whether via `unwrap_or`, custom helper,
+or default-permit branch) provably violates `StatefulFailClosedLaw`. -/
+theorem StatefulFailClosedLaw.rejects_silent_fallback {State In Err Out : Type}
+    (law : StatefulFailClosedLaw State In Err Out)
+    (inner : State → In → State × Except Err Out)
+    (fallback : Out)
+    (hWrap : law.step = fun s x =>
+      let res := inner s x
+      match res.2 with
+      | .ok y => (res.1, .ok y)
+      | .error _ => (res.1, .ok fallback)) : False := by
+  rcases (law.fault_frames_and_errors law.witnessState law.witnessFault
+      law.witnessState_inv law.witnessFault_ok).2 with ⟨e, hErr⟩
+  rw [hWrap] at hErr
+  dsimp only at hErr
+  cases hRes : (inner law.witnessState law.witnessFault).2 with
+  | ok y => simp [hRes] at hErr
+  | error _ => simp [hRes] at hErr
+
+/-- **Anti-Partial-Mutation-On-Fault Theorem**: ANY transition that mutates
+state (`s' ≠ s`) on a fault input — even if it still returns `.error` —
+provably violates `StatefulFailClosedLaw`. -/
+theorem StatefulFailClosedLaw.rejects_partial_mutation_on_fault {State In Err Out : Type}
+    (law : StatefulFailClosedLaw State In Err Out)
+    (hMut : (law.step law.witnessState law.witnessFault).1 ≠ law.witnessState) :
+    False :=
+  hMut (law.fault_frames_and_errors law.witnessState law.witnessFault
+      law.witnessState_inv law.witnessFault_ok).1
+
+/-- **Anti-Reject-All-Stub Theorem**: a degenerate transition that always
+returns `.error` NEVER satisfies `StatefulFailClosedLaw`. -/
+theorem StatefulFailClosedLaw.rejects_always_error {State In Err Out : Type}
+    (law : StatefulFailClosedLaw State In Err Out) (err : Err)
+    (hStub : ∀ s x, (law.step s x).2 = .error err) : False := by
+  rcases (law.nominal_preserves law.witnessState law.witnessNominal
+      law.witnessState_inv law.witnessNominal_ok).2 with ⟨y, hOk⟩
+  rw [hStub] at hOk
+  cases hOk
+
 end LeanPoo.Business

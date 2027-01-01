@@ -467,4 +467,163 @@ def failClosedFault {Target : Type} (stageName : String)
       sealed := true
       run := fun _ _ => evalFailClosedFault bundle }
 
+/-! ## 6. Syntax-Independent Black-Box Behavioral Contract Challenge -/
+
+/-- One observable fault-frame execution vector produced by running an opaque
+candidate implementation (Lean model, FFI call, or real compiled Rust/C/Scheme
+binary) on a fault input: requires BOTH `.error` return AND unchanged state. -/
+structure BehavioralFaultVector where
+  label : String
+  returnedError : Bool
+  stateUnchanged : Bool
+  deriving DecidableEq, Repr
+
+def BehavioralFaultVector.passes (v : BehavioralFaultVector) : Bool :=
+  v.returnedError && v.stateUnchanged
+
+/-- One observable nominal execution vector verifying non-degenerate progress,
+specification output agreement, and post-state invariant preservation. -/
+structure BehavioralNominalVector where
+  label : String
+  returnedError : Bool
+  outputMatchesSpec : Bool
+  invariantPreserved : Bool
+  deriving DecidableEq, Repr
+
+def BehavioralNominalVector.passes (v : BehavioralNominalVector) : Bool :=
+  !v.returnedError && v.outputMatchesSpec && v.invariantPreserved
+
+/-- Complete syntax-independent black-box behavioral contract bundle uniting:
+1. Multi-scale parametric sensitivity (`scaleSamples` — catches ANY hardcoding),
+2. Stateful fail-closed fault frame (`faultVectors` — catches ANY defensive
+   fallback, clamping, or partial mutation regardless of syntax),
+3. Nominal progress & spec equivalence (`nominalVectors` — catches degenerate
+   reject-all stubs & behavioral drift),
+4. 3-class anti-translator mutant kill (`hardcodeMutantKilled`,
+   `silentFallbackMutantKilled`, `partialMutationMutantKilled`). -/
+structure BehavioralContractBundle where
+  contractName : String
+  scaleSamples : List ParametricScaleSample
+  faultVectors : List BehavioralFaultVector
+  nominalVectors : List BehavioralNominalVector
+  hardcodeMutantKilled : Bool
+  silentFallbackMutantKilled : Bool
+  partialMutationMutantKilled : Bool
+  deriving DecidableEq, Repr
+
+/-- Fail-closed evaluator for syntax-independent behavioral contracts. -/
+def evalBehavioralContract (b : BehavioralContractBundle) : Verdict :=
+  if b.scaleSamples.isEmpty || !b.scaleSamples.any (fun s => s.specDistinguishes) then
+    .vacuous s!"behavioral contract '{b.contractName}' requires at least one config-distinguishing scale sample"
+  else if b.faultVectors.isEmpty || b.nominalVectors.isEmpty then
+    .vacuous s!"behavioral contract '{b.contractName}' requires non-empty fault and nominal vectors"
+  else
+    match b.scaleSamples.find? fun s => !s.passes with
+    | some bad =>
+        .refuted s!"behavioral-hardcode-or-scale:{b.contractName}"
+          (Json.mkObj
+            [ ("vector", .str bad.label),
+              ("cfgLow", .str bad.cfgLowLabel),
+              ("cfgHigh", .str bad.cfgHighLabel),
+              ("implVariesWithCfg", .bool bad.implVariesWithCfg) ])
+    | none =>
+      match b.faultVectors.find? fun v => !v.passes with
+      | some bad =>
+          .refuted
+            (if !bad.returnedError then s!"behavioral-defensive-fallback:{b.contractName}"
+             else s!"behavioral-partial-mutation-on-fault:{b.contractName}")
+            (Json.mkObj
+              [ ("vector", .str bad.label),
+                ("returnedError", .bool bad.returnedError),
+                ("stateUnchanged", .bool bad.stateUnchanged) ])
+      | none =>
+        match b.nominalVectors.find? fun v => !v.passes with
+        | some bad =>
+            .refuted s!"behavioral-nominal-drift:{b.contractName}"
+              (Json.mkObj
+                [ ("vector", .str bad.label),
+                  ("returnedError", .bool bad.returnedError),
+                  ("outputMatchesSpec", .bool bad.outputMatchesSpec),
+                  ("invariantPreserved", .bool bad.invariantPreserved) ])
+        | none =>
+          if !b.hardcodeMutantKilled || !b.silentFallbackMutantKilled || !b.partialMutationMutantKilled then
+            .translatorTrap
+              s!"behavioral contract '{b.contractName}' must kill hardcode, silent-fallback, and partial-mutation mutants"
+              [s!"{b.contractName}:incomplete-behavioral-mutant-kill"]
+          else
+            .passed (Json.mkObj
+              [ ("contract", .str b.contractName),
+                ("scaleSamples", Lean.toJson b.scaleSamples.length),
+                ("faultVectors", Lean.toJson b.faultVectors.length),
+                ("nominalVectors", Lean.toJson b.nominalVectors.length),
+                ("allThreeMutantClassesKilled", .bool true) ])
+
+/-- **Kernel Soundness Theorem**: passing `evalBehavioralContract` guarantees
+non-vacuous multi-scale, fault, and nominal coverage, zero hardcoding, zero
+silent fallbacks, zero partial fault mutations, and all 3 anti-translator
+mutant classes killed. -/
+theorem evalBehavioralContract_sound (b : BehavioralContractBundle)
+    (hPass : (evalBehavioralContract b).isPassed = true) :
+    (∀ s ∈ b.scaleSamples, s.passes = true) ∧
+      (∀ v ∈ b.faultVectors, v.returnedError = true ∧ v.stateUnchanged = true) ∧
+      (∀ v ∈ b.nominalVectors, v.returnedError = false ∧ v.outputMatchesSpec = true ∧ v.invariantPreserved = true) ∧
+      b.hardcodeMutantKilled = true ∧
+      b.silentFallbackMutantKilled = true ∧
+      b.partialMutationMutantKilled = true := by
+  unfold evalBehavioralContract at hPass
+  split at hPass
+  · simp [Verdict.isPassed] at hPass
+  · split at hPass
+    · simp [Verdict.isPassed] at hPass
+    · cases hS : b.scaleSamples.find? (fun s => !s.passes) with
+      | some _ => simp [hS, Verdict.isPassed] at hPass
+      | none =>
+        simp only [hS] at hPass
+        cases hF : b.faultVectors.find? (fun v => !v.passes) with
+        | some _ => simp [hF, Verdict.isPassed] at hPass
+        | none =>
+          simp only [hF] at hPass
+          cases hN : b.nominalVectors.find? (fun v => !v.passes) with
+          | some _ => simp [hN, Verdict.isPassed] at hPass
+          | none =>
+            simp only [hN] at hPass
+            cases hM1 : b.hardcodeMutantKilled <;>
+              cases hM2 : b.silentFallbackMutantKilled <;>
+              cases hM3 : b.partialMutationMutantKilled <;>
+              simp [hM1, hM2, hM3, Verdict.isPassed] at hPass ⊢
+            refine ⟨?_, ?_, ?_⟩
+            · intro s hMem
+              have hFalse := List.find?_eq_none.mp hS s hMem
+              cases hP : s.passes
+              · simp [hP] at hFalse
+              · rfl
+            · intro v hMem
+              have hFalse := List.find?_eq_none.mp hF v hMem
+              cases hP : v.passes with
+              | false => simp [hP] at hFalse
+              | true =>
+                unfold BehavioralFaultVector.passes at hP
+                exact Bool.and_eq_true_iff.mp hP
+            · intro v hMem
+              have hFalse := List.find?_eq_none.mp hN v hMem
+              cases hP : v.passes with
+              | false => simp [hP] at hFalse
+              | true =>
+                unfold BehavioralNominalVector.passes at hP
+                rcases Bool.and_eq_true_iff.mp hP with ⟨hLeft, hInv⟩
+                rcases Bool.and_eq_true_iff.mp hLeft with ⟨hNoErr, hMatch⟩
+                have hErrFalse : v.returnedError = false := by
+                  cases hE : v.returnedError <;> simp [hE] at hNoErr ⊢
+                exact ⟨hErrFalse, hMatch, hInv⟩
+
+/-- Open POO prototype adding a syntax-independent black-box behavioral
+contract stage. -/
+def behavioralContract {Target : Type} (stageName : String)
+    (bundle : BehavioralContractBundle) : Mixin Target :=
+  addStage
+    { name := stageName
+      category := "behavioral-contract"
+      sealed := true
+      run := fun _ _ => evalBehavioralContract bundle }
+
 end LeanPoo.Challenge

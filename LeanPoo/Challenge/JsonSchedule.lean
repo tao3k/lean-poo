@@ -204,17 +204,19 @@ structure UnboundedObligationFloor where
   requireZeroNativeDecide : Bool := true
   requireParametricScale : Bool := true
   requireFailClosedFault : Bool := true
+  requireDifferentialHostOracle : Bool := false
   minCegisRounds : Nat := 1
   deriving DecidableEq, Repr
 
 /-- Per-action / per-invariant fine-grained aggressive verification budget
-spanning bounded Quint sweeps (`boundedScales`, `simSamples`, `tlcDepth`,
-`faultMutantPack`) and unbounded Lean proof obligations (`unboundedObligations`,
-`cegisMaxRounds`). -/
+spanning bounded Quint sweeps (`boundedScales`, `boundaryValues`, `simSamples`,
+`tlcDepth`, `faultMutantPack`) and unbounded Lean proof obligations
+(`unboundedObligations`, `cegisMaxRounds`, `hasDifferentialHostOracle`). -/
 structure AggressiveActionBudget where
   targetName : String
   riskTier : String := "high"
   boundedScales : List Nat
+  boundaryValues : List Nat := []
   simSamples : Nat
   simSteps : Nat
   tlcDepth : Nat := 12
@@ -223,6 +225,7 @@ structure AggressiveActionBudget where
   faultMutantPack : List String := []
   unboundedObligations : List String := []
   cegisMaxRounds : Nat := 2
+  hasDifferentialHostOracle : Bool := false
   deriving DecidableEq, Repr
 
 /-- Complete portable aggressive verification profile resolved from an
@@ -254,6 +257,16 @@ private def parseBoundedFloorE (j : Json) (ctx : String) : Except String Bounded
       let requireItfKernelReplay ← optBoolE obj "requireItfKernelReplay" s!"{ctx}.boundedFloor" true
       .ok { minSimSamples, minSimSteps, minScalePoints, requireItfKernelReplay }
 
+private def optNatListE (j : Json) (k ctx : String) : Except String (List Nat) :=
+  match j.getObjVal? k with
+  | .error _ => .ok []
+  | .ok (.arr xs) =>
+      xs.toList.mapM fun v =>
+        match jNatOfJson? v with
+        | some n => .ok n
+        | none => .error s!"{ctx}: '{k}' elements must be non-negative integers"
+  | .ok _ => .error s!"{ctx}: '{k}' must be a non-negative integer array"
+
 private def parseUnboundedFloorE (j : Json) (ctx : String) : Except String UnboundedObligationFloor :=
   match j.getObjVal? "unboundedFloor" with
   | .error _ => .ok {}
@@ -262,14 +275,16 @@ private def parseUnboundedFloorE (j : Json) (ctx : String) : Except String Unbou
       let requireZeroNativeDecide ← optBoolE obj "requireZeroNativeDecide" s!"{ctx}.unboundedFloor" true
       let requireParametricScale ← optBoolE obj "requireParametricScale" s!"{ctx}.unboundedFloor" true
       let requireFailClosedFault ← optBoolE obj "requireFailClosedFault" s!"{ctx}.unboundedFloor" true
+      let requireDifferentialHostOracle ← optBoolE obj "requireDifferentialHostOracle" s!"{ctx}.unboundedFloor" false
       let minCegisRounds ← optNatE obj "minCegisRounds" s!"{ctx}.unboundedFloor" 1
       .ok { requireZeroSorry, requireZeroNativeDecide, requireParametricScale,
-            requireFailClosedFault, minCegisRounds }
+            requireFailClosedFault, requireDifferentialHostOracle, minCegisRounds }
 
 private def parseActionBudgetE (j : Json) (ctx : String) : Except String AggressiveActionBudget := do
   let targetName ← reqStrE j "targetName" ctx
   let riskTier ← optStrE j "riskTier" ctx "high"
   let boundedScales ← natListE j "boundedScales" ctx
+  let boundaryValues ← optNatListE j "boundaryValues" ctx
   let simSamples ← optNatE j "simSamples" ctx 0
   let simSteps ← optNatE j "simSteps" ctx 0
   let tlcDepth ← optNatE j "tlcDepth" ctx 12
@@ -278,8 +293,10 @@ private def parseActionBudgetE (j : Json) (ctx : String) : Except String Aggress
   let faultMutantPack ← strListE j "faultMutantPack" ctx false
   let unboundedObligations ← strListE j "unboundedObligations" ctx false
   let cegisMaxRounds ← optNatE j "cegisMaxRounds" ctx 2
-  .ok { targetName, riskTier, boundedScales, simSamples, simSteps, tlcDepth,
-        enableTlc, enableApalache, faultMutantPack, unboundedObligations, cegisMaxRounds }
+  let hasDifferentialHostOracle ← optBoolE j "hasDifferentialHostOracle" ctx false
+  .ok { targetName, riskTier, boundedScales, boundaryValues, simSamples, simSteps, tlcDepth,
+        enableTlc, enableApalache, faultMutantPack, unboundedObligations, cegisMaxRounds,
+        hasDifferentialHostOracle }
 
 /-- Predicate characterizing whether one per-action aggressive budget satisfies
 both bounded and unbounded floors. -/
@@ -291,7 +308,8 @@ def AggressiveActionBudget.meetsFloors
     decide (bf.minScalePoints ≤ b.boundedScales.length) &&
     decide (uf.minCegisRounds ≤ b.cegisMaxRounds) &&
     !b.unboundedObligations.isEmpty &&
-    (!uf.requireFailClosedFault || !b.faultMutantPack.isEmpty)
+    (!uf.requireFailClosedFault || !b.faultMutantPack.isEmpty) &&
+    (!uf.requireDifferentialHostOracle || b.hasDifferentialHostOracle)
 
 /-- Serialize a validated `PortableAggressiveProfile` into a deterministic
 execution plan JSON bridging bounded Quint runs and unbounded Lean checks. -/
@@ -313,6 +331,7 @@ def PortableAggressiveProfile.toPlanJson (p : PortableAggressiveProfile) : Json 
           [ ("targetName", .str b.targetName),
             ("riskTier", .str b.riskTier),
             ("boundedScales", Lean.toJson b.boundedScales),
+            ("boundaryValues", Lean.toJson b.boundaryValues),
             ("simSamples", Lean.toJson b.simSamples),
             ("simSteps", Lean.toJson b.simSteps),
             ("tlcDepth", Lean.toJson b.tlcDepth),
@@ -320,7 +339,8 @@ def PortableAggressiveProfile.toPlanJson (p : PortableAggressiveProfile) : Json 
             ("enableApalache", .bool b.enableApalache),
             ("faultMutantPack", Lean.toJson b.faultMutantPack),
             ("unboundedObligations", Lean.toJson b.unboundedObligations),
-            ("cegisMaxRounds", Lean.toJson b.cegisMaxRounds) ]).toArray) ]
+            ("cegisMaxRounds", Lean.toJson b.cegisMaxRounds),
+            ("hasDifferentialHostOracle", .bool b.hasDifferentialHostOracle) ]).toArray) ]
 
 /-- Fail-closed parser and floor validator for fine-grained portable aggressive
 JSON-POO profiles. Rejects disabled kernel hygiene (`requireZeroSorry = false`

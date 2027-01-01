@@ -220,20 +220,110 @@ theorem cleanFaultBundle_passes :
 theorem defensiveFallbackBundle_refuted :
     (evalFailClosedFault defensiveFallbackBundle).statusTag = "refuted" := rfl
 
+/-! ## 6. Stateful Fail-Closed Frame Law & Black-Box Behavioral Contract -/
+
+structure QuotaLedger where
+  used : Nat
+  limit : Nat
+  deriving DecidableEq, Repr
+
+def cleanLedgerStep (s : QuotaLedger) (req : Nat) : QuotaLedger × Except String Nat :=
+  if req = 0 || s.used + req > s.limit then
+    (s, .error "rejected")
+  else
+    ({ s with used := s.used + req }, .ok (s.used + req))
+
+def ledgerStatefulLaw : StatefulFailClosedLaw QuotaLedger Nat String Nat where
+  name := "quota-ledger-atomic-fail-closed"
+  inv := fun s => s.used ≤ s.limit
+  step := cleanLedgerStep
+  nominalDomain := fun s req => 0 < req ∧ s.used + req ≤ s.limit
+  faultDomain := fun s req => req = 0 ∨ s.used + req > s.limit
+  witnessState := { used := 10, limit := 100 }
+  witnessNominal := 25
+  witnessFault := 95
+  witnessState_inv := by decide
+  witnessNominal_ok := by decide
+  witnessFault_ok := by decide
+  nominal_preserves := by
+    intro s req _ hNom
+    have hCond : (req = 0 || decide (s.used + req > s.limit)) = false := by
+      have h1 : req ≠ 0 := by omega
+      have h2 : ¬ (s.used + req > s.limit) := by omega
+      simp [h1, h2]
+    unfold cleanLedgerStep
+    simp only [hCond, Bool.false_eq_true, ↓reduceIte]
+    exact ⟨hNom.2, s.used + req, rfl⟩
+  fault_frames_and_errors := by
+    intro s req _ hFault
+    unfold cleanLedgerStep
+    have hEq : (if req = 0 || s.used + req > s.limit then
+        (s, Except.error "rejected")
+      else
+        ({ s with used := s.used + req }, Except.ok (s.used + req))) = (s, Except.error "rejected") := by
+      split
+      · rfl
+      · rename_i hNot
+        rcases hFault with h0 | hGt
+        · exact False.elim (hNot (by simp [h0]))
+        · exact False.elim (hNot (by simp [hGt]))
+    rw [hEq]
+    exact ⟨rfl, "rejected", rfl⟩
+
+def cleanBehavioralBundle : BehavioralContractBundle where
+  contractName := "quota-ledger-blackbox"
+  scaleSamples :=
+    [ { label := "scale-100-vs-1000"
+        cfgLowLabel := "limit=100"
+        cfgHighLabel := "limit=1000"
+        invariantLowHolds := true
+        invariantHighHolds := true
+        specDistinguishes := true
+        implMatchesLow := true
+        implMatchesHigh := true
+        implVariesWithCfg := true } ]
+  faultVectors :=
+    [ { label := "fault-overflow-atomic", returnedError := true, stateUnchanged := true },
+      { label := "fault-zero-req-atomic", returnedError := true, stateUnchanged := true } ]
+  nominalVectors :=
+    [ { label := "nominal-req-25", returnedError := false, outputMatchesSpec := true, invariantPreserved := true } ]
+  hardcodeMutantKilled := true
+  silentFallbackMutantKilled := true
+  partialMutationMutantKilled := true
+
+theorem cleanBehavioralBundle_passes :
+    (evalBehavioralContract cleanBehavioralBundle).isPassed = true := rfl
+
+theorem partialMutationFault_refuted :
+    (evalBehavioralContract
+      { cleanBehavioralBundle with
+        faultVectors := [{ label := "mutated-before-error", returnedError := true, stateUnchanged := false }] }).statusTag =
+      "refuted" := rfl
+
+theorem missingPartialMutant_translatorTrap :
+    (evalBehavioralContract
+      { cleanBehavioralBundle with partialMutationMutantKilled := false }).statusTag =
+      "translator-trap" := rfl
+
 #print axioms gcPoolIsolationLaw
 #print axioms gcDualSidedLaw
 #print axioms quotaScaleLaw
 #print axioms strictParserFailClosedLaw
+#print axioms ledgerStatefulLaw
 #print axioms PoolIsolationLaw.zero_cross_pool_bloat
 #print axioms DualSidedGateLaw.rejects_always_storm
 #print axioms PhaseObligationMatrix.missingCells_nil_iff
 #print axioms ParametricScaleLaw.rejects_constant_hardcode
 #print axioms FailClosedFaultLaw.rejects_silent_fallback
 #print axioms FailClosedFaultLaw.rejects_always_error
+#print axioms StatefulFailClosedLaw.rejects_silent_fallback
+#print axioms StatefulFailClosedLaw.rejects_partial_mutation_on_fault
+#print axioms StatefulFailClosedLaw.rejects_always_error
 #print axioms evalPoolIsolationSamples_passed_iff
 #print axioms evalDualSidedGate_requires_both_mutants
 #print axioms evalPhaseBarrierMatrix_enforces_all
 #print axioms evalParametricScale_sound
 #print axioms evalFailClosedFault_sound
+#print axioms evalBehavioralContract_sound
 
 end Tests.ChallengeQuantitative

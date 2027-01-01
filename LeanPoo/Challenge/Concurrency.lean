@@ -31,6 +31,7 @@
 import LeanPoo.Challenge.Audit
 import LeanPoo.Business.Concurrency
 import LeanPoo.Quint.Bridge
+import LeanPoo.Quint.Orchestrator
 
 namespace LeanPoo.Challenge
 
@@ -632,6 +633,43 @@ def concurrencyRegistry : PrototypeRegistry Target :=
     ("pareto-envelope", paretoEnvelopeFromMetadata) ]
 
 /-! ## 6. Live Zero-CLI Quint Rust FFI Execution Bridge for Concurrency Models -/
+
+/-- Construct a `QuintExecutionReceipt` directly from a live Zero-CLI
+`BridgeAuditReport` (kept out of pure kernel `Refutation.lean` so pure proof
+consumers do not pull Quint IO/Loader modules). -/
+def QuintExecutionReceipt.ofBridgeAudit
+    (rep : LeanPoo.Quint.Bridge.BridgeAuditReport)
+    (backend : String := "zero-cli-rust")
+    (stepsPerSample : Nat := 0)
+    (mutantsTotal : Nat := 0)
+    (mutantsKilled : Nat := 0) : QuintExecutionReceipt :=
+  { moduleName := rep.moduleName
+    backend := backend
+    samplesExecuted := rep.samples
+    stepsPerSample := stepsPerSample
+    status := rep.simStatus
+    findingCount := rep.findings.length
+    mutantsTotal := mutantsTotal
+    mutantsKilled := mutantsKilled }
+
+/-- Construct a `QuintExecutionReceipt` directly from a multi-backend
+`OrchestrationReport`. -/
+def QuintExecutionReceipt.ofOrchestration
+    (rep : LeanPoo.Quint.Orchestrator.OrchestrationReport)
+    (mutantsTotal : Nat := 0)
+    (mutantsKilled : Nat := 0) : QuintExecutionReceipt :=
+  let totalSamples := rep.outcomes.foldl (fun acc o => acc + o.samples) 0
+  let maxSteps := rep.plan.stages.foldl (fun acc st => max acc st.maxSteps) 0
+  let backendSummary :=
+    String.intercalate "+" (rep.outcomes.map fun o => o.backend.asString)
+  { moduleName := rep.moduleName
+    backend := if backendSummary.isEmpty then "orchestrator" else backendSummary
+    samplesExecuted := totalSamples
+    stepsPerSample := maxSteps
+    status := rep.finalStatus
+    findingCount := rep.findings.length
+    mutantsTotal := mutantsTotal
+    mutantsKilled := mutantsKilled }
 
 /-- Run any compiled positive `QntSpec` plus its derived red-team mutant suite
 in-memory through `LeanPoo.Quint.Bridge` (Zero-CLI Rust `quint_evaluator` FFI

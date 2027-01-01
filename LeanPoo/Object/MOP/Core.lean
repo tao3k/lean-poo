@@ -1,5 +1,4 @@
 import LeanPoo.Object.MOP.Generic
-import LeanPoo.Object.C3
 import LeanPoo.Object.MultimethodCombination
 import LeanPoo.Object.DispatchTable
 
@@ -20,10 +19,9 @@ namespace LeanPoo.Object
 universe u v
 
 /-! ## 1. Lean 4 Typeclass Bridge for C4 Dispatch (`C4Dispatch`) -/
-/- `class C4Dispatch` lives in `LeanPoo.Object.Instantiation` (re-exported here). -/
-
-instance {Key : Type} {Value : Key → Type} : C4Dispatch (Plan Key Value) where
-  precedence p := p.precedence
+/- `class C4Dispatch` lives in `LeanPoo.Object.Instantiation` (re-exported here);
+   `C4Dispatch (Plan Key Value)` and `C4Dispatch (Memoized Key Value)` live in
+   `LeanPoo.Object.Definition` alongside `Plan`/`Memoized` construction. -/
 
 /-! ## 2. Native Record-Prototype Mixin Composition (`derive_dictionary`) -/
 
