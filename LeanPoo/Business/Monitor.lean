@@ -209,6 +209,79 @@ theorem RuntimeMonitor.validateTrace_preserves_inv {State Effect : Type} [Decida
     spec.protocol.inv (steps.foldl (fun _ p => p.2) s0) :=
   spec.trace_sound hInit (m.validateTrace_sound s0 steps hVal)
 
+private theorem authorizedTrace_nil_eq {S : EffectSystem} :
+    ∀ {s0 s1 : S.State}, AuthorizedTrace S s0 [] s1 → s1 = s0
+  | _, _, .nil _ => rfl
+
+/-- Validate a partial-observation execution log `List (Effect × Obs)` against
+a certified `RuntimeMonitor`: each step executes `m.step cur e` and checks only
+that the observable projection `obs nextState` matches the logged observation,
+without requiring full internal state snapshots in production logs. -/
+def RuntimeMonitor.validateObservedTrace {State Effect Obs : Type} [DecidableEq Obs]
+    {spec : BusinessSpec State Effect}
+    (m : RuntimeMonitor spec) (obs : State → Obs) (s0 : State) :
+    List (Effect × Obs) → Bool
+  | [] => true
+  | (e, expectedObs) :: rest =>
+      match m.step s0 e with
+      | none => false
+      | some s1 => (obs s1 == expectedObs) && m.validateObservedTrace obs s1 rest
+
+/-- **Partial-Observation Trace Validation Soundness**: whenever
+`validateObservedTrace obs s0 steps = true`, there exists a full kernel
+`AuthorizedTrace` of `spec` matching the logged effect sequence whose final
+state matches the final logged observation. -/
+theorem RuntimeMonitor.validateObservedTrace_sound {State Effect Obs : Type} [DecidableEq Obs]
+    {spec : BusinessSpec State Effect} (m : RuntimeMonitor spec) (obs : State → Obs) :
+    ∀ (s0 : State) (steps : List (Effect × Obs)),
+      m.validateObservedTrace obs s0 steps = true →
+      ∃ sFinal,
+        AuthorizedTrace spec.protocol.toEffectSystem s0 (steps.map Prod.fst) sFinal ∧
+        (∀ last, steps.getLast? = some last → obs sFinal = last.2)
+  | s0, [], _ =>
+      ⟨s0, AuthorizedTrace.nil (S := spec.protocol.toEffectSystem) s0, fun _ h => nomatch h⟩
+  | s0, (e, expectedObs) :: rest, hVal => by
+      dsimp only [RuntimeMonitor.validateObservedTrace] at hVal
+      cases hStep : m.step s0 e with
+      | none =>
+          rw [hStep] at hVal
+          cases hVal
+      | some s1 =>
+          rw [hStep] at hVal
+          have ⟨hObsEq, hRest⟩ := Bool.and_eq_true _ _ |>.mp hVal
+          have hObs : obs s1 = expectedObs := beq_iff_eq.mp hObsEq
+          have ⟨hAuth, hTrans⟩ := m.step_sound hStep
+          rcases m.validateObservedTrace_sound obs s1 rest hRest with ⟨sFinal, hRestTr, hLast⟩
+          refine ⟨sFinal,
+            AuthorizedTrace.step (S := spec.protocol.toEffectSystem) hAuth hTrans hRestTr, ?_⟩
+          intro last hGetLast
+          cases rest with
+          | nil =>
+              have hEqFinal : sFinal = s1 := authorizedTrace_nil_eq hRestTr
+              have hEqLast : (e, expectedObs) = last := Option.some.inj hGetLast
+              subst hEqLast
+              rw [hEqFinal]
+              exact hObs
+          | cons hd tl =>
+              have hTailLast : (hd :: tl).getLast? = some last := hGetLast
+              exact hLast last hTailLast
+
+/-- Corollary: validating a partial-observation log from a valid initial state
+witnesses a full kernel `AuthorizedTrace` ending in a valid state matching the
+final logged observation. -/
+theorem RuntimeMonitor.validateObservedTrace_preserves_inv
+    {State Effect Obs : Type} [DecidableEq Obs]
+    {spec : BusinessSpec State Effect} (m : RuntimeMonitor spec) (obs : State → Obs)
+    (s0 : State) (steps : List (Effect × Obs))
+    (hInit : spec.protocol.inv s0)
+    (hVal : m.validateObservedTrace obs s0 steps = true) :
+    ∃ sFinal,
+      AuthorizedTrace spec.protocol.toEffectSystem s0 (steps.map Prod.fst) sFinal ∧
+      spec.protocol.inv sFinal ∧
+      (∀ last, steps.getLast? = some last → obs sFinal = last.2) := by
+  rcases m.validateObservedTrace_sound obs s0 steps hVal with ⟨sFinal, hTr, hLast⟩
+  exact ⟨sFinal, hTr, spec.trace_sound hInit hTr, hLast⟩
+
 /-! ## 4. Monotonic & Functorial Monitor Combinators -/
 
 /-- Lift a certified `RuntimeMonitor spec` through `withSealedGuard g` by

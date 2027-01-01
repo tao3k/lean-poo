@@ -6,15 +6,16 @@
 #+PROPERTY: header-args :eval no
 #+LANGUAGE: en
 
-[[file:composition-commutativity-and-conformance.org][← Track IV: Composition, Commutativity & Conformance]] · [[file:README.org][Paper Research Hub]]
+[[file:information-flow-progress-and-simulation.org][← Track V: Information Flow, Progress & Simulation]] · [[file:README.org][Paper Research Hub]]
 
 #+begin_quote
 *Verification Discipline:* Every entry below corresponds to an exact, verified
 peer-reviewed publication. Citation keys match section anchors across
 [[file:multi-party-and-concurrency-flaws.org][Track I]],
 [[file:defi-hyperproperties-and-policy-dsls.org][Track II]],
-[[file:solver-instability-and-reality-gap.org][Track III]], and
-[[file:composition-commutativity-and-conformance.org][Track IV]].
+[[file:solver-instability-and-reality-gap.org][Track III]],
+[[file:composition-commutativity-and-conformance.org][Track IV]], and
+[[file:information-flow-progress-and-simulation.org][Track V]].
 #+end_quote
 
 * Track I: Multi-Party Workflows, OAuth & Database Concurrency  :bib:track1:
@@ -309,5 +310,121 @@ peer-reviewed publication. Citation keys match section anchors across
   title     = {Veil: A Framework for Automated and Interactive Verification of Transition Systems},
   booktitle = {Proceedings of the 37th International Conference on Computer Aided Verification (CAV)},
   year      = {2025}
+}
+#+end_src
+
+* Track V: Information Flow, Constructive Progress & Simulation :bib:track5:
+:PROPERTIES:
+:CUSTOM_ID: bib-track5
+:END:
+
+#+NAME: bib:track5-entries
+#+CAPTION: Verified BibTeX entries for Track V (Non-Interference, Declassification, Liveness, Simulation Refinement & Foundational Testing)
+#+begin_src bibtex
+@inproceedings{pnueli1977temporal,
+  author    = {Amir Pnueli},
+  title     = {The Temporal Logic of Programs},
+  booktitle = {Proceedings of the 18th Annual IEEE Symposium on Foundations of Computer Science (FOCS)},
+  pages     = {46--57},
+  year      = {1977}
+}
+
+@inproceedings{goguen1982noninterference,
+  author    = {Joseph A. Goguen and Jos{\'e} Meseguer},
+  title     = {Security Policies and Security Models},
+  booktitle = {Proceedings of the 1982 IEEE Symposium on Security and Privacy (S\&P)},
+  pages     = {11--20},
+  year      = {1982}
+}
+
+@article{owicki1982liveness,
+  author    = {Susan Owicki and Leslie Lamport},
+  title     = {Proving Liveness Properties of Concurrent Programs},
+  journal   = {ACM Transactions on Programming Languages and Systems (TOPLAS)},
+  volume    = {4},
+  number    = {3},
+  pages     = {455--495},
+  year      = {1982}
+}
+
+@article{lynch1995simulations,
+  author    = {Nancy A. Lynch and Frits W. Vaandrager},
+  title     = {Forward and Backward Simulations. I. Untimed Systems},
+  journal   = {Information and Computation},
+  volume    = {121},
+  number    = {2},
+  pages     = {214--233},
+  year      = {1995}
+}
+
+@inproceedings{zdancewic2001robust,
+  author    = {Steve Zdancewic and Andrew C. Myers},
+  title     = {Robust Declassification},
+  booktitle = {Proceedings of the 14th IEEE Computer Security Foundations Workshop (CSFW)},
+  pages     = {15--23},
+  year      = {2001}
+}
+
+@article{sabelfeld2003infoflow,
+  author    = {Andrei Sabelfeld and Andrew C. Myers},
+  title     = {Language-Based Information-Flow Security},
+  journal   = {IEEE Journal on Selected Areas in Communications (JSAC)},
+  volume    = {21},
+  number    = {1},
+  pages     = {5--19},
+  year      = {2003}
+}
+
+@inproceedings{barthe2004selfcomp,
+  author    = {Gilles Barthe and Pedro R. D'Argenio and Tamara Rezk},
+  title     = {Secure Information Flow by Self-Composition},
+  booktitle = {Proceedings of the 17th IEEE Computer Security Foundations Workshop (CSFW)},
+  pages     = {100--114},
+  year      = {2004}
+}
+
+@article{sabelfeld2009declassification,
+  author    = {Andrei Sabelfeld and David Sands},
+  title     = {Declassification: Dimensions and Principles},
+  journal   = {Journal of Computer Security},
+  volume    = {17},
+  number    = {5},
+  pages     = {517--548},
+  year      = {2009}
+}
+
+@article{clarkson2010hyperproperties,
+  author    = {Michael R. Clarkson and Fred B. Schneider},
+  title     = {Hyperproperties},
+  journal   = {Journal of Computer Security},
+  volume    = {18},
+  number    = {6},
+  pages     = {1157--1210},
+  year      = {2010}
+}
+
+@inproceedings{paraskevopoulou2015quickchick,
+  author    = {Zoe Paraskevopoulou and C{\u{a}}t{\u{a}}lin Hri{\c{t}}cu and Maxime D{\'e}n{\`e}s and Leonidas Lampropoulos and Benjamin C. Pierce},
+  title     = {Foundational Property-Based Testing},
+  booktitle = {Proceedings of the 6th International Conference on Interactive Theorem Proving (ITP)},
+  pages     = {325--343},
+  year      = {2015}
+}
+
+@inproceedings{padon2016ivy,
+  author    = {Oded Padon and Kenneth L. McMillan and Aurojit Panda and Mooly Sagiv and Sharon Shoham},
+  title     = {Ivy: Safety Verification by Interactive Generalization},
+  booktitle = {Proceedings of the 37th ACM SIGPLAN Conference on Programming Language Design and Implementation (PLDI)},
+  pages     = {614--630},
+  year      = {2016}
+}
+
+@article{padon2018liveness,
+  author    = {Oded Padon and Jochen Hoenicke and Giuliano Losa and Andreas Podelski and Mooly Sagiv and Sharon Shoham},
+  title     = {Reducing Liveness to Safety in First-Order Logic},
+  journal   = {Proceedings of the ACM on Programming Languages (PACMPL)},
+  volume    = {2},
+  number    = {POPL},
+  year      = {2018}
 }
 #+end_src

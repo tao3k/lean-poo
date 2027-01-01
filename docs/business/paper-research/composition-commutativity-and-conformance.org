@@ -6,7 +6,7 @@
 #+PROPERTY: header-args :eval no
 #+LANGUAGE: en
 
-[[file:solver-instability-and-reality-gap.org][← Track III: Proof Stability & Reality Gap]] · [[file:README.org][Paper Research Hub]] · [[file:references.org][Next: Verified Bibliography →]]
+[[file:solver-instability-and-reality-gap.org][← Track III: Proof Stability & Reality Gap]] · [[file:README.org][Paper Research Hub]] · [[file:information-flow-progress-and-simulation.org][Next: Track V — Information Flow, Progress & Simulation →]]
 
 #+begin_quote
 *Problem-Space Scope:* Tracks I–III examined single-system semantic alignment,

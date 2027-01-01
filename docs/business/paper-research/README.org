@@ -14,24 +14,25 @@ ad-hoc keyword per paper or CVE. Instead, empirical vulnerabilities across
 industry and peer-reviewed literature define a *fundamental computer-science
 problem space* spanning security, programming languages, databases, distributed
 systems, and formal methods. This research suite maps that problem space into
-five orthogonal mathematical dimensions (extended with three compositional,
-commutativity, and runtime-conformance dimensions in Track IV), derives minimal
+five orthogonal mathematical dimensions (extended with compositional,
+commutativity, conformance, information-flow, liveness, and heterogeneous
+refinement dimensions across Tracks IV–V), derives minimal
 general algebraic abstractions (not domain-hardcoded features) for
 =LeanPoo.Business=, and documents the genuinely open research frontiers that
 remain active across academia and industry.
 #+end_quote
 
-* The Eight-Dimensional CS Problem Space                      :problem_space:
+* The Eleven-Dimensional CS Problem Space                     :problem_space:
 :PROPERTIES:
 :CUSTOM_ID: problem-space
 :SCOPE:     Academia (PL, Security, DB, Distributed Systems, FM) + Industry (Web/API, Payments, IAM, DeFi, Cloud)
-:CORPUS:    25+ peer-reviewed landmark papers (1975–2025) + industrial post-mortems & standards
+:CORPUS:    35+ peer-reviewed landmark papers (1975–2025) + industrial post-mortems & standards
 :END:
 
 Across web commerce, identity federation, database-backed APIs, cloud
 authorization, distributed storage, microservices, and decentralized finance,
 business-logic failures are not random implementation typos. They cluster into
-*eight fundamental computer-science dimensions*:
+*eleven fundamental computer-science dimensions*:
 
 1. *Dimension I — Cross-Boundary Semantic Alignment (Trust & Context)* ::
    When a single logical transaction spans multiple principals or administrative
@@ -69,6 +70,21 @@ business-logic failures are not random implementation typos. They cluster into
    Closing the specification–implementation gap requires executable suppression
    monitors and concrete log validators whose soundness is proved directly
    against the formal specification inside the same kernel.
+9. *Dimension IX — Information-Flow Security & Relational Non-Interference* ::
+   Single-trace slice isolation cannot catch implicit confidentiality leaks,
+   cross-tenant existence oracles, or unsafe declassification; end-to-end
+   isolation requires 2-trace relational non-interference grounded in local
+   unwinding conditions.
+10. *Dimension X — Constructive Liveness, Progress & Monotone Progression* ::
+    Over-constrained safety patches can silently deadlock escrows or disable
+    saga compensation; reliable workflows require monotone temporal projections
+    and explicit well-founded progress measures guaranteeing bounded-step
+    termination.
+11. *Dimension XI — Heterogeneous Stuttering Refinement & Partial Logs* ::
+    Concrete implementations introduce extra state fields and internal
+    stuttering steps while production logs record only projected observations;
+    abstract safety and hyperproperties must transfer across heterogeneous
+    simulations and validate against partial observation logs.
 
 * Modular Research Architecture                                   :index:nav:
 :PROPERTIES:
@@ -83,7 +99,8 @@ business-logic failures are not random implementation typos. They cluster into
 | 2 | [[file:defi-hyperproperties-and-policy-dsls.org][Track II: Hyperproperties, Quantitative Bounds & Policy Algebra]] | Dimensions III & IV (\(k\)-safety, composable economic extraction, alias-free & forbid-dominant policy DSLs) | Clarkson et al. (POST'14), Permenev et al. (S&P'20), Zhong et al. (CAV'20), Zhou et al. (S&P'23), Babel et al. (S&P'23), DeFiTainter (ISSTA'23), FlashSyn (ICSE'24), SmartInv (S&P'24), Cutler et al. (OOPSLA'24) | =TracePotentialBound= / =NonIncreasingPotential=, =TwoTraceProperty=, =SliceNonInterference=, =forbid_rule= (lattice complement) |
 | 3 | [[file:solver-instability-and-reality-gap.org][Track III: Proof Stability, Reality Gap & Multi-Engine Tooling]] | Dimension V (SMT instability, verified-system TCB failures, explicit vs. symbolic model checking) | Desai et al. (PLDI'13), Newcombe et al. (CACM'15), Fonseca et al. (EuroSys'17), Konnov et al. (OOPSLA'19), Lattuada et al. (OOPSLA'23), Zhou et al. (FMCAD'23) | =openAssumptions= (\(A \setminus G\) boundary frontier) + Zero-SMT kernel proofs + Zero-CLI multi-engine orchestration |
 | 4 | [[file:composition-commutativity-and-conformance.org][Track IV: Compositional Workflows, Commutativity & Runtime Conformance]] | Dimensions VI–VIII (multi-service interleaving/sagas, effect commutativity & movers, execution monitors & trace validation) | Lipton (CACM'75), Garcia-Molina & Salem (SIGMOD'87), Abadi & Lamport (TCS'91), Alur & Henzinger (FMSD'99), Schneider (TISSEC'00), Bruni et al. (POPL'05), Ligatti et al. (IJIS'05), Clements et al. (SOSP'13), Hawblitzel et al. (SOSP'15), Bansal et al. (TACAS'18), Kragl & Qadeer (CAV'18), Atlidakis et al. (ICSE'19), Pîrlea et al. (PLDI'21, CAV'25), Cirstea et al. (2024) | =BusinessSpec.product= (functorial product), =ObservationalCommutes= / =DiamondCommutes= (reduction), =RuntimeMonitor= / =enforceTrace= / =validateTrace= |
-| 5 | [[file:references.org][Verified Academic Bibliography]] | Citation & BibTeX registry | All 25+ primary peer-reviewed citations | Verifiable academic grounding |
+| 5 | [[file:information-flow-progress-and-simulation.org][Track V: Information Flow, Constructive Progress & Simulation Refinement]] | Dimensions IX–XI (2-trace relational non-interference & declassification, well-founded progress & monotone clocks, heterogeneous stuttering refinement & partial-observation logs) | Pnueli (FOCS'77), Goguen & Meseguer (S&P'82), Owicki & Lamport (TOPLAS'82), Lynch & Vaandrager (I&C'95), Zdancewic & Myers (CSFW'01), Sabelfeld & Myers (JSAC'03), Barthe et al. (CSFW'04), Sabelfeld & Sands (JCS'09), Clarkson & Schneider (JCS'10), Paraskevopoulou et al. (ITP'15), Padon et al. (PLDI'16, POPL'18), Cutler et al. (OOPSLA'24) | =StepNonInterference= / =RelationalNonInterference= (unwinding), =MonotoneProjection= & =WellFoundedProgress=, =SimulationRefines= (stuttering), =validateObservedTrace= |
+| 6 | [[file:references.org][Verified Academic Bibliography]] | Citation & BibTeX registry | All 35+ primary peer-reviewed citations | Verifiable academic grounding |
 
 * From Problem Space to Minimal Orthogonal Algebra                 :taxonomy:
 :PROPERTIES:
@@ -108,7 +125,10 @@ underlying mathematical structures*.
 | *Deterministic Kernel vs. Bounded Search Split* | SMT butterfly instability (Mariposa FMCAD'23), state-space explosion vs. nonlinear Z3 failure (TLA+/Apalache/Verus) | Zero-SMT Lean 4 kernel + =ConservativeMixin= + Zero-CLI Quint (=sim=/=tlc=/opt-in =apalache=) | =stackBusinessMixins_conservative= (provable immunity to context-pollution brittleness) |
 | *Functorial Parallel Product* (\(M_1 \otimes M_2\)) | Multi-service workflows & sagas (SIGMOD'87, POPL'05), reactive modules (FMSD'99), stateful API flows (ICSE'19, OWASP API6:2023) | =BusinessSpec.product= lifting =Protocol.product= + =business_refine= coupling | =BusinessRefines.product=, free bilateral =SliceNonInterference=, trace projection |
 | *Effect Commutativity & Mover Diamond* (\(e_1 \diamond e_2\)) | Lipton reduction (CACM'75), scalable commutativity (SOSP'13), Servois (TACAS'18), CIVL (CAV'18), CoSplit (PLDI'21), weak-isolation & order-fairness safety | =ObservationalCommutes=, =StateCommutes=, =DiamondCommutes= | =preserves_observationalCommutes=, =product_disjoint_diamond=, =diamondCommutes_trace_swap= |
-| *Certified Execution Monitor & Trace Validator* | Refinement mappings (TCS'91), security/edit automata (TISSEC'00, IJIS'05), TLA+ trace validation (2024), single-spec Lean verification (Veil CAV'25) | =RuntimeMonitor=, =enforceTrace=, =validateTrace=, monitor combinators (=refineGuard=, =product=) | =enforceTrace_preserves_inv=, =enforceTrace_preserves_tracePotentialBound=, =validateTrace_sound= |
+| *Certified Execution Monitor & Trace Validator* | Refinement mappings (TCS'91), security/edit automata (TISSEC'00, IJIS'05), TLA+ trace validation (2024), single-spec Lean verification (Veil CAV'25) | =RuntimeMonitor=, =enforceTrace=, =validateTrace=, =validateObservedTrace=, monitor combinators (=refineGuard=, =product=) | =enforceTrace_preserves_inv=, =enforceTrace_preserves_tracePotentialBound=, =validateTrace_sound=, =validateObservedTrace_sound= |
+| *Relational Unwinding & 2-Trace Confidentiality* (\(s_1 \approx_L s_2 \Rightarrow s_1' \approx_L s_2'\)) | Non-interference (S&P'82), robust & delimited declassification (CSFW'01, JCS'09), self-composition (CSFW'04), hyperproperties (JCS'10), OWASP BOLA/BOPLA | =StepNonInterference=, =RelationalNonInterference=, =AuthIndistinguishable= | =step_to_trace_nonInterference=, =preserves_relationalNonInterference=, =enforceTrace_preserves_relationalNonInterference= |
+| *Monotone Progression & Well-Founded Ranking* (\(\rho(s') < \rho(s)\)) | Temporal liveness (FOCS'77, TOPLAS'82), liveness-to-safety (POPL'18), stuck escrows, unrecoverable sagas, monotonic epochs/TTLs | =MonotoneProjection=, =WellFoundedProgress= | =monotoneProjection_trace=, =WellFoundedProgress.terminates= (constructive \(\le \rho(s_0)\) step bound) |
+| *Heterogeneous Stuttering Simulation* (\((S_c, E_c) \rightharpoonup (S_a, E_a)\)) | Stuttering refinement (TCS'91), forward simulations (I&C'95), Lean-to-Rust differential specs (OOPSLA'24), layered services with internal steps | =SimulationRefines= (=refl=, =trans=, =ofBusinessRefines=) | =trace_simulation=, =transfers_inv=, =transfers_tracePotentialBound=, =transfers_twoTrace_property= |
 
 * Open Research Frontiers (Active Unsolved Problems)              :frontiers:
 :PROPERTIES:
