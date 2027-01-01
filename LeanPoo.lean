@@ -489,6 +489,7 @@ import LeanPoo.Quint.Scheduler
 import LeanPoo.Verification.LeanDagModel
 import LeanPoo.Verification.LeanDag
 import LeanPoo.Verification.AdaptiveProfile
+import LeanPoo.Verification.SourceTarget
 import LeanPoo.Verification.Manifest
 import LeanPoo.Verification.JsonProto
 import LeanPoo.Verification.JsonProtoIO

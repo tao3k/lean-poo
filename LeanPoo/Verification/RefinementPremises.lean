@@ -322,19 +322,28 @@ def printPremiseReportIO (report : PremiseSuiteReport) : IO Unit := do
 so whole-codebase refinement premises are enforced inside ONE single contract
 alongside dynamic refutation targets. Returns `true` iff passed (or no premises
 configured and `requirePremises = false`). -/
-def runUnifiedSuitePremisesIO (repoRoot : System.FilePath) (manifest : RefuteSuiteManifest) :
+def runUnifiedSuitePremisesIO (repoRoot : System.FilePath) (manifest : RefuteSuiteManifest)
+    (overrides : SourceBindingOverrides := {}) :
     IO Bool := do
   if manifest.premiseRules.isEmpty then
     if manifest.requirePremises then
       IO.eprintln "[PREMISE-CONTRACT-ERROR] requirePremises=true but 0 premiseRules loaded"
       return false
     return true
-  let scanRoot :=
-    match manifest.premiseRoot? with
-    | none => repoRoot
-    | some p =>
-        let fp := System.FilePath.mk p
-        if fp.isAbsolute then fp else repoRoot / fp
+  let scanRoot ←
+    match manifest.premiseTarget? with
+    | some targetName =>
+        match ← resolveNamedSourceTargetIO repoRoot manifest.sourceTargets targetName overrides with
+        | .ok resolved => pure resolved.rootPath
+        | .error err =>
+            IO.eprintln s!"[SOURCE-TARGET-ERROR] {err}"
+            return false
+    | none =>
+        match manifest.premiseRoot? with
+        | none => pure repoRoot
+        | some p =>
+            let fp := System.FilePath.mk p
+            pure (if fp.isAbsolute then fp else repoRoot / fp)
   let canonicalScan ← try IO.FS.realPath scanRoot catch _ => pure scanRoot
   match ← runPremiseSuiteIO canonicalScan manifest.premiseRules with
   | .error err =>
@@ -431,5 +440,45 @@ def runCheckPremisesCli (args : List String) : IO UInt32 := do
   printPremiseReportIO report
   let ok := if manifest.strictAdvisory then report.allPassed else report.blockingPassed
   return if ok then 0 else 1
+
+/-- Standalone CLI entrypoint (`leanpoo-verify --resolve-source <manifest.json> ...`)
+that resolves a declared `sourceTargets` entry using the portable 4-tier chain
+(CLI > Env > user temporary/ignored binding file > auto-discovery) and prints
+canonical JSON for downstream tools (CBMC, C replay, CI scripts). -/
+def runResolveSourceCli (args : List String) : IO UInt32 := do
+  let rec parse (manifestPath targetName rootDir : String) (ov : SourceBindingOverrides) :
+      List String → IO (String × String × String × SourceBindingOverrides)
+    | [] => pure (manifestPath, targetName, rootDir, ov)
+    | "--resolve-source" :: v :: rest => parse v targetName rootDir ov rest
+    | "--target" :: v :: rest => parse manifestPath v rootDir ov rest
+    | "--root" :: v :: rest => parse manifestPath targetName v ov rest
+    | "--source-root" :: v :: rest => parse manifestPath targetName rootDir (applySourceRootArg ov v) rest
+    | "--source-binding-file" :: v :: rest => parse manifestPath targetName rootDir { ov with bindingFile? := some v } rest
+    | "--allow-branch-mismatch" :: rest => parse manifestPath targetName rootDir { ov with allowBranchMismatch := true } rest
+    | other :: _ => throw (IO.userError s!"Unknown --resolve-source CLI flag: {other}")
+  let (manifestPath, targetName, rootDir, ov) ← parse "" "" "." {} args
+  if manifestPath.isEmpty then
+    IO.eprintln "Usage: leanpoo-verify --resolve-source <manifest.json> [--target <name>] [--root <dir>] [--source-root [name=]<dir>] [--source-binding-file <tmp.json>] [--allow-branch-mismatch]"
+    return 2
+  let canonicalRoot ← try IO.FS.realPath (System.FilePath.mk rootDir) catch _ => pure (System.FilePath.mk rootDir)
+  let manifest ←
+    match ← loadRefuteSuiteManifestProtoIO canonicalRoot manifestPath ov with
+    | .ok m => pure m
+    | .error err =>
+        IO.eprintln s!"[SOURCE-TARGET-MANIFEST-ERROR] {err}"
+        return 2
+  let chosenTarget :=
+    if !targetName.isEmpty then targetName
+    else manifest.premiseTarget?.getD ((manifest.sourceTargets.head?.map SourceTargetSpec.name).getD "")
+  if chosenTarget.isEmpty then
+    IO.eprintln "[SOURCE-TARGET-ERROR] manifest declares no 'sourceTargets' and no --target was provided"
+    return 2
+  match ← resolveNamedSourceTargetIO canonicalRoot manifest.sourceTargets chosenTarget ov with
+  | .error err =>
+      IO.eprintln s!"[SOURCE-TARGET-ERROR] {err}"
+      return 1
+  | .ok resolved =>
+      IO.println ((resolvedSourceTargetToJson resolved).pretty 2)
+      return 0
 
 end LeanPoo.Verification
