@@ -6,7 +6,7 @@
 #+PROPERTY: header-args :eval no
 #+LANGUAGE: en
 
-[[file:defi-hyperproperties-and-policy-dsls.org][← Track II: Hyperproperties, Quantitative Bounds & Policy Algebra]] · [[file:README.org][Problem-Space Hub]] · [[file:references.org][Next: Verified Academic Bibliography →]]
+[[file:defi-hyperproperties-and-policy-dsls.org][← Track II: Hyperproperties, Quantitative Bounds & Policy Algebra]] · [[file:README.org][Problem-Space Hub]] · [[file:composition-commutativity-and-conformance.org][Next: Track IV — Composition, Commutativity & Conformance →]]
 
 #+begin_quote
 *Problem-Space Thesis:* Industrial adoption of formal verification rarely fails

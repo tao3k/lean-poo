@@ -6,14 +6,15 @@
 #+PROPERTY: header-args :eval no
 #+LANGUAGE: en
 
-[[file:solver-instability-and-reality-gap.org][← Solver Instability & Reality Gap]] · [[file:README.org][Paper Research Hub]]
+[[file:composition-commutativity-and-conformance.org][← Track IV: Composition, Commutativity & Conformance]] · [[file:README.org][Paper Research Hub]]
 
 #+begin_quote
 *Verification Discipline:* Every entry below corresponds to an exact, verified
 peer-reviewed publication. Citation keys match section anchors across
 [[file:multi-party-and-concurrency-flaws.org][Track I]],
-[[file:defi-hyperproperties-and-policy-dsls.org][Track II]], and
-[[file:solver-instability-and-reality-gap.org][Track III]].
+[[file:defi-hyperproperties-and-policy-dsls.org][Track II]],
+[[file:solver-instability-and-reality-gap.org][Track III]], and
+[[file:composition-commutativity-and-conformance.org][Track IV]].
 #+end_quote
 
 * Track I: Multi-Party Workflows, OAuth & Database Concurrency  :bib:track1:
@@ -177,5 +178,136 @@ peer-reviewed publication. Citation keys match section anchors across
   title     = {Mariposa: Measuring SMT Instability in Automated Program Verification},
   booktitle = {Proceedings of the 23rd Conference on Formal Methods in Computer-Aided Design (FMCAD)},
   year      = {2023}
+}
+#+end_src
+
+* Track IV: Compositional Workflows, Commutativity & Conformance  :bib:track4:
+:PROPERTIES:
+:CUSTOM_ID: bib-track4
+:END:
+
+#+NAME: bib:track4-entries
+#+CAPTION: Verified BibTeX entries for Track IV (Sagas, Reactive Modules, Commutativity, Execution Monitors, Trace Validation, and Veil)
+#+begin_src bibtex
+@article{lipton1975reduction,
+  author    = {Richard J. Lipton},
+  title     = {Reduction: A Method of Proving Properties of Parallel Programs},
+  journal   = {Communications of the ACM},
+  volume    = {18},
+  number    = {12},
+  pages     = {717--721},
+  year      = {1975}
+}
+
+@inproceedings{garciamolina1987sagas,
+  author    = {Hector Garcia-Molina and Kenneth Salem},
+  title     = {Sagas},
+  booktitle = {Proceedings of the 1987 ACM SIGMOD International Conference on Management of Data (SIGMOD)},
+  year      = {1987}
+}
+
+@article{abadi1991refinement,
+  author    = {Mart{\'i}n Abadi and Leslie Lamport},
+  title     = {The Existence of Refinement Mappings},
+  journal   = {Theoretical Computer Science},
+  volume    = {82},
+  number    = {2},
+  pages     = {253--284},
+  year      = {1991}
+}
+
+@article{alur1999reactive,
+  author    = {Rajeev Alur and Thomas A. Henzinger},
+  title     = {Reactive Modules},
+  journal   = {Formal Methods in System Design},
+  volume    = {15},
+  number    = {1},
+  pages     = {7--48},
+  year      = {1999}
+}
+
+@article{schneider2000enforceable,
+  author    = {Fred B. Schneider},
+  title     = {Enforceable Security Policies},
+  journal   = {ACM Transactions on Information and System Security (TISSEC)},
+  volume    = {3},
+  number    = {1},
+  pages     = {30--50},
+  year      = {2000}
+}
+
+@inproceedings{bruni2005compensations,
+  author    = {Roberto Bruni and Hern{\'a}n Melgratti and Ugo Montanari},
+  title     = {Theoretical Foundations for Compensations in Flow Composition Languages},
+  booktitle = {Proceedings of the 32nd ACM SIGPLAN-SIGACT Symposium on Principles of Programming Languages (POPL)},
+  year      = {2005}
+}
+
+@article{ligatti2005editautomata,
+  author    = {Jay Ligatti and Lujo Bauer and David Walker},
+  title     = {Edit Automata: Enforcement Mechanisms for Run-time Security Policies},
+  journal   = {International Journal of Information Security},
+  volume    = {4},
+  number    = {1--2},
+  pages     = {2--16},
+  year      = {2005}
+}
+
+@inproceedings{clements2013commutativity,
+  author    = {Austin T. Clements and M. Frans Kaashoek and Nickolai Zeldovich and Robert T. Morris and Eddie Kohler},
+  title     = {The Scalable Commutativity Rule: Designing Scalable Software for Multicore Processors},
+  booktitle = {Proceedings of the 24th ACM Symposium on Operating Systems Principles (SOSP)},
+  year      = {2013}
+}
+
+@inproceedings{hawblitzel2015ironfleet,
+  author    = {Chris Hawblitzel and Jon Howell and Manos Kapritsos and Jacob R. Lorch and Bryan Parno and Michael L. Roberts and Srinath Setty and Brian Zill},
+  title     = {IronFleet: Proving Practical Distributed Systems Correct},
+  booktitle = {Proceedings of the 25th Symposium on Operating Systems Principles (SOSP)},
+  year      = {2015}
+}
+
+@inproceedings{bansal2018servois,
+  author    = {Kshitij Bansal and Eric Koskinen and Omer Tripp},
+  title     = {Automatic Generation of Precise and Useful Commutativity Conditions},
+  booktitle = {Proceedings of the 24th International Conference on Tools and Algorithms for the Construction and Analysis of Systems (TACAS)},
+  year      = {2018}
+}
+
+@inproceedings{kragl2018civl,
+  author    = {Bernhard Kragl and Shaz Qadeer},
+  title     = {Layered Concurrent Programs},
+  booktitle = {Proceedings of the 30th International Conference on Computer Aided Verification (CAV)},
+  year      = {2018}
+}
+
+@inproceedings{atlidakis2019restler,
+  author    = {Vaggelis Atlidakis and Patrice Godefroid and Marina Polishchuk},
+  title     = {RESTler: Stateful REST API Fuzzing},
+  booktitle = {Proceedings of the 41st International Conference on Software Engineering (ICSE)},
+  year      = {2019}
+}
+
+@inproceedings{pirlea2021cosplit,
+  author    = {George P{\^i}rlea and Amrit Kumar and Ilya Sergey},
+  title     = {Practical Smart Contract Sharding with Ownership and Commutativity Analysis},
+  booktitle = {Proceedings of the 42nd ACM SIGPLAN International Conference on Programming Language Design and Implementation (PLDI)},
+  year      = {2021}
+}
+
+@misc{cirstea2024tracevalidation,
+  author       = {Horatiu Cirstea and Markus A. Kuppe and Benjamin Loillier and Stephan Merz},
+  title        = {Validating Traces of Distributed Programs Against TLA+ Specifications},
+  year         = {2024},
+  eprint       = {2404.16075},
+  archivePrefix = {arXiv},
+  primaryClass = {cs.PL}
+}
+
+@inproceedings{pirlea2025veil,
+  author    = {George P{\^i}rlea and Vladimir Gladshtein and Elad Kinsbruner and Qiyuan Zhao and Ilya Sergey},
+  title     = {Veil: A Framework for Automated and Interactive Verification of Transition Systems},
+  booktitle = {Proceedings of the 37th International Conference on Computer Aided Verification (CAV)},
+  year      = {2025}
 }
 #+end_src

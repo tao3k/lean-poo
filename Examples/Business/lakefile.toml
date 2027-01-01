@@ -10,5 +10,5 @@ path = "../.."
 [[lean_lib]]
 name = "BusinessExamples"
 srcDir = "."
-roots = ["CrossPartyCheckoutAndOracle", "NonlinearClearing", "DeepPolicyEscrow", "OrderSettlement"]
+roots = ["ComposedWorkflowAndMonitor", "CrossPartyCheckoutAndOracle", "NonlinearClearing", "DeepPolicyEscrow", "OrderSettlement"]
 moreLeanArgs = ["-M2048", "-T10000000"]
