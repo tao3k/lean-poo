@@ -1,0 +1,132 @@
+#+TITLE: CS Problem Space Research: Business-Logic Verification & DSL Design
+#+SUBTITLE: Mapping Fundamental Academic & Industrial Failure Dimensions, General Algebraic Abstractions, and Open Frontiers
+#+CATEGORY: leanpoo-paper-research
+#+STARTUP: overview indent align
+#+OPTIONS: toc:2 num:t ^:nil
+#+PROPERTY: header-args :eval no
+#+LANGUAGE: en
+
+[[file:../README.org][← LeanPoo.Business Hub]] · [[file:multi-party-and-concurrency-flaws.org][Next: Track I — Cross-Boundary Alignment & Concurrency →]]
+
+#+begin_quote
+*Scientific Discipline:* A verification DSL must never grow by bolting on one
+ad-hoc keyword per paper or CVE. Instead, empirical vulnerabilities across
+industry and peer-reviewed literature define a *fundamental computer-science
+problem space* spanning security, programming languages, databases, distributed
+systems, and formal methods. This research suite maps that problem space into
+five orthogonal mathematical dimensions, derives minimal general algebraic
+abstractions (not domain-hardcoded features) for =LeanPoo.Business=, and
+documents the genuinely open research frontiers that remain active across
+academia and industry.
+#+end_quote
+
+* The Five-Dimensional CS Problem Space                       :problem_space:
+:PROPERTIES:
+:CUSTOM_ID: problem-space
+:SCOPE:     Academia (PL, Security, DB, Distributed Systems, FM) + Industry (Web/API, Payments, IAM, DeFi, Cloud)
+:CORPUS:    15+ peer-reviewed landmark papers (2011–2024) + industrial post-mortems & standards
+:END:
+
+Across web commerce, identity federation, database-backed APIs, cloud
+authorization, distributed storage, and decentralized finance, business-logic
+failures are not random implementation typos. They cluster into *five
+fundamental computer-science dimensions*:
+
+1. *Dimension I — Cross-Boundary Semantic Alignment (Trust & Context)* ::
+   When a single logical transaction spans multiple principals or administrative
+   domains (browser, merchant, payment gateway, identity provider, microservice),
+   state machines diverge unless every incoming effect's claimed context agrees
+   with authoritative local state.
+2. *Dimension II — Concurrency, Isolation & State-Machine Coherence* ::
+   Sequential per-step correctness breaks when interleaved executions observe
+   stale snapshots (database read/write skew, HTTP/2 single-packet TOCTOU) or
+   violate phase ordering and terminal irreversibility.
+3. *Dimension III — Relational Hyperproperties & Quantitative Monotonicity* ::
+   High-value exploits frequently satisfy every single-state invariant yet
+   violate *multi-trace* relations (\(k\)-safety: non-interference, split-order
+   subadditivity, order-fairness) or *trace-level potential bounds* (bounded
+   slippage, monotonic resource budgets, non-positive adversarial extraction).
+4. *Dimension IV — Policy Algebra, Modularity & Frame Scalability* ::
+   Real policies evolve constantly across tenants, regions, and risk tiers.
+   Imperative OOP inheritance and mutable aliasing create Liskov override bugs,
+   override-order ambiguity, and Dynamic Frames annotation explosions unless
+   policies form a monotone, order-independent algebra over immutable state.
+5. *Dimension V — Assurance Boundaries, Proof Stability & the Reality Gap* ::
+   Even mathematically proved systems fail in production via two meta-level
+   mechanisms: *verification fragility* (SMT butterfly instability under trivial
+   edits or solver upgrades) and *the Reality Gap* (unverified assumptions
+   crossing the boundary between formal models and host runtimes).
+
+* Modular Research Architecture                                   :index:nav:
+:PROPERTIES:
+:CUSTOM_ID: research-map
+:END:
+
+#+NAME: tbl:paper-research-modules
+#+CAPTION: Modular problem-space research documents under =docs/business/paper-research/=
+| # | Module | Problem-Space Dimensions | Core Academic & Industrial Evidence | Minimal General Abstractions Derived |
+|---+--------+--------------------------+-------------------------------------+--------------------------------------|
+| 1 | [[file:multi-party-and-concurrency-flaws.org][Track I: Cross-Boundary Alignment & Concurrency]] | Dimensions I & II (trust boundaries, multi-party protocols, weak DB isolation, workflow state) | Wang et al. (S&P'11), Pellegrino & Balzarotti (NDSS'14), Fett et al. (CCS'16), Warszawski & Bailis (SIGMOD'17), HTTP/2 single-packet attacks | =ObservationLaw= (unifying agreement, version fencing, freshness, and metric bounds under one relation) + =LifecycleLaw= |
+| 2 | [[file:defi-hyperproperties-and-policy-dsls.org][Track II: Hyperproperties, Quantitative Bounds & Policy Algebra]] | Dimensions III & IV (\(k\)-safety, composable economic extraction, alias-free & forbid-dominant policy DSLs) | Clarkson et al. (POST'14), Permenev et al. (S&P'20), Zhong et al. (CAV'20), Zhou et al. (S&P'23), Babel et al. (S&P'23), DeFiTainter (ISSTA'23), FlashSyn (ICSE'24), SmartInv (S&P'24), Cutler et al. (OOPSLA'24) | =TracePotentialBound= / =NonIncreasingPotential=, =TwoTraceProperty=, =SliceNonInterference=, =forbid_rule= (lattice complement) |
+| 3 | [[file:solver-instability-and-reality-gap.org][Track III: Proof Stability, Reality Gap & Multi-Engine Tooling]] | Dimension V (SMT instability, verified-system TCB failures, explicit vs. symbolic model checking) | Desai et al. (PLDI'13), Newcombe et al. (CACM'15), Fonseca et al. (EuroSys'17), Konnov et al. (OOPSLA'19), Lattuada et al. (OOPSLA'23), Zhou et al. (FMCAD'23) | =openAssumptions= (\(A \setminus G\) boundary frontier) + Zero-SMT kernel proofs + Zero-CLI multi-engine orchestration |
+| 4 | [[file:references.org][Verified Academic Bibliography]] | Citation & BibTeX registry | All 15+ primary peer-reviewed citations | Verifiable academic grounding |
+
+* From Problem Space to Minimal Orthogonal Algebra                 :taxonomy:
+:PROPERTIES:
+:CUSTOM_ID: problem-to-algebra
+:END:
+
+A core scientific principle separates *symptom patching* from *language design*:
+seemingly disparate vulnerabilities across web payments, OAuth federation,
+database concurrency, and DeFi price feeds turn out to be *instances of the same
+underlying mathematical structures*.
+
+#+NAME: tbl:problem-algebra-matrix
+#+CAPTION: Mapping broad CS problem classes (academia + industry) to minimal orthogonal abstractions in =LeanPoo.Business=
+| Fundamental Mathematical Structure | Equivalence Class of Academic & Industrial Problems | Minimal Abstraction in =LeanPoo.Business= | Kernel-Checked Metatheory Guarantee |
+|------------------------------------+-----------------------------------------------------+-------------------------------------------+-------------------------------------|
+| *Effect–State Binary Relation* (\(\text{obs}(e) \mathrel{R} \text{ref}(s)\)) | Multi-party receipt binding (S&P'11), OAuth IdP/session binding (CCS'16), optimistic CAS version fencing (SIGMOD'17), replay non-membership, spot-vs-TWAP / FX tolerance envelopes (S&P'23, ICSE'24) | =ObservationLaw State Effect Obs Ref= + single =observation:= clause (with derived constructors =agreement=, =boundedDiff=, =toObservationLaw=) | =withObservation_rejects_inadmissible= & =withObservation_conservative= (zero re-proof) |
+| *Downward-Closed Lattice Complement* (\(\neg P(s, e)\)) | Forbid-dominates-permit authorization (Cedar OOPSLA'24), compliance/sanctions vetoes, anti-Liskov security red lines | =forbid_rule= / =withForbid= inside =SealedGuard= meet-semilattice | =forbid_dominates_any_refinement_stack= + semilattice laws (comm, assoc, idem) |
+| *Trace Potential / Lyapunov Bound* (\(\Phi(s_1) \le \Phi(s_0) + \delta\)) | Monotonic budgets, rate/quota ceilings, bounded slippage, non-positive Extractable Value (Clockwork Finance S&P'23), exact conservation (\(\delta = 0\) bidirectional) | =TracePotentialBound= / =NonIncreasingPotential= & =ConservationLaw= | =BusinessRefines.preserves_tracePotentialBound= (O(1) refinement transfer) |
+| *\(k\)-Safety Hyperproperties* (\(\forall \pi_1 \forall \pi_2.\, R(\pi_1,\pi_2)\)) | Split-order rounding/fee arbitrage, cross-tenant non-interference, order-fairness / commutativity (HyperLTL POST'14) | =TwoTraceProperty=, =SliceNonInterference=, =EconomicLaw= | =transfers_twoTrace_property= & =preserves_nonInterference= (O(1) transfer) |
+| *Finite-State Transition Automata* | Workflow step-skipping (NDSS'14), post-settlement phase regression, escrow/order lifecycles | =LifecycleLaw= (=lifecycle:=) + =BackwardSearch= | =withLifecycle_terminal_irreversible= & Prolog forward–backward duality |
+| *Open Assume–Guarantee Frontier* (\(A \setminus G\)) | Verified-system Reality Gap / unverified TCB & environment boundaries (EuroSys'17), microservice contract gaps | =openAssumptions= + =checkBusinessClosure= + in-process C11 FFI | =openAssumptions_empty_iff= (exact characterization of closed vs. external obligations) |
+| *Deterministic Kernel vs. Bounded Search Split* | SMT butterfly instability (Mariposa FMCAD'23), state-space explosion vs. nonlinear Z3 failure (TLA+/Apalache/Verus) | Zero-SMT Lean 4 kernel + =ConservativeMixin= + Zero-CLI Quint (=sim=/=tlc=/opt-in =apalache=) | =stackBusinessMixins_conservative= (provable immunity to context-pollution brittleness) |
+
+* Open Research Frontiers (Active Unsolved Problems)              :frontiers:
+:PROPERTIES:
+:CUSTOM_ID: open-frontiers
+:END:
+
+Scientific honesty requires distinguishing what an algebraic DSL solves
+structurally from what remains an *active open research frontier* across
+academia and industry:
+
+1. *Specification & Intent Formalization ("The Specification Gap")* ::
+   Formal verification proves conformance to a formal specification, /not/
+   whether the engineer forgot to specify a business requirement. Recent
+   multimodal invariant-inference work (e.g., SmartInv S&P'24) explores using
+   foundation models to propose candidate invariants from prose and code; how to
+   systematically couple probabilistic invariant synthesis with deterministic
+   proof-carrying kernels and counterexample-guided refinement remains an active
+   frontier.
+2. *Weak-Memory & Arbitrary Database Isolation Semantics* ::
+   Optimistic version fencing (=ObservationLaw.agreement= on a monotonic
+   version) eliminates stale-snapshot races /assuming/ atomic compare-and-swap at
+   the storage boundary. Formally verifying arbitrary SQL/ORM transaction
+   interleavings under heterogeneous weak isolation levels (`READ COMMITTED`,
+   Snapshot Isolation, causal consistency) without requiring full serializability
+   remains an active database + PL research area.
+3. *Quantitative, Probabilistic & Game-Theoretic Equilibria* ::
+   While =TracePotentialBound= and =TwoTraceProperty= prove deterministic worst-case
+   bounds, reasoning about *expected-value* attacks, stochastic latency/liquidity
+   dynamics, and multi-agent Nash/incentive-compatibility equilibria in open
+   markets requires bridging formal verification with probabilistic model
+   checking and mechanism design.
+4. *Continuous Formal-to-Runtime Conformance Across Polyglot Stacks* ::
+   Even with an explicit =openAssumptions= frontier and an in-process C11 FFI
+   boundary, host applications still perform I/O, serialization, and external
+   API calls. Automating differential conformance testing and runtime monitor
+   synthesis (extending Cedar's differential testing and Fonseca's PK boundary
+   testing) across polyglot host languages remains an ongoing engineering and
+   research challenge.

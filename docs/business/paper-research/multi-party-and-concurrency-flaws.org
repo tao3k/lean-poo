@@ -1,0 +1,192 @@
+#+TITLE: Track I: Cross-Boundary Semantic Alignment, Workflow State & Concurrency Isolation
+#+SUBTITLE: Dimensions I & II of the Business-Logic Problem Space (Security, Web Protocols & Database Systems)
+#+CATEGORY: leanpoo-paper-research
+#+STARTUP: overview indent align
+#+OPTIONS: toc:2 num:t ^:nil
+#+PROPERTY: header-args :eval no
+#+LANGUAGE: en
+
+[[file:README.org][← Problem-Space Hub]] · [[file:defi-hyperproperties-and-policy-dsls.org][Next: Track II — Hyperproperties, Quantitative Bounds & Policy Algebra →]]
+
+#+begin_quote
+*Problem-Space Thesis:* Across web commerce, third-party payment gateways,
+federated authentication (OAuth/OIDC), and database-backed APIs, critical
+failures arise even with sound cryptography and memory-safe runtimes. Examining
+both academic studies and industrial exploitation techniques reveals three
+structural root causes: *(1) unbound cross-party context*, *(2) unenforced
+workflow automata*, and *(3) stale-snapshot concurrency interleavings*. Crucially,
+two of these three collapse into a single algebraic structure: effect-to-state
+relational admissibility (=ObservationLaw=).
+#+end_quote
+
+* Dimension I: Multi-Party Trust Boundaries & Context Confusion :dimension1:security:
+:PROPERTIES:
+:CUSTOM_ID: dimension1-context
+:EVIDENCE:  Wang et al. (IEEE S&P 2011); Fett, Küsters & Schmitz (ACM CCS 2016)
+:END:
+
+** Cashier-as-a-Service State Divergence (Wang et al., IEEE S&P 2011)
+:PROPERTIES:
+:CUSTOM_ID: wang-sp-2011
+:AUTHORS:   Rui Wang, Shuo Chen, XiaoFeng Wang, Shaz Qadeer
+:VENUE:     IEEE Symposium on Security and Privacy (S&P), Best Practical Paper Award
+:YEAR:      2011
+:END:
+
+Wang et al. analyzed merchant web stores integrating third-party
+*Cashier-as-a-Service (CaaS)* providers (PayPal, Amazon Payments, Google
+Checkout) across NopCommerce, Interspire, Buy.com, and JR.com. Although HTTPS
+protected transport confidentiality, every transaction coordinated *three
+independent state machines* (adversary-controlled browser, merchant backend,
+CaaS backend). The resulting state divergence enabled three attack families:
+
+- Client-Relayed Parameter Tampering ::
+  Altering price or gross-total fields relayed through the untrusted browser.
+- Cross-Order Receipt Substitution ::
+  Paying honestly for a low-value Order \(A\) to obtain a *fresh, valid* CaaS
+  receipt, then presenting that receipt to settle an expensive Order \(B\).
+- Callback Sequencing Bypass ::
+  Reordering or omitting checkout steps so the merchant marks an order paid
+  without matching cashier confirmation.
+
+** Formal Protocol Analysis of OAuth 2.0 & OIDC (Fett, Küsters & Schmitz, ACM CCS 2016)
+:PROPERTIES:
+:CUSTOM_ID: fett-ccs-2016
+:AUTHORS:   Daniel Fett, Ralf Küsters, Guido Schmitz
+:VENUE:     ACM Conference on Computer and Communications Security (CCS)
+:YEAR:      2016
+:END:
+
+Modeling all four OAuth 2.0 grant types simultaneously inside the expressive FKS
+Dolev-Yao web model (HTTP, HTML5, DNS, browsers, redirects), Fett et al.
+uncovered *4 concrete protocol attacks* breaking authentication, authorization,
+and session integrity across OAuth 2.0 and OpenID Connect—even in
+standards-compliant deployments:
+
+- IdP Mix-Up Attack ::
+  In multi-IdP clients, an attacker redirects an authorization response so the
+  client submits an honest IdP's authorization code/token to an attacker-controlled
+  IdP's token endpoint.
+- HTTP 307 Redirect & Session-Integrity Breaks ::
+  Abusing redirect method preservation and missing session/issuer binding to
+  subvert CSRF and session association.
+
+These findings directly drove IETF OAuth Security Best Current Practices
+requiring explicit issuer and session binding on authorization responses.
+
+** Unifying Structural Insight
+
+Both S&P'11 (receipt substitution) and CCS'16 (IdP mix-up) expose a fundamental
+blind spot of naive replay protection: *deduplicating nonces or receipt IDs is
+strictly weaker than contextual agreement*. A brand-new receipt from Order \(A\)
+or a fresh code from IdP \(H\) has never been seen before, yet violates the
+relational invariant between the effect's claimed context and the server's
+authoritative state:
+
+\[
+\text{observe}(e) = \text{some } c \;\Longrightarrow\; c = \text{reference}(s)
+\]
+
+* Dimension II-A: Workflow Automata & Model Extraction vs. Specification :dimension2:workflow:
+:PROPERTIES:
+:CUSTOM_ID: pellegrino-ndss-2014
+:EVIDENCE:  Pellegrino & Balzarotti (NDSS 2014); Mihancea & Minea (jModex, 2014)
+:END:
+
+Pellegrino & Balzarotti (NDSS'14, *"Toward Black-Box Detection of Logic Flaws in
+Web Applications"*) demonstrated that traditional input-validation scanners fail
+on business logic because the security oracle is domain-specific. By inferring
+behavioral workflow models from HTTP traces and synthesizing step-skipping and
+order-violation probes, they uncovered *10 previously unknown severe logic flaws*
+in real e-commerce applications. Conversely, *jModex* (Mihancea & Minea, 2014)
+pursued white-box model extraction from Java JSP/Servlet code into ASLAN++ for
+SATMC model checking.
+
+#+NAME: tbl:workflow-paradigms
+#+CAPTION: Trade-offs across workflow-verification paradigms
+| Paradigm | Representative Work | Primary Strength | Fundamental Limitation |
+|----------+---------------------+------------------+------------------------|
+| Black-box trace inference | Pellegrino & Balzarotti (NDSS'14) | Requires no source code; discovers real workflow skips | Partial state coverage; misses unvisited branches and hidden accounting invariants |
+| White-box code extraction | jModex (Mihancea & Minea, 2014) | Recovers control-flow automata from source | Extraction fidelity gap between framework runtime state and formal model |
+| Specification-first POO + FFI | =LeanPoo.Business= | =LifecycleLaw= proves edge legality & terminal irreversibility universally; =BackwardSearch= & Quint/TLC refute buggy models; C11 FFI enforces the verified spec in-process | Requires explicit domain prototype authoring |
+
+* Dimension II-B: Weak Isolation & Stale-Snapshot Concurrency Races :dimension2:database:
+:PROPERTIES:
+:CUSTOM_ID: warszawski-sigmod-2017
+:AUTHORS:   Todd Warszawski, Peter Bailis
+:VENUE:     ACM SIGMOD International Conference on Management of Data
+:YEAR:      2017
+:METRICS:   22 critical vulnerabilities across 12 open-source e-commerce apps in 4 languages (2AD analyzer)
+:END:
+
+Warszawski & Bailis (*"ACIDRain: Concurrency-Related Attacks on Database-Backed
+Web Applications"*, SIGMOD'17) connected database isolation theory directly to
+application security. Testing 12 self-hosted e-commerce applications across 4
+languages using their dynamic trace analyzer *2AD*, they uncovered *22 critical
+vulnerabilities* (gift-card overspend, inventory overrun, checkout constraint
+bypass) occurring even when every sequential execution path preserved
+application invariants.
+
+In industrial practice, HTTP/2 multiplexing and *Single-Packet Attacks*
+(withholding the final byte of 20–30 concurrent streams and flushing them in one
+TCP packet) eliminate historical network jitter, turning microsecond check-to-use
+race windows into deterministic, remotely exploitable limit overruns.
+
+* Algebraic Unification: Why One Primitive Replaces Ad-Hoc Clauses :algebra:
+:PROPERTIES:
+:CUSTOM_ID: track1-algebra
+:MODULE:    LeanPoo/Business/Interface.lean, LeanPoo/Business/Combinators.lean, LeanPoo/Business/Syntax.lean
+:END:
+
+Rather than hardcoding separate DSL keywords for checkout receipts, OAuth
+issuers, and database versions, observe that *all of them—and even idempotency
+and metric tolerance envelopes—share one mathematical signature*: an effect
+projects an optional observation \(\text{obs} \in \text{Obs}\), the state
+exposes an authoritative reference \(\text{ref}(s) \in \text{Ref}\), and
+admissibility is a binary relation \(R(\text{obs}, \text{ref}(s))\).
+
+#+NAME: src:observation-law-algebra
+#+CAPTION: Unified =ObservationLaw= primitive and derived constructors in =LeanPoo/Business/Interface.lean=
+#+begin_src lean
+structure ObservationLaw (State Effect Obs Ref : Type) where
+  name : String
+  observe : Effect → Option Obs
+  reference : State → Ref
+  admissible : Obs → Ref → Prop
+
+-- Exact equality specialization: subsumes multi-party context binding,
+-- OAuth issuer/session binding, and optimistic CAS version fencing.
+def ObservationLaw.agreement (name : String)
+    (observe : Effect → Option V) (reference : State → V) :
+    ObservationLaw State Effect V V :=
+  { name, observe, reference, admissible := Eq }
+
+-- Metric envelope specialization: subsumes price-feed drift, FX slippage,
+-- and bounded numeric tolerance checks.
+def ObservationLaw.boundedDiff (name : String)
+    (observe : Effect → Option Int) (reference : State → Int)
+    (maxDiff : Nat) : ObservationLaw State Effect Int Int :=
+  { name, observe, reference,
+    admissible := fun obs ref => Int.natAbs (obs - ref) ≤ maxDiff }
+#+end_src
+
+A single DSL clause (=observation:=), a single combinator (=withObservation=),
+a single rejection theorem (=withObservation_rejects_inadmissible=), and a single
+conservative-extension proof (=withObservation_conservative=) govern the entire
+equivalence class—verified end-to-end in
+[[file:../../../Examples/Business/CrossPartyCheckoutAndOracle.lean][Examples/Business/CrossPartyCheckoutAndOracle.lean]].
+
+* Open Research Problems in Track I                              :frontiers:
+:PROPERTIES:
+:CUSTOM_ID: track1-open
+:END:
+
+- Heterogeneous Weak Isolation Without Full Serializability ::
+  Optimistic version fencing prevents stale-snapshot commits assuming an atomic
+  compare-and-swap check at the database boundary. Characterizing the weakest
+  SQL/distributed isolation level sufficient to preserve a given =BusinessSpec=
+  invariant without over-locking remains an active DB + PL research problem.
+- Automated Multi-Party Protocol Extraction ::
+  Inferring complete cross-service trust boundaries from heterogeneous
+  microservices and third-party webhook APIs without manual modeling remains
+  largely unsolved in industrial practice.

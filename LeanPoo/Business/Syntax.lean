@@ -9,13 +9,17 @@ import LeanPoo.Business.Projection
 
   - `sealed_rule`: Horn-clause-style non-bypassable guard (`:- p1; p2; ...`),
     compiling strictly into `SealedGuard State Effect` (conjunctive `contract-and`).
+  - `forbid_rule`: Boolean complement dual of `sealed_rule` (`:- p1; p2; ...`),
+    compiling into `SealedGuard` (`¬ (p1 ∧ p2 ∧ ...)`) that is downward-closed
+    under arbitrary refinement (`forbid_dominates_any_refinement_stack`).
   - `threat_query`: Prolog goal query (`?- attackCond`), compiling directly into
     `ThreatGoal State` for backward goal-directed resolution (`BackwardSearch`)
     and Quint (`sim`/`tlc`) invariant projection.
   - `economic_law`: declarative relational hyperproperty over finite witnesses
     for `AlgorithmicRefutation`.
-  - `business_refine`: composable POO mixin chain (`sealed_guard:`, `idempotency:`,
-    `threat:`, `assumes:`, `guarantees:`) compiling into `stackBusinessMixins`.
+  - `business_refine`: 7-clause orthogonal POO mixin chain (`sealed_guard:`,
+    `idempotency:`, `observation:`, `conservation:`, `lifecycle:`, `threat:`,
+    `contract:`) compiling directly into `stackBusinessMixins`.
 
   Hygiene guarantees (matching `LeanPoo.Object.CodeContractSyntax`):
   - Every syntax rule is `scoped` inside `LeanPoo.Business.Syntax` and uses
@@ -69,6 +73,28 @@ macro_rules
           admits := fun ($s : $S) ($e : $E) => business_conj_premises $body
           reason := "" : SealedGuard $S $E })
 
+/-- Declarative negative policy rule (`forbid_rule`), the Boolean complement
+dual of `sealed_rule`:
+```lean
+forbid_rule "blocked-state" (s : OrderState) (e : OrderEffect)
+  reason: "forbid transitions from blocked states"
+  :- s.isBlocked = true
+```
+Compiles into a `SealedGuard` (`¬ (p1 ∧ p2 ∧ ...)`) that remains enforced across
+every finite refinement stack (`forbid_dominates_any_refinement_stack`). -/
+scoped syntax "forbid_rule " term:max " (" ident " : " term ")" " (" ident " : " term ")"
+    (" reason: " term:max)? " :- " businessPremiseList : term
+
+macro_rules
+  | `(forbid_rule $name ($s : $S) ($e : $E) reason: $r :- $body) =>
+      `({ name := $name
+          admits := fun ($s : $S) ($e : $E) => ¬ (business_conj_premises $body)
+          reason := $r : SealedGuard $S $E })
+  | `(forbid_rule $name ($s : $S) ($e : $E) :- $body) =>
+      `({ name := $name
+          admits := fun ($s : $S) ($e : $E) => ¬ (business_conj_premises $body)
+          reason := "" : SealedGuard $S $E })
+
 /-! ## 2. Prolog-Style Adversarial Threat Queries (`threat_query ... ?- ...`) -/
 
 /-- Declarative Prolog-style adversarial goal query:
@@ -116,6 +142,7 @@ declare_syntax_cat businessClause
 
 scoped syntax "sealed_guard: " term : businessClause
 scoped syntax "idempotency: " term : businessClause
+scoped syntax "observation: " term : businessClause
 scoped syntax "conservation: " term " total: " term : businessClause
 scoped syntax "lifecycle: " term : businessClause
 scoped syntax "threat: " term : businessClause
@@ -127,6 +154,7 @@ scoped syntax "business_clause_mixin " businessClause : term
 macro_rules
   | `(business_clause_mixin sealed_guard: $g) => `(withSealedGuard $g)
   | `(business_clause_mixin idempotency: $law) => `(withIdempotency $law)
+  | `(business_clause_mixin observation: $law) => `(withObservation $law)
   | `(business_clause_mixin conservation: $law total: $tot) => `(withConservation $law $tot)
   | `(business_clause_mixin lifecycle: $law) => `(withLifecycle $law)
   | `(business_clause_mixin threat: $t) => `(withThreat $t)

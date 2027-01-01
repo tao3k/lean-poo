@@ -122,14 +122,56 @@ theorem refined_tenantA_nonInterference :
     · exact (withIdempotency_conservative _).refines
   exact hRef.preserves_nonInterference _ _ base_tenantA_nonInterference
 
+/-- Trace-potential bound transfer across arbitrary POO refinements. -/
+theorem refined_nonIncreasingPotential :
+    let refined := business_refine baseTwoTenantSpec where
+      sealed_guard: guardMaxDelta
+      idempotency:  reqIdempotency
+    NonIncreasingPotential refined (fun _ => 0) := by
+  have hRef : BusinessRefines
+      (business_refine baseTwoTenantSpec where
+        sealed_guard: guardMaxDelta
+        idempotency:  reqIdempotency)
+      baseTwoTenantSpec := by
+    apply stackBusinessMixins_refines
+    intro m hm
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
+    rcases hm with rfl | rfl
+    · exact (withSealedGuard_conservative _).refines
+    · exact (withIdempotency_conservative _).refines
+  exact hRef.preserves_tracePotentialBound (fun _ => 0) 0 (fun _ _ _ _ _ => by dsimp only; omega)
+
+/-- Downward-closed forbid dominance across a multi-layer refinement stack. -/
+theorem refined_forbid_dominates (s : TwoTenantState) :
+    let baseForbidden := applyBusinessMixin
+      (withForbid "no-zero-delta"
+        (fun _ e => match e with | .touchA _ d => d = 0 | .touchB _ d => d = 0)
+        "zero delta forbidden")
+      baseTwoTenantSpec
+    let refined := business_refine baseForbidden where
+      sealed_guard: guardMaxDelta
+      idempotency:  reqIdempotency
+    ¬ refined.protocol.authorized s (.touchA 7 0) := by
+  apply forbid_dominates_any_refinement_stack baseTwoTenantSpec
+  · intro m hm
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
+    rcases hm with rfl | rfl
+    · exact (withSealedGuard_conservative _).refines
+    · exact (withIdempotency_conservative _).refines
+  · rfl
+
 -- Complete kernel axiom audit (`0 sorryAx`, `0 native_decide`).
 #print axioms BusinessRefines.trace_inclusion
 #print axioms BusinessRefines.transfers_trace_property
 #print axioms BusinessRefines.transfers_twoTrace_property
 #print axioms BusinessRefines.preserves_nonInterference
+#print axioms BusinessRefines.preserves_tracePotentialBound
 #print axioms BusinessRefines.cannot_bypass_parent_sealedGuards
 #print axioms stackBusinessMixins_refines
 #print axioms stackBusinessMixins_conservative
+#print axioms withObservation_conservative
+#print axioms withForbid_conservative
+#print axioms forbid_dominates_any_refinement_stack
 #print axioms withLifecycle_policyMixin
 #print axioms sealedGuard_comm
 #print axioms sealedGuard_assoc
@@ -145,5 +187,7 @@ theorem refined_tenantA_nonInterference :
 #print axioms twoTenantStack_conservative
 #print axioms twoTenantGuards_commute
 #print axioms refined_tenantA_nonInterference
+#print axioms refined_nonIncreasingPotential
+#print axioms refined_forbid_dominates
 
 end LeanPoo.Tests.BusinessMetatheory

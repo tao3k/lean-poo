@@ -157,6 +157,7 @@
   "Examples/AtomicConfiguration.lean",
   "Examples/BoundedDispatch.lean",
   "Examples/BuildCache.lean",
+  "Examples/Business/CrossPartyCheckoutAndOracle.lean",
   "Examples/Business/DeepPolicyEscrow.lean",
   "Examples/Business/NonlinearClearing.lean",
   "Examples/Business/OrderSettlement.lean",

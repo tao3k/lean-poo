@@ -14,9 +14,13 @@ import LeanPoo.Verification.ContractClosureModel
   - `SealedGuard`: non-bypassable auth/compliance/risk red lines composed strictly
     conjunctively (`contract-and`), eliminating OOP Liskov precondition-weakening.
   - `IdempotencyLaw`: monotonic request-key replay prevention.
+  - `ObservationLaw`: general effect-to-state relational admissibility
+    (`observe e = some obs → admissible obs (reference s)`), subsuming exact
+    agreement (contextual binding, optimistic version fencing), freshness, and
+    metric/tolerance bounds as pure specializations.
   - `ThreatGoal`: `$appendOnly` inherited adversarial red-team predicates.
-  - `EconomicLaw`: relational / algebraic hyperproperties (e.g. split-order
-    non-arbitrage, promotion commutativity).
+  - `EconomicLaw` & `TracePotentialBound`: finite relational witnesses and
+    unbounded trace-level potential (Lyapunov) bounds.
 
   Every theorem is proved strictly inside the Lean 4 kernel (`0 sorryAx`,
   `0 native_decide`, zero SMT in the proof TCB).
@@ -85,6 +89,62 @@ def IdempotencyLaw.admits {State Effect Key : Type}
   match law.reqKey e with
   | none => True
   | some k => ¬ law.seenKeys s k
+
+/-- General effect-to-state relational admissibility law: whenever an effect
+projects an observation `obs : Obs`, it must satisfy `admissible obs (reference s)`
+against the authoritative state projection `reference s : Ref`.
+
+Subsumes exact equality agreement (context/session binding, optimistic
+concurrency version fencing), freshness/non-membership, and metric/tolerance
+bounds under a single algebraic primitive. -/
+structure ObservationLaw (State Effect Obs Ref : Type) where
+  name : String
+  observe : Effect → Option Obs
+  reference : State → Ref
+  admissible : Obs → Ref → Prop
+
+/-- Admissibility predicate induced by an `ObservationLaw`. -/
+def ObservationLaw.admits {State Effect Obs Ref : Type}
+    (law : ObservationLaw State Effect Obs Ref) (s : State) (e : Effect) : Prop :=
+  match law.observe e with
+  | none => True
+  | some obs => law.admissible obs (law.reference s)
+
+/-- Specialization of `ObservationLaw` requiring exact equality between the
+effect's projected value and the authoritative state projection (e.g.
+cross-party context/session agreement or optimistic snapshot version fencing). -/
+def ObservationLaw.agreement {State Effect V : Type}
+    (name : String) (observe : Effect → Option V) (reference : State → V) :
+    ObservationLaw State Effect V V :=
+  { name := name
+    observe := observe
+    reference := reference
+    admissible := Eq }
+
+/-- Specialization of `ObservationLaw` requiring bounded absolute integer
+deviation `|obs - reference s| ≤ maxDiff` (e.g. reference-rate slippage,
+pricing drift, or numeric tolerance envelopes). -/
+def ObservationLaw.boundedDiff {State Effect : Type}
+    (name : String) (observe : Effect → Option Int) (reference : State → Int)
+    (maxDiff : Nat) : ObservationLaw State Effect Int Int :=
+  { name := name
+    observe := observe
+    reference := reference
+    admissible := fun obs ref => Int.natAbs (obs - ref) ≤ maxDiff }
+
+/-- Every `IdempotencyLaw` embeds faithfully as an `ObservationLaw` with
+`admissible k seen := ¬ seen k`. -/
+def IdempotencyLaw.toObservationLaw {State Effect Key : Type}
+    (law : IdempotencyLaw State Effect Key) :
+    ObservationLaw State Effect Key (Key → Prop) :=
+  { name := law.name
+    observe := law.reqKey
+    reference := law.seenKeys
+    admissible := fun k seen => ¬ seen k }
+
+theorem IdempotencyLaw.toObservationLaw_admits_eq {State Effect Key : Type}
+    (law : IdempotencyLaw State Effect Key) (s : State) (e : Effect) :
+    law.toObservationLaw.admits s e = law.admits s e := rfl
 
 /-- First-class adversarial threat goal (`$appendOnly` across child prototypes). -/
 structure ThreatGoal (State : Type) where
@@ -201,5 +261,26 @@ def SliceNonInterference {State Effect Slice : Type}
     AuthorizedTrace spec.protocol.toEffectSystem s0 tr s1 →
     (∀ e, e ∈ tr → disjoint e) →
     project s1 = project s0
+
+/-- Trace-level potential (Lyapunov) bound over arbitrary finite authorized
+traces: starting from any valid state `s0`, every authorized trace
+`s0 -[tr]-> s1` satisfies `potential s1 ≤ potential s0 + maxGain`.
+
+Subsumes monotonic non-increasing quantities (`maxGain = 0`), bounded resource
+consumption, bounded loss/slippage, and non-extractable-value invariants. -/
+def TracePotentialBound {State Effect : Type}
+    (spec : BusinessSpec State Effect)
+    (potential : State → Int)
+    (maxGain : Int) : Prop :=
+  ∀ s0 tr s1,
+    spec.protocol.inv s0 →
+    AuthorizedTrace spec.protocol.toEffectSystem s0 tr s1 →
+    potential s1 ≤ potential s0 + maxGain
+
+/-- Monotonic non-increasing trace potential (`maxGain = 0`). -/
+abbrev NonIncreasingPotential {State Effect : Type}
+    (spec : BusinessSpec State Effect)
+    (potential : State → Int) : Prop :=
+  TracePotentialBound spec potential 0
 
 end LeanPoo.Business

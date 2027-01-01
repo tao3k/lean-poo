@@ -142,6 +142,19 @@ theorem BusinessRefines.preserves_nonInterference {State Effect Slice : Type}
   intro s0 tr s1 hTr hDisj
   exact hParent s0 tr s1 (hRef.trace_inclusion hTr) hDisj
 
+/-- **O(1) Trace-Potential Bound Transfer**: any `TracePotentialBound`
+(monotonic non-increasing potential, bounded loss/slippage, bounded resource
+gain) proved for `parent` transfers automatically to EVERY refined `child`
+prototype with zero re-proof. -/
+theorem BusinessRefines.preserves_tracePotentialBound {State Effect : Type}
+    {child parent : BusinessSpec State Effect}
+    (hRef : BusinessRefines child parent)
+    (potential : State → Int) (maxGain : Int)
+    (hParent : TracePotentialBound parent potential maxGain) :
+    TracePotentialBound child potential maxGain := by
+  intro s0 tr s1 hInv hTr
+  exact hParent s0 tr s1 (hRef.inv_implies s0 hInv) (hRef.trace_inclusion hTr)
+
 /-- **Structural Immunity to Liskov Precondition Weakening**: if `parent` is
 sealed-consistent and `child` refines `parent`, then every authorized transition
 of `child` MUST satisfy all `SealedGuard`s registered on `parent`. -/
@@ -201,6 +214,16 @@ theorem withSealedGuard_conservative {State Effect : Type}
 theorem withIdempotency_conservative {State Effect Key : Type}
     (law : IdempotencyLaw State Effect Key) :
     ConservativeMixin (withIdempotency law) :=
+  withSealedGuard_conservative _
+
+theorem withObservation_conservative {State Effect Obs Ref : Type}
+    (law : ObservationLaw State Effect Obs Ref) :
+    ConservativeMixin (withObservation law) :=
+  withSealedGuard_conservative _
+
+theorem withForbid_conservative {State Effect : Type}
+    (name : String) (forbid : State → Effect → Prop) (reason : String := "") :
+    ConservativeMixin (withForbid name forbid reason) :=
   withSealedGuard_conservative _
 
 theorem withThreat_conservative {State Effect : Type}
@@ -270,6 +293,24 @@ theorem stackBusinessMixins_refines {State Effect : Type}
           (hMs m (List.mem_cons_self ..))
           (ih fun m' hm' => hMs m' (List.mem_cons_of_mem m hm'))
   exact hFold base base
+
+/-- **Downward-Closed Forbid Dominance**: once a `withForbid` complement guard
+is layered onto a base `BusinessSpec`, NO finite stack of `PolicyMixin`s can
+ever authorize a forbidden `(s, e)` transition. -/
+theorem forbid_dominates_any_refinement_stack {State Effect : Type}
+    (base : BusinessSpec State Effect)
+    (name : String) (forbid : State → Effect → Prop) (reason : String)
+    (ms : List (BusinessMixin State Effect))
+    (hMs : ∀ m, m ∈ ms → PolicyMixin m)
+    (s : State) (e : Effect)
+    (hForbid : forbid s e) :
+    ¬ (stackBusinessMixins ms
+        (applyBusinessMixin (withForbid name forbid reason) base)).protocol.authorized s e := by
+  intro hAuth
+  have hRef := stackBusinessMixins_refines ms hMs
+    (applyBusinessMixin (withForbid name forbid reason) base)
+  exact withForbid_blocks_forbidden base name forbid reason s e hForbid
+    (hRef.auth_antitone s e hAuth)
 
 /-- **Zero-Brittleness Conservative Extension Theorem**: any finite stack of
 `ConservativeMixin`s (all four `business_refine` clauses: `sealed_guard:`,

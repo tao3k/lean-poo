@@ -142,6 +142,58 @@ def checkBusinessClosure (nodes : List ContractNodeSpec)
     (dischargedPremises : List String) : List (String × String) :=
   checkAssumeGuaranteeNodes nodes dischargedPremises
 
+/-- All premises guaranteed by at least one node in `nodes`. -/
+def allGuaranteedPremises (nodes : List ContractNodeSpec) : List String :=
+  nodes.flatMap fun n => n.guarantees
+
+/-- Open assume-guarantee boundary frontier (`Assumes \ Guarantees`): returns
+every `(node.id, assumption)` required by a contract node that is not
+discharged by any node's `guarantees` in `nodes`. Every returned pair represents
+an external environment obligation lying outside the composed proof scope. -/
+def openAssumptions (nodes : List ContractNodeSpec) : List (String × String) :=
+  let backed := allGuaranteedPremises nodes
+  nodes.flatMap fun n =>
+    (n.assumes.filter fun a => !(backed.contains a)).map fun a => (n.id, a)
+
+/-- Exact completeness of `openAssumptions`: the open frontier is empty if and
+only if every assumption of every contract node is discharged by some node's
+`guarantees`. -/
+theorem openAssumptions_empty_iff (nodes : List ContractNodeSpec) :
+    openAssumptions nodes = [] ↔
+      ∀ n ∈ nodes, ∀ a ∈ n.assumes, ∃ m ∈ nodes, a ∈ m.guarantees := by
+  unfold openAssumptions allGuaranteedPremises
+  rw [List.eq_nil_iff_forall_not_mem]
+  constructor
+  · intro hEmpty n hn a ha
+    cases hC : (nodes.flatMap fun m => m.guarantees).contains a
+    · exfalso
+      apply hEmpty (n.id, a)
+      dsimp only
+      rw [List.mem_flatMap]
+      refine ⟨n, hn, ?_⟩
+      rw [List.mem_map]
+      refine ⟨a, ?_, rfl⟩
+      rw [List.mem_filter]
+      refine ⟨ha, ?_⟩
+      rw [hC]; rfl
+    · have hMem : a ∈ nodes.flatMap fun m => m.guarantees := by
+        simpa [List.contains_iff_mem] using hC
+      exact List.mem_flatMap.mp hMem
+  · intro hAll pair hMem
+    dsimp only at hMem
+    rw [List.mem_flatMap] at hMem
+    rcases hMem with ⟨n, hn, hMap⟩
+    rw [List.mem_map] at hMap
+    rcases hMap with ⟨a, hFilt, _⟩
+    rw [List.mem_filter] at hFilt
+    rcases hFilt with ⟨ha, hNotBacked⟩
+    have hMemBacked : a ∈ nodes.flatMap fun m => m.guarantees :=
+      List.mem_flatMap.mpr (hAll n hn a ha)
+    have hContains : (nodes.flatMap fun m => m.guarantees).contains a = true :=
+      List.contains_iff_mem.mpr hMemBacked
+    rw [hContains] at hNotBacked
+    cases hNotBacked
+
 /-! ## 5. Quint Specification Threat-Invariant Projection -/
 
 /-- Lower named business threat predicates `(threatName, attackExpr)` into

@@ -1,0 +1,147 @@
+#+TITLE: Track II: Relational Hyperproperties, Quantitative Bounds & Policy Algebra
+#+SUBTITLE: Dimensions III & IV of the Business-Logic Problem Space (PL, Formal Verification & Economic Security)
+#+CATEGORY: leanpoo-paper-research
+#+STARTUP: overview indent align
+#+OPTIONS: toc:2 num:t ^:nil
+#+PROPERTY: header-args :eval no
+#+LANGUAGE: en
+
+[[file:multi-party-and-concurrency-flaws.org][← Track I: Cross-Boundary Alignment & Concurrency]] · [[file:README.org][Problem-Space Hub]] · [[file:solver-instability-and-reality-gap.org][Next: Track III — Proof Stability & Reality Gap →]]
+
+#+begin_quote
+*Problem-Space Thesis:* Single-state invariants and single-method
+pre/postconditions are mathematically too weak for modern financial and
+multi-tenant authorization systems. Both academic verification theory and
+real-world financial post-mortems expose two orthogonal requirements:
+*(1) relational \(k\)-safety hyperproperties & trace-level quantitative bounds*
+(Dimension III) and *(2) alias-free, downward-closed, forbid-dominant policy
+composition* (Dimension IV).
+#+end_quote
+
+* Dimension III-A: Hyperproperties & the \(k\)-Safety Hierarchy :dimension3:theory:
+:PROPERTIES:
+:CUSTOM_ID: clarkson-post-2014
+:AUTHORS:   Michael R. Clarkson, Bernd Finkbeiner, Masoud Koleini, Kristopher K. Micinski, Markus N. Rabe, César Sánchez
+:VENUE:     3rd International Conference on Principles of Security and Trust (POST)
+:YEAR:      2014
+:END:
+
+Clarkson et al. (*"Temporal Logics for Hyperproperties"*, POST'14) formalized
+the boundary between *trace properties* (predicates over single execution paths)
+and *hyperproperties* (predicates relating multiple execution paths
+simultaneously, expressed in HyperLTL/HyperCTL* via path quantifiers
+\(\forall \pi_1 \forall \pi_2 \dots \forall \pi_k\)).
+
+In business and financial logic, critical security invariants are natively
+*2-safety hyperproperties*:
+
+- Split-Order Subadditivity / Non-Arbitrage ::
+  Comparing a combined transaction trace \(\pi_1\) against a split sequence
+  \(\pi_2\) to rule out rounding or promotion arbitrage.
+- Cross-Tenant Non-Interference ::
+  Comparing traces differing only in Tenant \(B\)'s actions and requiring
+  Tenant \(A\)'s projected view to remain invariant.
+- Order-Fairness & Commutativity ::
+  Relating two permutations of independent requests to bound front-running or
+  reordering gain.
+
+In =LeanPoo.Business=, =TwoTraceProperty= and =SliceNonInterference= are
+first-class specification predicates backed by zero-axiom O(1) refinement
+transfer (=BusinessRefines.transfers_twoTrace_property=,
+=BusinessRefines.preserves_nonInterference=)—eliminating the manual
+self-composition and Dynamic Frames explosion encountered in imperative
+SMT-first verifiers.
+
+* Dimension III-B: Composable Economic Security & Automated Analysis Limits :dimension3:economic:
+:PROPERTIES:
+:CUSTOM_ID: zhou-babel-sp-2023
+:EVIDENCE:  Permenev et al. (S&P'20); Zhou et al. (S&P'23); Babel et al. (S&P'23); Kong et al. (ISSTA'23); Chen et al. (ICSE'24); Wang et al. (S&P'24)
+:END:
+
+** Empirical Evidence From 181 Real-World Financial Incidents (Zhou et al., IEEE S&P 2023)
+
+Zhou et al. (*"SoK: Decentralized Finance (DeFi) Attacks"*, S&P'23) systematized
+*181 real-world attacks*, *77 academic papers*, and *30 audit reports*. Their
+central finding mirrors enterprise finance: while automated static analyzers and
+fuzzers reliably catch low-level syntax bugs (reentrancy, integer overflow), the
+largest financial losses stem from *business-logic design flaws* (reward,
+liquidation, and accounting formulas) and *composable market interactions*
+(spot-price AMM oracle manipulation amplified by atomic flash loans). Fully
+automated tools struggle fundamentally because detecting business-logic exploits
+requires *explicit domain invariants*.
+
+** Quantitative Compositional Security (Babel et al., IEEE S&P 2023)
+
+Babel, Daian, Kelkar & Juels (*"Clockwork Finance: Automated Analysis of
+Economic Security in Smart Contracts"*, S&P'23) introduced *Extractable Value
+(EV)* as a formal compositional metric quantifying net adversarial value
+extraction across composed protocols (Uniswap, SushiSwap, MakerDAO, flash
+loans). Mathematically, an EV bound is an instance of a *trace-level potential
+(Lyapunov) bound*:
+
+\[
+\forall s_0, \tau, s_1:\quad \text{inv}(s_0) \;\wedge\; s_0 \xrightarrow{\tau} s_1 \;\Longrightarrow\; \Phi(s_1) \le \Phi(s_0) + \delta
+\]
+
+By expressing this generally as =TracePotentialBound= (and
+=NonIncreasingPotential= when \(\delta = 0\)) in =LeanPoo.Business=, the exact
+same abstraction covers DeFi zero-extractable-value, bounded FX/price slippage,
+monotonic credit/quota ceilings, and conservation laws—transferring in O(1)
+across arbitrary policy refinements via
+=BusinessRefines.preserves_tracePotentialBound=.
+
+** Comparative Landscape of Automated Financial-Logic Tools (2020–2024)
+
+#+NAME: tbl:defi-tools-comparison
+#+CAPTION: Academic & industrial approaches to economic/business-logic analysis across the precision–automation spectrum
+| Approach / System | Venue / Year | Core Mechanism | Strength | Complementarity / Limitation |
+|-------------------+--------------+----------------+----------+------------------------------|
+| *VerX* (Permenev et al.) | IEEE S&P 2020 | Delayed predicate abstraction at tx boundaries + symbolic execution | Automated temporal safety for single contracts | Single-contract scope; SMT abstraction overhead; no compositional mixin proof reuse |
+| *DeFiRanger* (Wu et al.) | IEEE TDSC | Cash-flow tree semantic lifting on historical txs | High accuracy for post-mortem price-manipulation forensics | Reactive detection after exploitation rather than pre-deployment proof |
+| *DeFiTainter* (Kong et al.) | ISSTA 2023 | Static inter-contract taint analysis | Proactive detection of price-dependent taint flows | Over-approximation false positives; cannot prove unbounded quantitative safety |
+| *FlashSyn* (Chen, Beillahi & Long) | ICSE 2024 | Polynomial/k-NN numerical approximation + CEGAR synthesis | Synthesizes profitable multi-step flash-loan exploit sequences | Approximation degrades on complex nested state; refutation-only (no safety proof) |
+| *SmartInv* (Wang, Pei & Yang) | IEEE S&P 2024 | Multimodal LLM foundation-model invariant inference (Tier of Thought) | Generates candidate invariants from source + natural-language specs | Probabilistic/unverified candidates; requires a sound formal kernel for certification |
+| *=LeanPoo.Business=* | This architecture | Lean 4 kernel POO algebra (=ObservationLaw=, =TracePotentialBound=, =TwoTraceProperty=) + Zero-CLI Quint/TLC + =BackwardSearch= | Deterministic unbounded proofs (`0 sorryAx`), O(1) refinement transfer, constructive refutation | Complementary to automated invariant synthesis: serves as the sound certification & refutation kernel |
+
+* Dimension IV: Policy Algebra, Alias-Free State & Forbid Dominance :dimension4:pl:
+:PROPERTIES:
+:CUSTOM_ID: move-cedar-dsls
+:EVIDENCE:  Zhong et al. (CAV 2020, Move Prover); Cutler et al. (OOPSLA 2024, Cedar)
+:END:
+
+Two landmark PL verification systems illuminate how *language and algebra design*
+determines whether formal verification scales to real business teams:
+
+- Alias-Free State Eliminates Frame Tax (Move Prover, CAV 2020) ::
+  Zhong et al. showed that eliminating arbitrary mutable aliasing via linear
+  resource semantics removes the Dynamic Frames annotation burden (`Repr`/`reads`/`modifies`)
+  that slows imperative verification. =LeanPoo.Business= achieves the same
+  alias-free discipline over pure immutable Lean structures while avoiding
+  Move Prover's Boogie/Z3 SMT TCB.
+- Lean-Verified Forbid-Dominant Policy Composition (Cedar, OOPSLA 2024) ::
+  Cutler, Disselkoen, Hicks, Rungta, Torlak et al. modeled AWS's *Cedar*
+  authorization language directly in *Lean*, proving safety invariants and
+  *forbid-dominates-permit* semantics inside Lean's kernel and validating the
+  production Rust evaluator via differential random testing.
+- Generalizing From Stateless Policies to Stateful Protocols ::
+  Whereas Cedar intentionally models stateless request authorization,
+  =LeanPoo.Business= embeds Boolean negation complement (=forbid_rule= /
+  =withForbid=) directly into the meet-semilattice of stateful protocol
+  refinements. Downward closure under =BusinessRefines= immediately yields
+  =forbid_dominates_any_refinement_stack= (`0 axioms`): once a complement guard
+  forbids `(s, e)`, no finite stack of child policy mixins can ever re-admit it.
+
+* Open Research Problems in Track II                             :frontiers:
+:PROPERTIES:
+:CUSTOM_ID: track2-open
+:END:
+
+- Probabilistic & Game-Theoretic Mechanism Design ::
+  Worst-case deterministic bounds (=TracePotentialBound=) do not capture
+  expected-value attacks, randomized consensus/auction protocols, or multi-actor
+  Nash equilibria under bounded rationality.
+- Closing the LLM-to-Kernel Loop ::
+  Combining multimodal invariant inference (SmartInv-class models) with
+  constructive backward refutation and Lean kernel proof repair to reduce
+  human specification effort without compromising soundness remains an active
+  frontier.

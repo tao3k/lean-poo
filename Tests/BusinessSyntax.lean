@@ -102,16 +102,36 @@ def fixtureThreat : ThreatGoal FixtureState :=
     severity: "critical"
     ?- (s.acctA + s.acctB != 100)
 
+def fixtureAgreement : ObservationLaw FixtureState FixtureEffect Nat Nat :=
+  ObservationLaw.agreement "transfer-version-agreement"
+    (fun | .transfer reqId _ => some reqId | .close => none)
+    (fun s => s.seenReqs.length)
+
+def fixtureBoundedDiff : ObservationLaw FixtureState FixtureEffect Int Int :=
+  ObservationLaw.boundedDiff "transfer-amount-envelope"
+    (fun | .transfer _ amt => some (amt : Int) | .close => none)
+    (fun s => (s.ceiling : Int))
+    50
+
+def fixtureForbidZero : SealedGuard FixtureState FixtureEffect :=
+  forbid_rule "forbid-zero-transfer" (_s : FixtureState) (e : FixtureEffect)
+    reason: "zero-value transfer is forbidden"
+    :- match e with | .transfer _ amt => amt = 0 | .close => False
+
 def fixtureSplitLaw : EconomicLaw (Nat × Nat) :=
   economic_law "floor-fee-split-arbitrage" (p : Nat × Nat)
     witnesses: [(50, 50), (99, 99)]
     ?- decide (((p.1 + p.2) * 100) / 10000 ≤ (p.1 * 100) / 10000 + (p.2 * 100) / 10000)
 
-/-- Full 6-clause `business_refine` prototype assembly. -/
+/-- Full 7-clause orthogonal `business_refine` assembly (including `forbid_rule`
+and multiple specializations of `observation:`). -/
 def declarativeFixtureSpec : BusinessSpec FixtureState FixtureEffect :=
   business_refine baseFixtureSpec where
     sealed_guard: fixtureGuard
+    sealed_guard: fixtureForbidZero
     idempotency:  fixtureIdempotency
+    observation:  fixtureAgreement
+    observation:  fixtureBoundedDiff
     conservation: fixtureConservation total: 100
     lifecycle:    fixtureLifecycle
     threat:       fixtureThreat
@@ -122,6 +142,19 @@ theorem declarativeFixtureSpec_enforces_horn_premises
     (hAuth : declarativeFixtureSpec.protocol.authorized s (.transfer reqId amt)) :
     s.authOk = true ∧ amt ≤ s.ceiling :=
   hAuth.2
+
+theorem declarativeFixtureSpec_blocks_forbid_rule
+    (s : FixtureState) (reqId : Nat) :
+    ¬ declarativeFixtureSpec.protocol.authorized s (.transfer reqId 0) := by
+  intro hAuth
+  exact hAuth.1.2 rfl
+
+-- Open assume-guarantee boundary frontier (`Assumes \ Guarantees`).
+#guard openAssumptions [declarativeFixtureSpec.toContractNode 1] ==
+  [("fixture-ledger", "gateway-auth")]
+#guard openAssumptions
+  [{ id := "api-gateway", rank := 0, assumes := [], guarantees := ["gateway-auth"] },
+   declarativeFixtureSpec.toContractNode 1] == []
 
 -- Floor fee split arbitrage caught constructively on (50, 50) (`100*100/10000 = 1 > 0 + 0`).
 #guard (refuteEconomicLaw fixtureSplitLaw == some (50, 50))
@@ -137,9 +170,15 @@ theorem declarativeFixtureSpec_enforces_horn_premises
 #guard (declarativeFixtureSpec.toContractNode 1).guarantees == ["ledger-conservation"]
 
 #print axioms declarativeFixtureSpec_enforces_horn_premises
+#print axioms declarativeFixtureSpec_blocks_forbid_rule
 #print axioms exactBasisPointSplit_conserved
 #print axioms ceilDiv_subadditive
 #print axioms proRataDustDistribution_conserved
 #print axioms withLifecycle_terminal_irreversible
+#print axioms withObservation_rejects_inadmissible
+#print axioms withObservation_agreement_rejects_mismatch
+#print axioms withObservation_boundedDiff_rejects_excess
+#print axioms IdempotencyLaw.toObservationLaw_admits_eq
+#print axioms openAssumptions_empty_iff
 
 end LeanPoo.Tests.BusinessSyntax

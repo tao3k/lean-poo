@@ -49,6 +49,24 @@ open LeanPoo.Functional.Transformation
       admits := law.admits
       reason := s!"idempotency replay guard: {law.name}" }
 
+/-- Enforce any `ObservationLaw` as a non-bypassable `SealedGuard`. -/
+@[instance_reducible] def withObservation {State Effect Obs Ref : Type}
+    (law : ObservationLaw State Effect Obs Ref) : BusinessMixin State Effect :=
+  withSealedGuard
+    { name := law.name
+      admits := law.admits
+      reason := s!"observation admissibility guard: {law.name}" }
+
+/-- Enforce a negative (complement) `forbid` predicate as a non-bypassable
+`SealedGuard` (`¬ forbid s e`), downward-closed under arbitrary refinement. -/
+@[instance_reducible] def withForbid {State Effect : Type}
+    (name : String) (forbid : State → Effect → Prop) (reason : String := "") :
+    BusinessMixin State Effect :=
+  withSealedGuard
+    { name := name
+      admits := fun s e => ¬ forbid s e
+      reason := reason }
+
 /-- Conjoin an inductive state invariant and transition filter onto a
 `BusinessSpec` via `Protocol.strengthenInvMixin`. -/
 @[instance_reducible] def withStrengthenedInv {State Effect : Type}
@@ -191,6 +209,54 @@ theorem withIdempotency_trace_sound {State Effect Key : Type}
       s0 tr s1) :
     base.protocol.inv s1 :=
   withSealedGuard_trace_sound base _ hInit hTr
+
+/-- **General Observation Admissibility Rejection**: any effect whose
+projected observation `obs` violates `law.admissible obs (law.reference s)` is
+provably unauthorized under `withObservation law`. -/
+theorem withObservation_rejects_inadmissible {State Effect Obs Ref : Type}
+    (base : BusinessSpec State Effect)
+    (law : ObservationLaw State Effect Obs Ref)
+    (s : State) (e : Effect) (obs : Obs)
+    (hObs : law.observe e = some obs)
+    (hReject : ¬ law.admissible obs (law.reference s)) :
+    ¬ (applyBusinessMixin (withObservation law) base).protocol.authorized s e := by
+  intro hAuth
+  have hAdmits : law.admits s e := hAuth.2
+  unfold ObservationLaw.admits at hAdmits
+  rw [hObs] at hAdmits
+  exact hReject hAdmits
+
+/-- Corollary for `ObservationLaw.agreement`: any mismatched observation
+(context mismatch, stale version snapshot, etc.) is provably rejected. -/
+theorem withObservation_agreement_rejects_mismatch {State Effect V : Type}
+    (base : BusinessSpec State Effect)
+    (name : String) (observe : Effect → Option V) (reference : State → V)
+    (s : State) (e : Effect) (v : V)
+    (hObs : observe e = some v) (hNe : v ≠ reference s) :
+    ¬ (applyBusinessMixin
+        (withObservation (ObservationLaw.agreement name observe reference)) base).protocol.authorized s e :=
+  withObservation_rejects_inadmissible base _ s e v hObs hNe
+
+/-- Corollary for `ObservationLaw.boundedDiff`: any observation whose absolute
+deviation from `reference s` exceeds `maxDiff` is provably rejected. -/
+theorem withObservation_boundedDiff_rejects_excess {State Effect : Type}
+    (base : BusinessSpec State Effect)
+    (name : String) (observe : Effect → Option Int) (reference : State → Int)
+    (maxDiff : Nat) (s : State) (e : Effect) (obs : Int)
+    (hObs : observe e = some obs) (hExcess : maxDiff < Int.natAbs (obs - reference s)) :
+    ¬ (applyBusinessMixin
+        (withObservation (ObservationLaw.boundedDiff name observe reference maxDiff)) base).protocol.authorized s e :=
+  withObservation_rejects_inadmissible base _ s e obs hObs (by dsimp [ObservationLaw.boundedDiff]; omega)
+
+/-- **Negative Guard Enforcement**: any `(s, e)` satisfying `forbid s e` is
+provably unauthorized after applying `withForbid`. -/
+theorem withForbid_blocks_forbidden {State Effect : Type}
+    (base : BusinessSpec State Effect)
+    (name : String) (forbid : State → Effect → Prop) (reason : String)
+    (s : State) (e : Effect) (hForbid : forbid s e) :
+    ¬ (applyBusinessMixin (withForbid name forbid reason) base).protocol.authorized s e := by
+  intro hAuth
+  exact hAuth.2 hForbid
 
 /-- Adding a `ThreatGoal` leaves the verified `protocol` definitionally unchanged. -/
 theorem withThreat_preserves_protocol {State Effect : Type}

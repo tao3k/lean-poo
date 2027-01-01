@@ -1,0 +1,181 @@
+#+TITLE: Verified Academic Bibliography & BibTeX Registry
+#+SUBTITLE: Primary Peer-Reviewed Citations Grounding LeanPoo.Business Research & DSL Evolution
+#+CATEGORY: leanpoo-paper-research
+#+STARTUP: overview indent align
+#+OPTIONS: toc:2 num:t ^:nil
+#+PROPERTY: header-args :eval no
+#+LANGUAGE: en
+
+[[file:solver-instability-and-reality-gap.org][← Solver Instability & Reality Gap]] · [[file:README.org][Paper Research Hub]]
+
+#+begin_quote
+*Verification Discipline:* Every entry below corresponds to an exact, verified
+peer-reviewed publication. Citation keys match section anchors across
+[[file:multi-party-and-concurrency-flaws.org][Track I]],
+[[file:defi-hyperproperties-and-policy-dsls.org][Track II]], and
+[[file:solver-instability-and-reality-gap.org][Track III]].
+#+end_quote
+
+* Track I: Multi-Party Workflows, OAuth & Database Concurrency  :bib:track1:
+:PROPERTIES:
+:CUSTOM_ID: bib-track1
+:END:
+
+#+NAME: bib:track1-entries
+#+CAPTION: Verified BibTeX entries for Track I (Web, Payment, OAuth, and DB Concurrency Flaws)
+#+begin_src bibtex
+@inproceedings{wang2011shopfree,
+  author    = {Rui Wang and Shuo Chen and XiaoFeng Wang and Shaz Qadeer},
+  title     = {How to Shop for Free Online -- Security Analysis of Cashier-as-a-Service Based Web Stores},
+  booktitle = {Proceedings of the 2011 IEEE Symposium on Security and Privacy (S\&P)},
+  year      = {2011},
+  note      = {Best Practical Paper Award}
+}
+
+@inproceedings{pellegrino2014logicflaws,
+  author    = {Giancarlo Pellegrino and Davide Balzarotti},
+  title     = {Toward Black-Box Detection of Logic Flaws in Web Applications},
+  booktitle = {Proceedings of the Network and Distributed System Security Symposium (NDSS)},
+  year      = {2014}
+}
+
+@inproceedings{fett2016oauth,
+  author    = {Daniel Fett and Ralf K{\"u}sters and Guido Schmitz},
+  title     = {A Comprehensive Formal Security Analysis of OAuth 2.0},
+  booktitle = {Proceedings of the 2016 ACM SIGSAC Conference on Computer and Communications Security (CCS)},
+  year      = {2016}
+}
+
+@inproceedings{warszawski2017acidrain,
+  author    = {Todd Warszawski and Peter Bailis},
+  title     = {ACIDRain: Concurrency-Related Attacks on Database-Backed Web Applications},
+  booktitle = {Proceedings of the 2017 ACM International Conference on Management of Data (SIGMOD)},
+  year      = {2017}
+}
+#+end_src
+
+* Track II: Hyperproperties, DeFi Economic Security & Policy DSLs :bib:track2:
+:PROPERTIES:
+:CUSTOM_ID: bib-track2
+:END:
+
+#+NAME: bib:track2-entries
+#+CAPTION: Verified BibTeX entries for Track II (Hyperproperties, DeFi Logic, Move Prover, and Cedar)
+#+begin_src bibtex
+@inproceedings{clarkson2014hyperltl,
+  author    = {Michael R. Clarkson and Bernd Finkbeiner and Masoud Koleini and Kristopher K. Micinski and Markus N. Rabe and C{\'e}sar S{\'a}nchez},
+  title     = {Temporal Logics for Hyperproperties},
+  booktitle = {Proceedings of the 3rd International Conference on Principles of Security and Trust (POST)},
+  year      = {2014}
+}
+
+@inproceedings{permenev2020verx,
+  author    = {Anton Permenev and Dimitar Dimitrov and Petar Tsankov and Dana Drachsler-Cohen and Martin Vechev},
+  title     = {VerX: Safety Verification of Smart Contracts},
+  booktitle = {Proceedings of the 2020 IEEE Symposium on Security and Privacy (S\&P)},
+  year      = {2020}
+}
+
+@inproceedings{zhong2020moveprover,
+  author    = {Jingyi Emma Zhong and Kevin Cheang and Shaz Qadeer and Wolfgang Grieskamp and Sam Blackshear and Junkil Park and Yoni Zohar and Clark Barrett and David L. Dill},
+  title     = {The Move Prover},
+  booktitle = {Proceedings of the 32nd International Conference on Computer Aided Verification (CAV)},
+  year      = {2020}
+}
+
+@inproceedings{zhou2023sokdefi,
+  author    = {Liyi Zhou and Xihan Xiong and Jens Ernstberger and Stefanos Chaliasos and Zhipeng Wang and Ye Wang and Kaihua Qin and Roger Wattenhofer and Dawn Song and Arthur Gervais},
+  title     = {SoK: Decentralized Finance (DeFi) Attacks},
+  booktitle = {Proceedings of the 2023 IEEE Symposium on Security and Privacy (S\&P)},
+  year      = {2023}
+}
+
+@inproceedings{babel2023clockwork,
+  author    = {Kushal Babel and Philip Daian and Mahimna Kelkar and Ari Juels},
+  title     = {Clockwork Finance: Automated Analysis of Economic Security in Smart Contracts},
+  booktitle = {Proceedings of the 2023 IEEE Symposium on Security and Privacy (S\&P)},
+  year      = {2023}
+}
+
+@inproceedings{kong2023defitainter,
+  author    = {Queping Kong and Jiachi Chen and Yanlin Wang and Zigui Jiang and Zibin Zheng},
+  title     = {DeFiTainter: Detecting Price Manipulation Vulnerabilities in DeFi Protocols},
+  booktitle = {Proceedings of the 32nd ACM SIGSOFT International Symposium on Software Testing and Analysis (ISSTA)},
+  year      = {2023}
+}
+
+@inproceedings{chen2024flashsyn,
+  author    = {Zhiyang Chen and Sidi Mohamed Beillahi and Fan Long},
+  title     = {FlashSyn: Flash Loan Attack Synthesis via Counter Example Driven Approximation},
+  booktitle = {Proceedings of the 46th IEEE/ACM International Conference on Software Engineering (ICSE)},
+  year      = {2024}
+}
+
+@inproceedings{wang2024smartinv,
+  author    = {Sally Junsong Wang and Kexin Pei and Junfeng Yang},
+  title     = {SmartInv: Multimodal Learning for Smart Contract Invariant Inference},
+  booktitle = {Proceedings of the 2024 IEEE Symposium on Security and Privacy (S\&P)},
+  year      = {2024}
+}
+
+@article{cutler2024cedar,
+  author    = {Joseph W. Cutler and Craig Disselkoen and Aaron Eline and Shaobo He and Kyle Headley and Michael Hicks and Kesha Hietala and Eleftherios Ioannidis and John Kastner and Anwar Mamat and Darin McAdams and Matt McCutchen and Neha Rungta and Emina Torlak and Andrew M. Wells},
+  title     = {Cedar: A New Language for Expressive, Fast, Safe, and Analyzable Authorization},
+  journal   = {Proceedings of the ACM on Programming Languages (OOPSLA)},
+  year      = {2024}
+}
+#+end_src
+
+* Track III: SMT Instability, Reality Gap & Multi-Engine Verification :bib:track3:
+:PROPERTIES:
+:CUSTOM_ID: bib-track3
+:END:
+
+#+NAME: bib:track3-entries
+#+CAPTION: Verified BibTeX entries for Track III (P, AWS TLA+, Verified Systems Reality Gap, Apalache, Verus, Mariposa)
+#+begin_src bibtex
+@inproceedings{desai2013p,
+  author    = {Ankush Desai and Vivek Gupta and Ethan K. Jackson and Shaz Qadeer and Sriram K. Rajamani and Damien Zufferey},
+  title     = {P: Safe Asynchronous Event-Driven Programming},
+  booktitle = {Proceedings of the 34th ACM SIGPLAN Conference on Programming Language Design and Implementation (PLDI)},
+  year      = {2013}
+}
+
+@article{newcombe2015aws,
+  author    = {Chris Newcombe and Tim Rath and Fan Zhang and Bogdan Munteanu and Marc Brooker and Michael Deardeuff},
+  title     = {How Amazon Web Services Uses Formal Methods},
+  journal   = {Communications of the ACM},
+  volume    = {58},
+  number    = {4},
+  pages     = {66--73},
+  year      = {2015}
+}
+
+@inproceedings{fonseca2017empirical,
+  author    = {Pedro Fonseca and Kaiyuan Zhang and Xi Wang and Arvind Krishnamurthy},
+  title     = {An Empirical Study on the Correctness of Formally Verified Distributed Systems},
+  booktitle = {Proceedings of the Twelfth European Conference on Computer Systems (EuroSys)},
+  year      = {2017}
+}
+
+@article{konnov2019apalache,
+  author    = {Igor Konnov and Jure Kukovec and Thanh-Hai Tran},
+  title     = {TLA+ Model Checking Made Symbolic},
+  journal   = {Proceedings of the ACM on Programming Languages (OOPSLA)},
+  year      = {2019}
+}
+
+@article{lattuada2023verus,
+  author    = {Andrea Lattuada and Travis Hance and Chanhee Cho and Matthias Brun and Isitha Subasinghe and Yi Zhou and Jon Howell and Bryan Parno and Chris Hawblitzel},
+  title     = {Verus: Verifying Rust Programs using Linear Ghost Types},
+  journal   = {Proceedings of the ACM on Programming Languages (OOPSLA)},
+  year      = {2023}
+}
+
+@inproceedings{zhou2023mariposa,
+  author    = {Yi Zhou and Jay Bosamiya and Yoshiki Takashima and Jessica G. Li and Marijn Heule and Bryan Parno},
+  title     = {Mariposa: Measuring SMT Instability in Automated Program Verification},
+  booktitle = {Proceedings of the 23rd Conference on Formal Methods in Computer-Aided Design (FMCAD)},
+  year      = {2023}
+}
+#+end_src
