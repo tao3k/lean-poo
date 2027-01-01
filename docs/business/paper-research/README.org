@@ -20,24 +20,25 @@ refinement, linear resource, fairness/budget, policy-equivalence, delegation
 attenuation, recovery persistence, shared-state rely-guarantee, weighted
 threshold quorums, bounded-skew leases, pivot-split sagas, dynamic quorum
 reconfiguration, multi-asset directional rounding, four-valued policy
-composition lattices, specification vacuity, anti-translator mutation, and
-prototype-extensible challenge engines across Tracks IV–X), derives minimal
+composition lattices, specification vacuity, anti-translator mutation, prototype-extensible challenge
+engines, and pure functional POO/CLOS MOP vs. monad-transformer harmonization
+across Tracks IV–XI), derives minimal
 general algebraic abstractions (not domain-hardcoded features) for
 =LeanPoo.Business=, and documents the genuinely open research frontiers that
 remain active across academia and industry.
 #+end_quote
 
-* The Twenty-Six-Dimensional CS Problem Space                  :problem_space:
+* The Twenty-Seven-Dimensional CS Problem Space                :problem_space:
 :PROPERTIES:
 :CUSTOM_ID: problem-space
 :SCOPE:     Academia (PL, Security, DB, Distributed Systems, FM) + Industry (Web/API, Payments, IAM, DeFi, Cloud)
-:CORPUS:    95+ peer-reviewed landmark papers (1966–2025) + industrial post-mortems & standards
+:CORPUS:    100+ peer-reviewed landmark papers (1966–2025) + industrial post-mortems & standards
 :END:
 
 Across web commerce, identity federation, database-backed APIs, cloud
 authorization, distributed storage, microservices, and decentralized finance,
 business-logic failures are not random implementation typos. They cluster into
-*twenty-six fundamental computer-science dimensions*:
+*twenty-seven fundamental computer-science dimensions*:
 
 1. *Dimension I — Cross-Boundary Semantic Alignment (Trust & Context)* ::
    When a single logical transaction spans multiple principals or administrative
@@ -155,6 +156,14 @@ business-logic failures are not random implementation typos. They cluster into
     (=self [proto1 proto2 ...]=) across scalable exploration depths with
     monotonic sealed-contract preservation so agents can adapt depth and
     domain stages without ever disabling core anti-translator checks.
+27. *Dimension XXVII — Open Metaobject Composition vs. Monad Effect Stacks* ::
+    Forcing imperative CLOS =:before=/=:after= hooks and mutable generic
+    builders into pure proof-assistant monads (=Id=, =StateT=, =ExceptT=)
+    creates syntactic friction without semantic value; functional domain
+    dispatch belongs directly in =LeanPoo.Object.MOP= (=MOP.Generic=),
+    contracts stay strictly orthogonal (=DeclarativeMetadata.Contract= /
+    =ObjectContract=), and Lean monads stay strictly at genuine effect
+    boundaries.
 
 * Modular Research Architecture                                   :index:nav:
 :PROPERTIES:
@@ -175,7 +184,8 @@ business-logic failures are not random implementation typos. They cluster into
 | 8 | [[file:quorum-leases-and-sagas.org][Track VIII: Threshold Quorums, Bounded-Skew Leases & Pivot-Split Sagas]] | Dimensions XVIII–XX (weighted distinct-principal quorums & intersection, physical clock-skew lease envelopes & zero-staleness margins, compensable–pivot–retriable saga closure) | Lamport (CACM'78), Shamir (CACM'79), Gifford (SOSP'79), Gray & Cheriton (SOSP'89), Mehrotra et al. (ICDCS'92), Gray & Reuter (1993), Berenson et al. (SIGMOD'95), Alonso et al. (ICDE'96), Malkhi & Reiter (DC'98), Adya et al. (ICDE'00), Crampton (SACMAT'03), Helland (CIDR'07), Li et al. (TISSEC'07), Corbett et al. (OSDI'12) | =WeightedQuorumLaw=, =quorum_intersection_of_majority=, =BoundedLeaseLaw=, =StrictUncertaintyLeaseLaw=, =SagaPhase=, =PivotSagaLaw= |
 | 9 | [[file:reconfiguration-rounding-and-policy-lattices.org][Track IX: Reconfiguration, Directional Rounding & Policy Lattices]] | Dimensions XXI–XXIII (joint-consensus dual-quorum handover, multi-asset vector conservation & protocol-favorable rounding, Belnap four-valued policy conflict lattices) | Belnap (1977), Jajodia et al. (TODS'01), Bonatti et al. (TISSEC'02), Tschantz & Krishnamurthi (SACMAT'06), Lamport et al. (SIGACT News'10), Bruns & Huth (TISSEC'11), Ongaro & Ousterhout (USENIX ATC'14), Angeris et al. (2020), Daian et al. (S&P'20), Bartoletti et al. (FC'21), Qin et al. (S&P'22) | =JointQuorumLaw=, =intersects_old_and_new=, =MultiAssetConservationLaw=, =RoundingDirectionLaw=, =PolicyDecision=, =denyOverrides=, =infoJoin=, =PolicyLatticeLaw= |
 | 10 | [[file:challenge-engines-and-spec-mutation.org][Track X: Challenge Pipelines, Spec Vacuity & Anti-Translator Mutation]] | Dimensions XXIV–XXVI (vacuity & formal coverage, specification/design mutation & differential testing, prototype-extensible multi-depth refutation) | DeMillo et al. (Computer'78), McKeeman (DTJ'98), Black et al. (ASE'00), Claessen & Hughes (ICFP'00), Beer et al. (FMSD'01), Jackson (TOSEM'02), Kupferman & Vardi (STTT'03), Chockler et al. (STTT'06), Jia & Harman (TSE'11), Segura et al. (TSE'16) | =LeanPoo.Challenge= (=defaultPipeline=, =sealedExtend=, =nonVacuity=, =backwardRefute=, =mutation=, =PrototypeRegistry=, =applyJsonConfig=) |
-| 11 | [[file:references.org][Verified Academic Bibliography]] | Citation & BibTeX registry | All 95+ primary peer-reviewed citations | Verifiable academic grounding |
+| 11 | [[file:mop-prototypes-vs-monads.org][Track XI: POO/CLOS MOP, Orthogonal Contracts & Lean Monads]] | Dimension XXVII (functional CLOS dispatch & orthogonal contract separation vs. monad-transformer effect stacks and algebraic effects) | Ungar & Smith (OOPSLA'87), Bobrow et al. (SIGPLAN'88), Bracha & Cook (OOPSLA'90), Kiczales et al. (MIT Press'91), Wadler (POPL'92), Liang et al. (POPL'95), Cook (OOPSLA'09), Plotkin & Pretnar (ESOP'09), Oliveira et al. (OOPSLA'10) | =LeanPoo.Object.MOP= (=MOP.Generic=, =:around=/=:primary=/=:refine=, =sideMethod_id_is_noop=) + orthogonal =DeclarativeMetadata.Contract= |
+| 12 | [[file:references.org][Verified Academic Bibliography]] | Citation & BibTeX registry | All 100+ primary peer-reviewed citations | Verifiable academic grounding |
 
 * From Problem Space to Minimal Orthogonal Algebra                 :taxonomy:
 :PROPERTIES:
@@ -217,6 +227,7 @@ underlying mathematical structures*.
 | *Multi-Asset Vector Conservation & Directional Rounding* (\(\Delta \text{surplus} \ge 0\)) | AMM/lending pools (2020, FC'21), deterministic MEV/BEV extraction (S&P'20, S&P'22), multi-currency clearing dust | =MultiAssetConservationLaw=, =RoundingDirectionLaw= | =trace_conserved=, =trace_no_rounding_extraction=, =to_nonIncreasingPotential= |
 | *Four-Valued Policy Composition Lattice* (\(\{N, T, F, B\}\)) | Belnap four-valued logic (1977), multi-policy access control (TODS'01, TISSEC'02, SACMAT'06, TISSEC'11) | =PolicyDecision=, =denyOverrides=, =infoJoin=, =PolicyLatticeLaw= | =denyOverrides_assoc=, =evalPolicies_denyOverrides_mem_deny=, =PolicyLatticeLaw.conflict_blocks= |
 | *Prototype-Extensible Challenge Contract* (open POO =self [...]=) | Vacuity & coverage (FMSD'01, STTT'03, STTT'06), spec/code mutation (Computer'78, ASE'00, TSE'11), small-scope & differential testing (DTJ'98, ICFP'00, TOSEM'02, TSE'16) | =LeanPoo.Challenge= (=defaultPipeline=, =sealedExtend=, =nonVacuity=, =backwardRefute=, =mutation=, =PrototypeRegistry=, =applyJsonConfig=) | =sealedExtend_preserves_sealed=, =defaultPipeline_rejects_vacuous_spec=, =defaultPipeline_rejects_translator_trap=, =applyJsonConfig_rejects_sealed_override= |
+| *Functional CLOS MOP + Orthogonal Contracts* (zero-monad C4 dispatch) | Prototype/mixin inheritance (OOPSLA'87,'90), CLOS MOP (SIGPLAN'88, MIT'91), Monads & effect handlers (POPL'92,'95, ESOP'09), Objects vs. ADTs/typeclasses (OOPSLA'09,'10) | =LeanPoo.Object.MOP= (=MOP.Generic=, =Generic.extend=) wrapped orthogonally by =DeclarativeMetadata.Contract= | =sideMethod_id_is_noop=, =Generic.eval_eq_referenceCall=, =Generic.effective_around_veto=, =Contract.invoke_input= |
 
 * Open Research Frontiers (Active Unsolved Problems)              :frontiers:
 :PROPERTIES:

@@ -1,5 +1,6 @@
 import LeanPoo.Object.MOP
 import LeanPoo.Proof.DispatchProtocol
+import LeanPoo.Functional.DeclarativeMetadata
 import LeanPoo.Deriving.DictionaryCompiler
 import LeanPoo.Prototype.DictionaryBridge
 
@@ -576,7 +577,98 @@ theorem blue_dictionary_bridge_commutes (n : Nat) :
     (MOP.stackProto [doubleBatchMixin, floorReserveMixin] baseBudgetDict).minReserve n = 4 := by
   constructor <;> rfl
 
-/-! ## 7. Axiom Purity Verification (Zero `sorryAx`, Zero `native_decide`) -/
+/-! ## 7. Functional CLOS Generic Dispatch (`MOP.Generic`) & Orthogonal `Contract` -/
+
+section FunctionalGenericTests
+
+open LeanPoo.Functional.DeclarativeMetadata
+
+/-- Functional binary dispatch over `ExecContext × RuntimeAction` with zero
+`Monad`, zero `Id`, and zero arity-`Except` ceremony. -/
+def functionalCostGeneric : MOP.Generic (ExecContext × RuntimeAction) Nat :=
+  (MOP.Generic.binary (onMissing := fun _ => 0)).extend
+    [ MOP.primary2 "Context" "Action" (fun _ (_, act) => act.cost),
+      MOP.primary2 "Restricted" "Mutation" (fun next _ => next () + 10),
+      MOP.around2 "SignalSafe" "Sync" (fun _ _ => 0),
+      MOP.refine2 "Context" "Action" (fun _ v => v + 1) ]
+
+#guard functionalCostGeneric.eval (.postFork, .mutation 5) == 16
+#guard functionalCostGeneric.eval (.signalSafe, .sync) == 0
+
+theorem functionalCostGeneric_postFork_mutation :
+    functionalCostGeneric.eval (.postFork, .mutation 5) = 16 := by
+  have hRef : functionalCostGeneric.generic.referenceCall (.postFork, .mutation 5) = .ok 16 := by
+    simp [functionalCostGeneric, MOP.Generic.extend, MOP.stackProto, Prototype.compose,
+      Prototype.identity, MOP.Generic.binary, MOP.Generic.combine,
+      MOP.primary2, MOP.around2, MOP.refine2, MOP.on2,
+      C4Dispatch.precedence, Multimethod.referenceCall,
+      MethodIndex.prepend, MethodIndex.empty, MethodIndex.reference, MethodIndex.tuples,
+      MethodIndex.child?, alter_node_nil, alter_node_cons, lookup_node_nil, lookup_node_cons,
+      MethodCandidate.selected, MethodCandidate.applies, MethodCandidate.method,
+      MOP.Generic.Methods.prepend, MOP.Generic.effective, MOP.Generic.callChain,
+      MOP.Generic.applyRefinements,
+      RuntimeAction.cost, BEq.beq, instBEqSpecializer.beq]
+  have hEq := functionalCostGeneric.eval_eq_referenceCall (.postFork, .mutation 5)
+  rw [hRef] at hEq
+  exact (Except.ok.inj hEq).symm
+
+theorem functionalCostGeneric_signalSafe_sync :
+    functionalCostGeneric.eval (.signalSafe, .sync) = 0 := by
+  have hRef : functionalCostGeneric.generic.referenceCall (.signalSafe, .sync) = .ok 0 := by
+    simp [functionalCostGeneric, MOP.Generic.extend, MOP.stackProto, Prototype.compose,
+      Prototype.identity, MOP.Generic.binary, MOP.Generic.combine,
+      MOP.primary2, MOP.around2, MOP.refine2, MOP.on2,
+      C4Dispatch.precedence, Multimethod.referenceCall,
+      MethodIndex.prepend, MethodIndex.empty, MethodIndex.reference, MethodIndex.tuples,
+      MethodIndex.child?, alter_node_nil, alter_node_cons, lookup_node_nil, lookup_node_cons,
+      MethodCandidate.selected, MethodCandidate.applies, MethodCandidate.method,
+      MOP.Generic.Methods.prepend, MOP.Generic.effective, MOP.Generic.callChain,
+      MOP.Generic.applyRefinements,
+      RuntimeAction.cost, BEq.beq, instBEqSpecializer.beq]
+  have hEq := functionalCostGeneric.eval_eq_referenceCall (.signalSafe, .sync)
+  rw [hRef] at hEq
+  exact (Except.ok.inj hEq).symm
+
+/-- Orthogonal `DeclarativeMetadata.Contract` wrapping `MOP.Generic.asExecutor`
+without embedding contract state inside MOP. -/
+def boundedCostContract :
+    Contract Unit (ExecContext × RuntimeAction) Nat where
+  input :=
+    { name := "non-signal-sync"
+      holds := fun pair => !(pair.1 == .signalSafe && pair.2 == .sync)
+      decide := fun _ => inferInstance }
+  output :=
+    { name := "within-20"
+      holds := fun n => n ≤ 20
+      decide := fun _ => inferInstance }
+  meaning := fun _ pair n => n ≥ pair.2.cost
+  decide := fun _ _ _ => inferInstance
+  rule := .atom ()
+
+theorem orthogonal_contract_rejects_signal_sync :
+    boundedCostContract.invoke (functionalCostGeneric.asExecutor (Error := String))
+      (.signalSafe, .sync) = .error (.input "non-signal-sync") :=
+  Contract.invoke_input boundedCostContract (functionalCostGeneric.asExecutor (Error := String))
+    (.signalSafe, .sync) (by simp [boundedCostContract])
+
+theorem orthogonal_contract_accepts_postfork_mutation :
+    ∃ receipt,
+      boundedCostContract.invoke (functionalCostGeneric.asExecutor (Error := String))
+        (.postFork, .mutation 5) = .ok receipt ∧ receipt.result = 16 := by
+  have hExec : (functionalCostGeneric.asExecutor (Error := String)) (.postFork, .mutation 5) =
+      .ok (16, ()) := by
+    simp [MOP.Generic.asExecutor, functionalCostGeneric_postFork_mutation]
+  obtain ⟨receipt, hOk, hRes, _⟩ :=
+    Contract.invoke_accepts boundedCostContract
+      (functionalCostGeneric.asExecutor (Error := String))
+      (.postFork, .mutation 5) 16 ()
+      (by simp [boundedCostContract]) hExec (by simp [boundedCostContract])
+      (by simp [boundedCostContract, Formula.Holds, RuntimeAction.cost])
+  exact ⟨receipt, hOk, hRes⟩
+
+end FunctionalGenericTests
+
+/-! ## 8. Axiom Purity Verification (Zero `sorryAx`, Zero `native_decide`) -/
 
 #print axioms red_stale_cache_authorizes_forbidden_op
 #print axioms blue_contribute_invalidates_and_rejects
@@ -590,6 +682,15 @@ theorem blue_dictionary_bridge_commutes (n : Nat) :
 #print axioms red_wrong_arity_rejected
 #print axioms blue_dispatchTable_sound_and_correct
 #print axioms blue_dictionary_bridge_commutes
+#print axioms LeanPoo.Object.MOP.sideMethod_id_is_noop
+#print axioms LeanPoo.Object.MOP.runSides_id_is_noop
+#print axioms LeanPoo.Object.MOP.Generic.callChain_stop
+#print axioms LeanPoo.Object.MOP.Generic.effective_around_veto
+#print axioms LeanPoo.Object.MOP.Generic.eval_eq_referenceCall
+#print axioms functionalCostGeneric_postFork_mutation
+#print axioms functionalCostGeneric_signalSafe_sync
+#print axioms orthogonal_contract_rejects_signal_sync
+#print axioms orthogonal_contract_accepts_postfork_mutation
 #print axioms LeanPoo.Proof.DispatchProtocol.cachedPolicy_trace_sound
 #print axioms LeanPoo.Object.DispatchTable.call_correct
 
