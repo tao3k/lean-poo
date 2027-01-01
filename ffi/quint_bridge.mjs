@@ -361,6 +361,10 @@ export async function openLeanPooFfi(libPath = defaultCAbiLibPath()) {
       args: [FFIType.cstring, FFIType.cstring, FFIType.cstring],
       returns: FFIType.ptr,
     },
+    leanpoo_cabi_quint_plan_orchestration: {
+      args: [FFIType.cstring, FFIType.cstring, FFIType.cstring],
+      returns: FFIType.ptr,
+    },
     leanpoo_cabi_business_materialize_strategy: {
       args: [FFIType.cstring],
       returns: FFIType.ptr,
@@ -411,6 +415,16 @@ export async function openLeanPooFfi(libPath = defaultCAbiLibPath()) {
           enc(backendName)
         )
       ),
+    planOrchestration: (irJson, config = {}, moduleName = "") => {
+      const cfgStr = typeof config === "string" ? config : JSON.stringify(config);
+      return takeJson(
+        lib.symbols.leanpoo_cabi_quint_plan_orchestration(
+          enc(irJson),
+          enc(cfgStr),
+          enc(moduleName)
+        )
+      );
+    },
     materializeBusinessStrategy: (overlay = "") => {
       const ovStr =
         typeof overlay === "string" ? overlay : overlay ? JSON.stringify(overlay) : "";

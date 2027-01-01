@@ -65,6 +65,10 @@ extern lean_object *leanpoo_ffi_quint_parse_itf(
     lean_object *itf_json,
     lean_object *property_name,
     lean_object *backend_name);
+extern lean_object *leanpoo_ffi_quint_plan_orchestration(
+    lean_object *ir_json,
+    lean_object *config_json,
+    lean_object *module_name);
 
 static pthread_once_t g_leanpoo_once = PTHREAD_ONCE_INIT;
 static int g_leanpoo_init_ok = 0;

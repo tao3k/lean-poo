@@ -74,13 +74,12 @@ enforcement at runtime.
 - [X] [[file:../../LeanPoo/Quint/Ir.lean][LeanPoo/Quint/Ir.lean]] :: Official =quint typecheck --out= typed & effect-checked JSON IR parser, frame-aware static business-logic effect auditor, and complexity feature extractor.
 - [X] [[file:../../LeanPoo/Quint/Itf.lean][LeanPoo/Quint/Itf.lean]] :: Standard ITF (=--out-itf=) counterexample trace parser, per-step state diff extractor, and =leanpoo.counterexample.v1= replay bridge.
 
-** FFI, Decoupled Complex Examples & Test Entrypoints [7/7]
+** FFI, Decoupled Complex Examples & Test Entrypoints [6/6]
 
 - [X] [[file:../../LeanPoo/FFI/BusinessExports.lean][LeanPoo/FFI/BusinessExports.lean]] :: Domain-agnostic C11 =LEAN_EXPORT= symbols (=leanpoo_ffi_business_*=).
 - [X] [[file:../../Examples/Business/lakefile.toml][Examples/Business/lakefile.toml]] :: Standalone Lake consumer package (~require LeanPoo from "../.."~), strictly decoupled from ~LeanPoo~'s ~defaultTargets~.
 - [X] [[file:../../Examples/Business/NonlinearClearing.lean][Examples/Business/NonlinearClearing.lean]] :: Nonlinear bps clearing, pro-rata dust conservation, and 2-trace flash-split rounding arbitrage (~dafny#1248/#1764/#4760/#6158~).
 - [X] [[file:../../Examples/Business/DeepPolicyEscrow.lean][Examples/Business/DeepPolicyEscrow.lean]] :: 5-layer multi-tenant escrow hierarchy, irreversible terminal lifecycle, O(1) cross-tenant non-interference, and 3-step post-release drain (~dafny#1152/#7125/#7126/#5840/#2354/#1628~).
-- [X] [[file:../../Examples/Business/KernelCapLifecycle.lean][Examples/Business/KernelCapLifecycle.lean]] :: Linux kernel/systems capability, stale-FD TOCTOU privilege escalation, double-put refcount UAF, irreversible ~.freed~ lifecycle, cgroup quota conservation, and live Quint IR + ITF round-trip.
 - [X] [[file:../../Examples/Business/OrderSettlement.lean][Examples/Business/OrderSettlement.lean]] :: 5-vector cross-service Order Settlement benchmark, constructive refutations, and self-contained axiom audits.
 - [X] [[file:../../Tests/BusinessSyntax.lean][Tests/BusinessSyntax.lean]], [[file:../../Tests/BusinessMetatheory.lean][Tests/BusinessMetatheory.lean]], [[file:../../Tests/QuintIrAndStrategy.lean][Tests/QuintIrAndStrategy.lean]] & [[file:../../Tests/FFIBusinessRoundtrip.lean][Tests/FFIBusinessRoundtrip.lean]] :: Self-contained DSL, metatheory, Quint IR/ITF/Strategy, and C11 FFI tests (zero dependency on ~Examples/~).
 

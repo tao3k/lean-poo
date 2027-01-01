@@ -155,8 +155,26 @@ private def sampleAuditPolicy : Json := json% {
 #guard ((quintAuditIrJson stepOnlyIr sampleAuditPolicy "Counter").getObjValAs? Nat "findingCount").toOption == some 1
 #guard ((quintParseItfJson sampleItf "inv" "quint-ts-bridge").getObjValAs? Bool "isViolation").toOption == some true
 
--- 5. Request encoder checks
+-- 5. Request encoder & `BridgeAuditReport` `ToJson` checks
 #guard ((encodeSimulateRequest 7 { source := "module M {}", main := "M", backend := .rust }).getObjValAs? String "backend").toOption == some "rust"
 #guard ((encodeTypecheckRequest 4 "module M {}" "M.qnt" ".").getObjValAs? String "op").toOption == some "typecheck"
+
+private def sampleAuditReport : BridgeAuditReport :=
+  { moduleName := "Counter"
+    features :=
+      { moduleName := "Counter", varCount := 2, actionCount := 1,
+        invariantCount := 1, hasNondet := false, hasNonlinearArith := false,
+        hasQuantifiers := false, hasMapOrSetVars := false,
+        maxActionMutations := 2 }
+    findings := [.uncheckedSensitiveMutation "step" "x" ["active"]]
+    simStatus := "violation"
+    samples := 1
+    trace? := none
+    stepDiffs := []
+    witness? := none
+    elapsedMs := 9.0 }
+
+#guard ((Lean.toJson sampleAuditReport).getObjValAs? Nat "findingCount").toOption == some 1
+#guard ((Lean.toJson sampleAuditReport).getObjValAs? String "simStatus").toOption == some "violation"
 
 end Tests.QuintBridge

@@ -42,6 +42,10 @@ extern lean_object *leanpoo_ffi_quint_parse_itf(
     lean_object *itf_json,
     lean_object *property_name,
     lean_object *backend_name);
+extern lean_object *leanpoo_ffi_quint_plan_orchestration(
+    lean_object *ir_json,
+    lean_object *config_json,
+    lean_object *module_name);
 
 extern lean_object *leanpoo_ffi_business_materialize_strategy(
     lean_object *overlay_json);
@@ -187,6 +191,20 @@ char *leanpoo_cabi_quint_parse_itf(
             leanpoo_cabi_mk_str(itf_json),
             leanpoo_cabi_mk_str(property_name),
             leanpoo_cabi_mk_str(backend_name)));
+}
+
+char *leanpoo_cabi_quint_plan_orchestration(
+    const char *ir_json,
+    const char *config_json,
+    const char *module_name) {
+    if (!leanpoo_cabi_init()) {
+        return leanpoo_cabi_err_json("leanpoo runtime initialization failed");
+    }
+    return leanpoo_cabi_take_lean_str(
+        leanpoo_ffi_quint_plan_orchestration(
+            leanpoo_cabi_mk_str(ir_json),
+            leanpoo_cabi_mk_str(config_json),
+            leanpoo_cabi_mk_str(module_name)));
 }
 
 char *leanpoo_cabi_business_materialize_strategy(const char *overlay_json) {

@@ -43,4 +43,11 @@ expressive gap uncovered while formalizing these cases is fed back directly into
 | [[file:NonlinearClearing.lean][NonlinearClearing.lean]] | Nonlinear bps splits, pro-rata dust leak, 2-trace flash-split rounding arbitrage | ~dafny#1248~, ~#1764~, ~#4760~, ~#6158~, ~#1628~ | ~exactBasisPointSplit~, ~ceilDiv_subadditive~, ~proRataDustDistribution_conserved~, ~conservation:~ |
 | [[file:DeepPolicyEscrow.lean][DeepPolicyEscrow.lean]] | 5-layer multi-tenant escrow, Dynamic Frames explosion, trait/autocontracts bugs, 3-step post-release drain | ~dafny#1152~, ~#7125~, ~#7126~, ~#5840~, ~#2354~, ~#5102~, ~#1628~ | ~withLifecycle~, ~withLifecycle_terminal_irreversible~, ~lifecycle:~, ~SliceNonInterference~, ~transfers_twoTrace_property~ |
 | [[file:OrderSettlement.lean][OrderSettlement.lean]] | 5-vector cross-service settlement regression (Liskov bypass, replay, rounding drain, split arbitrage, gateway gap) | ~dafny#5840~, ~#1628~, ~#4482~, ~#1248~ | ~business_refine~, ~sealed_rule~, ~threat_query~, ~economic_law~, ~strictNonSmtQuintProfile~ |
-| [[file:KernelCapLifecycle.lean][KernelCapLifecycle.lean]] | Linux kernel/systems control plane: stale-FD TOCTOU privilege escalation, double-put refcount UAF, irreversible ~.freed~ lifecycle, cgroup quota conservation, cross-namespace isolation | Real-world OS/IAM logic CVEs (~TOCTOU~, ~double-put~, ~UAF~, ~quota escape~) | ~LeanPoo.Quint.Ir~ (official Quint JSON IR + effect audit), ~LeanPoo.Quint.Itf~, ~LeanPoo.Business.Strategy~ (Agent JSON-POO dynamic ~sim~/~tlc~/~apalache~ routing) |
+
+#+begin_note
+Computer-engineering and systems formal verification subdomains (such as Linux
+kernel capability lifecycle, consensus fencing, and lock-ordering deadlock
+freedom) are maintained in the sibling ~deterministic-engineering~ repository
+rather than under ~Examples/Business/~, keeping this directory strictly
+focused on business-logic verification.
+#+end_note

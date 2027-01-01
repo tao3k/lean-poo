@@ -484,6 +484,7 @@ import LeanPoo.Quint.Policy
 import LeanPoo.Quint.Ir
 import LeanPoo.Quint.Itf
 import LeanPoo.Quint.Bridge
+import LeanPoo.Quint.Orchestrator
 import LeanPoo.Verification.LeanDagModel
 import LeanPoo.Verification.LeanDag
 import LeanPoo.Verification.AdaptiveProfile

@@ -20,12 +20,14 @@ import LeanPoo.Quint.Emit
 import LeanPoo.Quint.Ir
 import LeanPoo.Quint.Itf
 import LeanPoo.Quint.Policy
+import LeanPoo.Quint.Orchestrator
 
 namespace LeanPoo.FFI
 
 open LeanPoo.Quint
 open LeanPoo.Quint.Ir
 open LeanPoo.Quint.Itf
+open LeanPoo.Quint.Orchestrator
 open LeanPoo.Verification
 
 private def quintFfiOkJson (fields : List (String × Lean.Json)) : Lean.Json :=
@@ -108,6 +110,30 @@ def quintParseItfJson (itf : Lean.Json) (propertyName backendName : String) : Le
           ("stepDiffs", Lean.toJson tr.stateDiffs),
           ("counterexample", witness.toJson) ]
 
+/-- Compute a deterministic multi-backend verification plan (`OrchestrationPlan`)
+directly from decoded Quint IR and `OrchestratorConfig` `Lean.Json` objects. -/
+@[export leanpoo_ffi_quint_plan_orchestration_json]
+def quintPlanOrchestrationJson (ir config : Lean.Json) (moduleName : String) : Lean.Json :=
+  match (Lean.fromJson? ir : Except String QntIrDocument) with
+  | .error e => quintFfiErrJson e
+  | .ok doc =>
+      let cfgE : Except String OrchestratorConfig :=
+        match config with
+        | .null => .ok {}
+        | _ => Lean.fromJson? config
+      match cfgE with
+      | .error e => quintFfiErrJson e
+      | .ok cfg =>
+          match selectIrModule doc moduleName with
+          | none => quintFfiErrJson s!"quint-ir: module '{moduleName}' not found"
+          | some m =>
+              let feat := extractIrFeatures m
+              let plan := planOrchestration cfg feat
+              quintFfiOkJson
+                [ ("module", .str m.name),
+                  ("features", Lean.toJson feat),
+                  ("plan", Lean.toJson plan) ]
+
 /-! ## 2. Thin UTF-8 Boundary Adapters for C11 String-ABI Callers -/
 
 /-- Emit any auto-framed `QntSpec` prototype handle as a standalone `.qnt` module. -/
@@ -150,5 +176,17 @@ def exportQuintParseItf (itfJson propertyName backendName : String) : String :=
   match Lean.Json.parse itfJson with
   | .error e => (quintFfiErrJson e).compress
   | .ok itf => (quintParseItfJson itf propertyName backendName).compress
+
+@[export leanpoo_ffi_quint_plan_orchestration]
+def exportQuintPlanOrchestration (irJson configJson moduleName : String) : String :=
+  let parsed : Except String (Lean.Json × Lean.Json) := do
+    let ir ← Lean.Json.parse irJson
+    let cfg ←
+      if configJson.trimAscii.toString.isEmpty then .ok .null
+      else Lean.Json.parse configJson
+    pure (ir, cfg)
+  match parsed with
+  | .error e => (quintFfiErrJson e).compress
+  | .ok (ir, cfg) => (quintPlanOrchestrationJson ir cfg moduleName).compress
 
 end LeanPoo.FFI

@@ -264,28 +264,49 @@ private def sendRpcJson (s : QuintBridgeSession) (payload : Lean.Json) :
 private def allocReqId (s : QuintBridgeSession) : IO Nat :=
   s.nextIdRef.modifyGet fun n => (n, n + 1)
 
+private def defaultWorkerCandidates (configured : System.FilePath)
+    (envOverride : Option String) : List System.FilePath :=
+  let envList := match envOverride with
+    | some p => if p.isEmpty then [] else [System.FilePath.mk p]
+    | none => []
+  [configured] ++ envList ++
+    [ System.FilePath.mk ".lake/packages/LeanPoo/ffi/quint_worker.mjs",
+      System.FilePath.mk "../ffi/quint_worker.mjs",
+      System.FilePath.mk "../../ffi/quint_worker.mjs" ]
+
+/-- Locate `ffi/quint_worker.mjs` from explicit config, `LEANPOO_QUINT_WORKER`,
+or standard Lake package dependency paths. -/
+def resolveWorkerScript (cfg : QuintBridgeConfig) : IO (Except String System.FilePath) := do
+  let envOverride ← IO.getEnv "LEANPOO_QUINT_WORKER"
+  let candidates := defaultWorkerCandidates cfg.workerScript envOverride
+  for c in candidates do
+    if ← c.pathExists then
+      return .ok c
+  return .error s!"QuintBridge: worker script not found (checked {candidates.map System.FilePath.toString})"
+
 /-- Spawn a persistent Zero-CLI Quint worker session. -/
 def QuintBridgeSession.start (cfg : QuintBridgeConfig := {}) :
     IO (Except String QuintBridgeSession) := do
-  if !(← cfg.workerScript.pathExists) then
-    return .error s!"QuintBridge: worker script not found at '{cfg.workerScript}'"
-  match ← detectJsRuntime cfg with
+  match ← resolveWorkerScript cfg with
   | .error e => return .error e
-  | .ok bin =>
-      try
-        let args :=
-          if bin == "bun" then #["--no-install", cfg.workerScript.toString]
-          else #[cfg.workerScript.toString]
-        let child ← IO.Process.spawn
-          { cmd := bin
-            args := args
-            stdin := .piped
-            stdout := .piped
-            stderr := .null }
-        let ref ← IO.mkRef 1
-        pure (.ok { cfg := cfg, runtimeBin := bin, child := child, nextIdRef := ref })
-      catch err =>
-        pure (.error s!"QuintBridge: failed to spawn '{bin} {cfg.workerScript}': {err}")
+  | .ok scriptPath =>
+      match ← detectJsRuntime cfg with
+      | .error e => return .error e
+      | .ok bin =>
+          try
+            let args :=
+              if bin == "bun" then #["--no-install", scriptPath.toString]
+              else #[scriptPath.toString]
+            let child ← IO.Process.spawn
+              { cmd := bin
+                args := args
+                stdin := .piped
+                stdout := .piped
+                stderr := .null }
+            let ref ← IO.mkRef 1
+            pure (.ok { cfg := { cfg with workerScript := scriptPath }, runtimeBin := bin, child := child, nextIdRef := ref })
+          catch err =>
+            pure (.error s!"QuintBridge: failed to spawn '{bin} {scriptPath}': {err}")
 
 /-- Gracefully stop the persistent worker and reap its OS process. -/
 def QuintBridgeSession.close (s : QuintBridgeSession) : IO Unit := do
@@ -399,6 +420,47 @@ def QuintBridgeSession.auditAndSimulateSpec (s : QuintBridgeSession)
       maxSamples := maxSamples
       maxSteps := maxSteps
       backend := backend }
+
+/-- Convenience helper: load an authoritative `.qnt` file from disk and run
+full Zero-CLI IR audit + simulation + ITF witness synthesis. -/
+def QuintBridgeSession.auditAndSimulateFile (s : QuintBridgeSession)
+    (path : System.FilePath) (main : String)
+    (policy : IrAuditPolicy := {})
+    (init : String := "init") (step : String := "step")
+    (invariant : String := "true")
+    (maxSamples : Nat := 200) (maxSteps : Nat := 12)
+    (seed : Nat := 42)
+    (backend : BridgeSimBackend := .ts) :
+    IO (Except String BridgeAuditReport) := do
+  let src ← IO.FS.readFile path
+  let baseDir := (path.parent.map System.FilePath.toString).getD "."
+  let name := path.fileName.getD path.toString
+  s.auditAndSimulate policy
+    { source := src
+      sourceName := name
+      baseDir := baseDir
+      main := main
+      init := init
+      step := step
+      invariant := invariant
+      maxSamples := maxSamples
+      maxSteps := maxSteps
+      seed := seed
+      backend := backend }
+
+instance : Lean.ToJson BridgeAuditReport where
+  toJson r :=
+    Lean.Json.mkObj
+      [ ("moduleName", .str r.moduleName),
+        ("features", Lean.toJson r.features),
+        ("findingCount", Lean.toJson r.findings.length),
+        ("findings", Lean.toJson r.findings),
+        ("simStatus", .str r.simStatus),
+        ("samples", Lean.toJson r.samples),
+        ("stepDiffCount", Lean.toJson r.stepDiffs.length),
+        ("stepDiffs", Lean.toJson r.stepDiffs),
+        ("hasWitness", Lean.toJson r.witness?.isSome),
+        ("elapsedMs", Lean.toJson r.elapsedMs) ]
 
 /-! ## 4. Kernel-Proved Wire-Protocol Soundness Theorems (`0 sorryAx`) -/
 

@@ -96,3 +96,26 @@ just build-ffi
 # Run the live cross-domain CLI vs Zero-CLI benchmark
 just bench-quint-zero-cli
 #+END_SRC
+
+* Unified Multi-Backend Orchestration (=LeanPoo.Quint.Orchestrator=)
+:PROPERTIES:
+:CUSTOM_ID: quint-unified-orchestrator
+:END:
+
+[[file:../LeanPoo/Quint/Orchestrator.lean][LeanPoo.Quint.Orchestrator]] provides
+a single domain-agnostic scheduling algebra and runtime executor unifying:
+
+- =zero-cli-ts= and =zero-cli-rust= (Stage 1 in-memory Zero-CLI simulation + IR
+  audit + ITF witness synthesis via =QuintBridgeSession=)
+- =tlc= (explicit-state exhaustive escalation, automatically selected over
+  Apalache SMT on nonlinear integer arithmetic — proved in
+  =plan_respects_nonlinear_no_smt= with =0 sorryAx=)
+- =apalache= (symbolic BMC escalation with optional persistent server endpoint)
+- Early-exit short-circuiting (=early_exit_stops_after_violation=): once Stage 1
+  produces a verified ITF counterexample witness, downstream exhaustive stages
+  are skipped immediately (=0 ms=).
+- Direct C11 FFI planner: =leanpoo_cabi_quint_plan_orchestration=
+  ([[file:../include/leanpoo_quint_ffi.h][leanpoo_quint_ffi.h]],
+  [[file:../ffi/quint_bridge.mjs][quint_bridge.mjs]] =ffi.planOrchestration=)
+  exposes deterministic multi-backend plans to Scheme, Bun, Python, and Rust
+  hosts in 3–12 ms.

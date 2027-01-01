@@ -61,6 +61,13 @@ char *leanpoo_cabi_quint_parse_itf(
     const char *property_name,
     const char *backend_name);
 
+/* Universal multi-backend orchestration planner (`OrchestrationPlan` JSON)
+ * driven by extracted Quint IR features and dynamic `OrchestratorConfig` JSON. */
+char *leanpoo_cabi_quint_plan_orchestration(
+    const char *ir_json,
+    const char *config_json,
+    const char *module_name);
+
 /* Business-domain convenience wrapper materializing the default business
  * strategy prototype with an optional Agent JSON overlay. */
 char *leanpoo_cabi_business_materialize_strategy(const char *overlay_json);
