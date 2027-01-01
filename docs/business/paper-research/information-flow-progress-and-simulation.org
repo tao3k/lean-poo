@@ -6,7 +6,7 @@
 #+PROPERTY: header-args :eval no
 #+LANGUAGE: en
 
-[[file:composition-commutativity-and-conformance.org][← Track IV: Compositional Workflows & Conformance]] · [[file:README.org][Paper Research Hub]] · [[file:references.org][Next: Verified Bibliography →]]
+[[file:composition-commutativity-and-conformance.org][← Track IV: Compositional Workflows & Conformance]] · [[file:README.org][Paper Research Hub]] · [[file:resources-fairness-and-delegation.org][Next: Track VI — Resources, Fairness & Policy Equivalence →]]
 
 #+begin_quote
 *Problem-Space Scope:* Tracks I–IV established single-trace safety, cross-party

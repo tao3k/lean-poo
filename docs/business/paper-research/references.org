@@ -428,3 +428,131 @@ peer-reviewed publication. Citation keys match section anchors across
   year      = {2018}
 }
 #+end_src
+
+* Track VI: Linear Resources, Fairness & Policy Equivalence :bib:track6:
+:PROPERTIES:
+:CUSTOM_ID: bib-track6
+:END:
+
+#+NAME: bib:track6-entries
+#+CAPTION: Verified BibTeX entries for Track VI (Linear Resources, Capabilities, Fairness, Liveness, RBAC, Separation of Duties & Policy Analysis)
+#+begin_src bibtex
+@article{alpern1985liveness,
+  author    = {Bowen Alpern and Fred B. Schneider},
+  title     = {Defining Liveness},
+  journal   = {Information Processing Letters},
+  volume    = {21},
+  number    = {4},
+  pages     = {181--185},
+  year      = {1985}
+}
+
+@book{francez1986fairness,
+  author    = {Nissim Francez},
+  title     = {Fairness},
+  series    = {Texts and Monographs in Computer Science},
+  publisher = {Springer},
+  year      = {1986}
+}
+
+@article{girard1987linear,
+  author    = {Jean-Yves Girard},
+  title     = {Linear Logic},
+  journal   = {Theoretical Computer Science},
+  volume    = {50},
+  number    = {1},
+  pages     = {1--102},
+  year      = {1987}
+}
+
+@inproceedings{wadler1990linear,
+  author    = {Philip Wadler},
+  title     = {Linear Types Can Change the World!},
+  booktitle = {Programming Concepts and Methods (IFIP TC 2 Working Conference)},
+  year      = {1990}
+}
+
+@article{lamport1994tla,
+  author    = {Leslie Lamport},
+  title     = {The Temporal Logic of Actions},
+  journal   = {ACM Transactions on Programming Languages and Systems (TOPLAS)},
+  volume    = {16},
+  number    = {3},
+  pages     = {872--923},
+  year      = {1994}
+}
+
+@article{sandhu1996rbac,
+  author    = {Ravi S. Sandhu and Edward J. Coyne and Hal L. Feinstein and Charles E. Youman},
+  title     = {Role-Based Access Control Models},
+  journal   = {IEEE Computer},
+  volume    = {29},
+  number    = {2},
+  pages     = {38--47},
+  year      = {1996}
+}
+
+@inproceedings{simon1997sod,
+  author    = {Richard T. Simon and Mary Ellen Zurko},
+  title     = {Separation of Duty in Role-Based Environments},
+  booktitle = {Proceedings of the 10th IEEE Computer Security Foundations Workshop (CSFW)},
+  pages     = {183--194},
+  year      = {1997}
+}
+
+@inproceedings{gligor1998sod,
+  author    = {Virgil D. Gligor and Serban I. Gavrila and David F. Ferraiolo},
+  title     = {On the Formal Definition of Separation-of-Duty Policies and their Composition},
+  booktitle = {Proceedings of the 1998 IEEE Symposium on Security and Privacy (S\&P)},
+  pages     = {172--183},
+  year      = {1998}
+}
+
+@inproceedings{li2002rt,
+  author    = {Ninghui Li and John C. Mitchell and William H. Winsborough},
+  title     = {Design of a Role-Based Trust-Management Framework},
+  booktitle = {Proceedings of the 2002 IEEE Symposium on Security and Privacy (S\&P)},
+  pages     = {114--130},
+  year      = {2002}
+}
+
+@inproceedings{fisler2005margrave,
+  author    = {Kathi Fisler and Shriram Krishnamurthi and Leo A. Meyerovich and Michael Carl Tschantz},
+  title     = {Verification and Change-Impact Analysis of Access-Control Policies},
+  booktitle = {Proceedings of the 27th International Conference on Software Engineering (ICSE)},
+  pages     = {196--205},
+  year      = {2005}
+}
+
+@phdthesis{miller2006robust,
+  author    = {Mark Samuel Miller},
+  title     = {Robust Composition: Towards a Unified Approach to Access Control and Concurrency Control},
+  school    = {Johns Hopkins University},
+  year      = {2006}
+}
+
+@inproceedings{pang2019zanzibar,
+  author    = {Ruoming Pang and Ram{\'o}n C{\'a}ceres and Mike Burrows and Zhifeng Chen and Pratik Dave and Nathan Germer and Alexander Golynski and Kevin Graney and Nina Kang and Lea Kissner and Jeffrey L. Korn and Abhishek Parmar and Christina D. Richards and Mengzhi Wang},
+  title     = {Zanzibar: Google's Consistent, Global Authorization System},
+  booktitle = {Proceedings of the 2019 USENIX Annual Technical Conference (USENIX ATC)},
+  pages     = {33--46},
+  year      = {2019}
+}
+
+@article{coblenz2020obsidian,
+  author    = {Michael Coblenz and Reed Oei and Tyler Etzel and Paulette Koronkevich and Miles Baker and Yannick Bloem and Brad A. Myers and Joshua Sunshine and Jonathan Aldrich},
+  title     = {Obsidian: Typestate and Assets for Safer Blockchain Programming},
+  journal   = {ACM Transactions on Programming Languages and Systems (TOPLAS)},
+  volume    = {42},
+  number    = {3},
+  pages     = {14:1--14:82},
+  year      = {2020}
+}
+
+@inproceedings{dill2022moveprover,
+  author    = {David Dill and Wolfgang Grieskamp and Junkil Park and Shaz Qadeer and Meng Xu and Emma Zhong},
+  title     = {Fast and Reliable Formal Verification of Smart Contracts with the Move Prover},
+  booktitle = {Proceedings of the 34th International Conference on Computer Aided Verification (CAV)},
+  year      = {2022}
+}
+#+end_src

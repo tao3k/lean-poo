@@ -15,24 +15,25 @@ industry and peer-reviewed literature define a *fundamental computer-science
 problem space* spanning security, programming languages, databases, distributed
 systems, and formal methods. This research suite maps that problem space into
 five orthogonal mathematical dimensions (extended with compositional,
-commutativity, conformance, information-flow, liveness, and heterogeneous
-refinement dimensions across Tracks IV–V), derives minimal
+commutativity, conformance, information-flow, liveness, heterogeneous
+refinement, linear resource, fairness/budget, and policy-equivalence dimensions
+across Tracks IV–VI), derives minimal
 general algebraic abstractions (not domain-hardcoded features) for
 =LeanPoo.Business=, and documents the genuinely open research frontiers that
 remain active across academia and industry.
 #+end_quote
 
-* The Eleven-Dimensional CS Problem Space                     :problem_space:
+* The Fourteen-Dimensional CS Problem Space                   :problem_space:
 :PROPERTIES:
 :CUSTOM_ID: problem-space
 :SCOPE:     Academia (PL, Security, DB, Distributed Systems, FM) + Industry (Web/API, Payments, IAM, DeFi, Cloud)
-:CORPUS:    35+ peer-reviewed landmark papers (1975–2025) + industrial post-mortems & standards
+:CORPUS:    45+ peer-reviewed landmark papers (1975–2025) + industrial post-mortems & standards
 :END:
 
 Across web commerce, identity federation, database-backed APIs, cloud
 authorization, distributed storage, microservices, and decentralized finance,
 business-logic failures are not random implementation typos. They cluster into
-*eleven fundamental computer-science dimensions*:
+*fourteen fundamental computer-science dimensions*:
 
 1. *Dimension I — Cross-Boundary Semantic Alignment (Trust & Context)* ::
    When a single logical transaction spans multiple principals or administrative
@@ -85,6 +86,19 @@ business-logic failures are not random implementation typos. They cluster into
     stuttering steps while production logs record only projected observations;
     abstract safety and hyperproperties must transfer across heterogeneous
     simulations and validate against partial observation logs.
+12. *Dimension XII — Linear Resources, Ownership & Capability Lifecycles* ::
+    Aggregate balance invariants cannot prevent individual vouchers, settlement
+    tickets, or capability handles from being double-consumed or resurrected
+    after revocation; single-use resources require disjoint active/spent
+    lifecycles with irreversible consumption.
+13. *Dimension XIII — Temporal Fairness & Windowed Budget Envelopes* ::
+    Per-window limit checks admit \(2\times\) epoch-boundary bursts and
+    competing traffic can starve recovery paths unless specifications pair
+    potential-bounded multi-window envelopes with fair-scheduling convergence.
+14. *Dimension XIV — Separation of Duties & Behavioral Policy Equivalence* ::
+    Cross-step maker-checker collusion and silent regressions during policy
+    refactoring require multi-step principal-history separation alongside
+    stateful behavioral policy equivalence over guard stacks.
 
 * Modular Research Architecture                                   :index:nav:
 :PROPERTIES:
@@ -100,7 +114,8 @@ business-logic failures are not random implementation typos. They cluster into
 | 3 | [[file:solver-instability-and-reality-gap.org][Track III: Proof Stability, Reality Gap & Multi-Engine Tooling]] | Dimension V (SMT instability, verified-system TCB failures, explicit vs. symbolic model checking) | Desai et al. (PLDI'13), Newcombe et al. (CACM'15), Fonseca et al. (EuroSys'17), Konnov et al. (OOPSLA'19), Lattuada et al. (OOPSLA'23), Zhou et al. (FMCAD'23) | =openAssumptions= (\(A \setminus G\) boundary frontier) + Zero-SMT kernel proofs + Zero-CLI multi-engine orchestration |
 | 4 | [[file:composition-commutativity-and-conformance.org][Track IV: Compositional Workflows, Commutativity & Runtime Conformance]] | Dimensions VI–VIII (multi-service interleaving/sagas, effect commutativity & movers, execution monitors & trace validation) | Lipton (CACM'75), Garcia-Molina & Salem (SIGMOD'87), Abadi & Lamport (TCS'91), Alur & Henzinger (FMSD'99), Schneider (TISSEC'00), Bruni et al. (POPL'05), Ligatti et al. (IJIS'05), Clements et al. (SOSP'13), Hawblitzel et al. (SOSP'15), Bansal et al. (TACAS'18), Kragl & Qadeer (CAV'18), Atlidakis et al. (ICSE'19), Pîrlea et al. (PLDI'21, CAV'25), Cirstea et al. (2024) | =BusinessSpec.product= (functorial product), =ObservationalCommutes= / =DiamondCommutes= (reduction), =RuntimeMonitor= / =enforceTrace= / =validateTrace= |
 | 5 | [[file:information-flow-progress-and-simulation.org][Track V: Information Flow, Constructive Progress & Simulation Refinement]] | Dimensions IX–XI (2-trace relational non-interference & declassification, well-founded progress & monotone clocks, heterogeneous stuttering refinement & partial-observation logs) | Pnueli (FOCS'77), Goguen & Meseguer (S&P'82), Owicki & Lamport (TOPLAS'82), Lynch & Vaandrager (I&C'95), Zdancewic & Myers (CSFW'01), Sabelfeld & Myers (JSAC'03), Barthe et al. (CSFW'04), Sabelfeld & Sands (JCS'09), Clarkson & Schneider (JCS'10), Paraskevopoulou et al. (ITP'15), Padon et al. (PLDI'16, POPL'18), Cutler et al. (OOPSLA'24) | =StepNonInterference= / =RelationalNonInterference= (unwinding), =MonotoneProjection= & =WellFoundedProgress=, =SimulationRefines= (stuttering), =validateObservedTrace= |
-| 6 | [[file:references.org][Verified Academic Bibliography]] | Citation & BibTeX registry | All 35+ primary peer-reviewed citations | Verifiable academic grounding |
+| 6 | [[file:resources-fairness-and-delegation.org][Track VI: Linear Resources, Temporal Fairness & Policy Equivalence]] | Dimensions XII–XIV (linear capabilities & non-resurrection, fair-scheduling convergence & windowed budgets, history separation of duties & policy refactoring equivalence) | Alpern & Schneider (IPL'85), Francez (Springer'86), Girard (TCS'87), Wadler (IFIP'90), Lamport (TOPLAS'94), Sandhu et al. (Computer'96), Simon & Zurko (CSFW'97), Gligor et al. (S&P'98), Li et al. (S&P'02), Fisler et al. (ICSE'05), Miller (PhD'06), Pang et al. (ATC'19), Coblenz et al. (TOPLAS'20), Dill et al. (CAV'22) | =CapabilityLifecycleLaw=, =FairStepProgress=, =WindowBudgetLaw= (via =NonIncreasingPotential=), =HistorySeparationLaw=, =PolicyEquiv= & =withSealedGuards_semantic_equiv= |
+| 7 | [[file:references.org][Verified Academic Bibliography]] | Citation & BibTeX registry | All 45+ primary peer-reviewed citations | Verifiable academic grounding |
 
 * From Problem Space to Minimal Orthogonal Algebra                 :taxonomy:
 :PROPERTIES:
@@ -129,6 +144,9 @@ underlying mathematical structures*.
 | *Relational Unwinding & 2-Trace Confidentiality* (\(s_1 \approx_L s_2 \Rightarrow s_1' \approx_L s_2'\)) | Non-interference (S&P'82), robust & delimited declassification (CSFW'01, JCS'09), self-composition (CSFW'04), hyperproperties (JCS'10), OWASP BOLA/BOPLA | =StepNonInterference=, =RelationalNonInterference=, =AuthIndistinguishable= | =step_to_trace_nonInterference=, =preserves_relationalNonInterference=, =enforceTrace_preserves_relationalNonInterference= |
 | *Monotone Progression & Well-Founded Ranking* (\(\rho(s') < \rho(s)\)) | Temporal liveness (FOCS'77, TOPLAS'82), liveness-to-safety (POPL'18), stuck escrows, unrecoverable sagas, monotonic epochs/TTLs | =MonotoneProjection=, =WellFoundedProgress= | =monotoneProjection_trace=, =WellFoundedProgress.terminates= (constructive \(\le \rho(s_0)\) step bound) |
 | *Heterogeneous Stuttering Simulation* (\((S_c, E_c) \rightharpoonup (S_a, E_a)\)) | Stuttering refinement (TCS'91), forward simulations (I&C'95), Lean-to-Rust differential specs (OOPSLA'24), layered services with internal steps | =SimulationRefines= (=refl=, =trans=, =ofBusinessRefines=) | =trace_simulation=, =transfers_inv=, =transfers_tracePotentialBound=, =transfers_twoTrace_property= |
+| *Linear Capability Lifecycle* (\(\text{active} \cap \text{spent} = \emptyset\)) | Linear logic/types (TCS'87, IFIP'90), object capabilities (PhD'06), Obsidian (TOPLAS'20), Move Prover (CAV'22), voucher/ticket double-spend & resurrection | =CapabilityLifecycleLaw= | =capability_non_resurrection=, =capability_no_double_consume=, =preserves_capabilityLifecycle= |
+| *Fair-Step Convergence & Windowed Budget Potential* | Liveness & fairness (IPL'85, Springer'86, TOPLAS'94), Sagas (SIGMOD'87), fixed-window 2× boundary bursts (OWASP API4/API6:2023) | =FairStepProgress=, =WindowBudgetLaw= | =converges_under_helpful_budget=, =to_nonIncreasingPotential=, =windowBudget_span_bound=, =windowBudget_adjacent_window_bound= |
+| *Policy Equivalence & History Separation* (\(\text{Ref}_1 \wedge \text{Ref}_2\), \(A \cap B = \emptyset\)) | RBAC/SoD (Computer'96, CSFW'97, S&P'98), RT (S&P'02), Margrave change-impact (ICSE'05), Zanzibar (ATC'19), maker-checker & policy refactoring | =PolicyEquiv=, =HistorySeparationLaw= | =withSealedGuards_semantic_equiv=, =withSealedGuards_mem_equiv=, =historySeparation_no_self_pair= |
 
 * Open Research Frontiers (Active Unsolved Problems)              :frontiers:
 :PROPERTIES:

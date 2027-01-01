@@ -48,9 +48,12 @@ expressive gap uncovered while formalizing these cases is fed back directly into
 | [[file:OrderSettlement.lean][OrderSettlement.lean]] | 5-vector cross-service settlement regression (Liskov bypass, replay, rounding drain, split arbitrage, gateway gap) | ~dafny#5840~, ~#1628~, ~#4482~, ~#1248~ | ~business_refine~, ~sealed_rule~, ~threat_query~, ~economic_law~, ~strictNonSmtQuintProfile~ |
 
 #+begin_note
-Computer-engineering and systems formal verification subdomains (such as Linux
-kernel capability lifecycle, consensus fencing, and lock-ordering deadlock
-freedom) are maintained in the sibling ~deterministic-engineering~ repository
-rather than under ~Examples/Business/~, keeping this directory strictly
-focused on business-logic verification.
+~LeanPoo~ is maintained strictly as a general-purpose verification library
+(interfaces, algebraic combinators, metatheory, and core unit tests under
+~Tests/~). Vertical-industry domain policies and financial-services workflows
+belong in downstream consumer repositories such as ~hardenedlinux/cedar-poo-spec~
+(e.g., ~CedarPooSpec/Vertical/FinancialServices/~), while computer-engineering
+and systems formal verification subdomains (such as Linux kernel capability
+lifecycle, consensus fencing, and lock-ordering deadlock freedom) live in the
+sibling ~deterministic-engineering~ repository.
 #+end_note
