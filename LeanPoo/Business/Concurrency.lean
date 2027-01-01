@@ -32,11 +32,17 @@
 -/
 
 import LeanPoo.Business.Quantitative
+import LeanPoo.Object.MOP
+import LeanPoo.Quint.Spec
 
 namespace LeanPoo.Business
 
 open LeanPoo.Prototype
 open LeanPoo.Proof
+open LeanPoo.Object
+open LeanPoo.Object.MOP
+open LeanPoo.Object.MethodCombination
+open LeanPoo.Quint
 
 /-! ## 1. Field & Resource Ownership Discipline -/
 
@@ -188,6 +194,43 @@ theorem withOwnershipDiscipline_refines {State Effect : Type}
       (applyBusinessMixin (withOwnershipDiscipline d extractSites) base) base :=
   ⟨fun _ h => h, fun _ _ h => h.1, fun _ _ _ h => h, fun _ h => h⟩
 
+/-- Scheme-MOP / CLOS short-form generic function (`SimplePolicy.all`) for
+composable ownership-discipline evaluation:
+- `:around` wrapper short-circuits `.exclusiveStw` accesses on declared
+  non-immutable resources (exclusive barrier dominance), while preserving veto
+  power for user-prepended `:around` wrappers.
+- `:item` method checks `d.admitsSite` under conjunctive `SimplePolicy.all`
+  (downward-closed as child prototypes prepend stricter rules). -/
+def OwnershipDiscipline.toMopMethods (d : OwnershipDiscipline) :
+    SimpleGeneric.Methods ResourceAccessSite Bool Bool :=
+  { around :=
+      [ fun callNext site =>
+          match d.classOf? site.resource with
+          | none => false
+          | some .immutable => callNext ()
+          | some _ =>
+              if site.context == .exclusiveStw then true else callNext () ]
+    items := [fun site => d.admitsSite site] }
+
+/-- Evaluate a CLOS `SimpleGeneric.Methods` ownership policy via `SimplePolicy.all`. -/
+def evalOwnershipMop (methods : SimpleGeneric.Methods ResourceAccessSite Bool Bool)
+    (site : ResourceAccessSite) : Bool :=
+  SimpleGeneric.effective SimplePolicy.all methods site
+
+/-- Kernel equivalence: the base CLOS/MOP `SimplePolicy.all` ownership generic
+function agrees identically with `OwnershipDiscipline.admitsSite` on every site. -/
+theorem OwnershipDiscipline.evalMop_eq_admitsSite (d : OwnershipDiscipline)
+    (site : ResourceAccessSite) :
+    evalOwnershipMop d.toMopMethods site = d.admitsSite site := by
+  unfold evalOwnershipMop OwnershipDiscipline.toMopMethods OwnershipDiscipline.admitsSite
+  unfold SimpleGeneric.effective Generic.callChain SimpleGeneric.evalItems
+  simp only [SimplePolicy.all, SimpleGeneric.evalItemsTail]
+  cases hCls : d.classOf? site.resource with
+  | none => simp [hCls]
+  | some cls =>
+      cases cls <;> cases hCtx : site.context <;> cases hOp : site.op <;>
+        simp [hCls, hCtx, hOp, ResourceAccessClass.admitsSite]
+
 /-! ## 2. Cross-Subsystem Concurrent Interference Matrix -/
 
 /-- One concurrent operation participating in a protocol phase, declaring the
@@ -303,6 +346,204 @@ theorem InterferenceMatrix.missingSyncConflicts_nil_iff (m : InterferenceMatrix)
       cases hS
     · cases hSome
 
+/-! ### 2a. Scheme-MOP Prototype Mixin Algebra (`MOP.stackProto`) -/
+
+namespace InterferenceMatrix
+
+/-- Composable MOP prototype mixin on `InterferenceMatrix` (mirroring
+`QntSpec.Mixin`). -/
+abbrev Mixin := Proto InterferenceMatrix InterferenceMatrix InterferenceMatrix
+
+def empty (name : String) : InterferenceMatrix :=
+  { name := name, ops := [], resources := [], phases := [], syncRules := [] }
+
+@[instance_reducible] def stack (mixins : List Mixin) (base : InterferenceMatrix) :
+    InterferenceMatrix :=
+  MOP.stackProto mixins base
+
+@[instance_reducible] def addOps (ops : List ConcurrentOp) : Mixin :=
+  fun _ inh => { inh with ops := inh.ops ++ ops }
+
+@[instance_reducible] def addResources (rs : List String) : Mixin :=
+  fun _ inh => { inh with resources := inh.resources ++ rs }
+
+@[instance_reducible] def addPhases (phs : List String) : Mixin :=
+  fun _ inh => { inh with phases := inh.phases ++ phs }
+
+@[instance_reducible] def addSyncRules (rules : List SyncRule) : Mixin :=
+  fun _ inh => { inh with syncRules := inh.syncRules ++ rules }
+
+/-- Red-team mutant mixin removing one synchronization rule while preserving
+the matrix's ops, resources, and phases. -/
+@[instance_reducible] def dropSyncRule (rule : SyncRule) : Mixin :=
+  fun _ inh => { inh with syncRules := inh.syncRules.filter (· != rule) }
+
+end InterferenceMatrix
+
+/-! ### 2b. First-Class Quint (`QntSpec`) Multi-Actor Interleaving Compilers -/
+
+/-- Sanitize arbitrary identifiers into valid Quint module/variable/action names. -/
+def sanitizeQntIdent (s : String) : String :=
+  let chars := s.toList.map fun c =>
+    if c.isAlphanum || c == '_' then c else '_'
+  let raw := String.ofList chars
+  if raw.isEmpty then "id" else raw
+
+private def qntDisjOrFalse : List QntExpr → QntExpr
+  | [] => QntExpr.bool false
+  | [e] => e
+  | es => .disj es
+
+/-- Compile an `InterferenceMatrix` directly into a runnable multi-actor Quint
+interleaving state machine (`QntSpec`) via `QntSpec.stack` (`MOP.stackProto`):
+- `phase : str` cycles over `m.phases` when quiescent;
+- `active_<op> : bool` models multi-thread in-flight interleaving for every op;
+- Synchronized conflicts (`m.hasSyncRule = true`) emit mutual-exclusion entry
+  guards; unsynchronized conflicts (`m.hasSyncRule = false`) latch
+  `raceDetected' = true` so Quint's Rust simulator discovers concrete
+  interleaving counterexamples automatically. -/
+def InterferenceMatrix.toQntSpec (m : InterferenceMatrix)
+    (moduleNameOverride : Option String := none) : QntSpec :=
+  let modName := sanitizeQntIdent (moduleNameOverride.getD m.name)
+  let initPhase := m.phases.headD "IDLE"
+  let activeVarName (op : ConcurrentOp) : String := s!"active_{sanitizeQntIdent op.name}"
+  let allIdleGuard : QntExpr :=
+    match m.ops with
+    | [] => QntExpr.bool true
+    | ops => .conj (ops.map fun op => QntExpr.not (.var (activeVarName op)))
+  let stateVars : List QntVar :=
+    { name := "phase", ty := .str, init := QntExpr.str initPhase } ::
+    { name := "raceDetected", ty := .bool, init := QntExpr.bool false } ::
+    m.ops.map fun op =>
+      { name := activeVarName op, ty := .bool, init := QntExpr.bool false }
+  let phaseActions : List QntAction :=
+    m.phases.map fun ph =>
+      { name := s!"set_phase_{sanitizeQntIdent ph}"
+        guards := [allIdleGuard, QntExpr.ne (.var "phase") (QntExpr.str ph)]
+        updates := [("phase", QntExpr.str ph)] }
+  let opActions : List QntAction :=
+    m.ops.flatMap fun op =>
+      let myVar := activeVarName op
+      let phaseMatch :=
+        qntDisjOrFalse (op.phases.map fun ph => QntExpr.eq (.var "phase") (QntExpr.str ph))
+      let syncGuards : List QntExpr :=
+        m.ops.flatMap fun other =>
+          m.resources.flatMap fun r =>
+            m.phases.filterMap fun ph =>
+              if op.conflictsWith other r ph && m.hasSyncRule op.name other.name r ph then
+                some (QntExpr.not (QntExpr.and
+                  (QntExpr.eq (.var "phase") (QntExpr.str ph))
+                  (.var (activeVarName other))))
+              else
+                none
+      let unsyncRaceTerms : List QntExpr :=
+        m.ops.flatMap fun other =>
+          m.resources.flatMap fun r =>
+            m.phases.filterMap fun ph =>
+              if op.conflictsWith other r ph && !m.hasSyncRule op.name other.name r ph then
+                some (QntExpr.and
+                  (QntExpr.eq (.var "phase") (QntExpr.str ph))
+                  (.var (activeVarName other)))
+              else
+                none
+      let raceExpr :=
+        QntExpr.or (.var "raceDetected") (qntDisjOrFalse unsyncRaceTerms)
+      let enterAct : QntAction :=
+        { name := s!"enter_{sanitizeQntIdent op.name}"
+          guards := [QntExpr.not (.var myVar), phaseMatch] ++ syncGuards
+          updates := [(myVar, QntExpr.bool true), ("raceDetected", raceExpr)] }
+      let exitAct : QntAction :=
+        { name := s!"exit_{sanitizeQntIdent op.name}"
+          guards := [.var myVar]
+          updates := [(myVar, QntExpr.bool false)] }
+      [enterAct, exitAct]
+  let invs : List QntInv :=
+    [{ name := "no_concurrent_data_race", expr := QntExpr.not (.var "raceDetected") }]
+  QntSpec.stack
+    [ QntSpec.addVars stateVars,
+      QntSpec.addActions (phaseActions ++ opActions),
+      QntSpec.addInvariants invs ]
+    (QntSpec.empty modName)
+
+/-- Automatically derive one red-team negative mutant `QntSpec` for every
+`SyncRule` in `m.syncRules` by dropping that single rule via MOP prototype
+derivation (`InterferenceMatrix.dropSyncRule`), preserving the exact `invAll`
+oracle (`no_concurrent_data_race`). -/
+def InterferenceMatrix.deriveDropSyncMutants (m : InterferenceMatrix) : List QntSpec :=
+  (List.range m.syncRules.length).zip m.syncRules |>.map fun (idx, rule) =>
+    let mutMat := InterferenceMatrix.stack [InterferenceMatrix.dropSyncRule rule] m
+    let mutMod :=
+      s!"{sanitizeQntIdent m.name}_mutant_{idx}_drop_{sanitizeQntIdent rule.opA}_{sanitizeQntIdent rule.opB}_{sanitizeQntIdent rule.resource}"
+    mutMat.toQntSpec (some mutMod)
+
+/-- Kernel frame-coverage certificate: every compiled action in
+`m.toQntSpec` automatically covers all declared Quint state variables. -/
+theorem InterferenceMatrix.toQntSpec_frame_complete (m : InterferenceMatrix)
+    (act : QntAction) (v : QntVar) (hv : v ∈ m.toQntSpec.vars) :
+    v.name ∈ act.updatedVars ∨ v.name ∈ m.toQntSpec.frameVars act :=
+  frameVars_cover_all_vars m.toQntSpec act v hv
+
+/-- Kernel oracle-preservation certificate: every derived drop-sync red-team
+mutant preserves the parent's exact `invariants` list (`no_concurrent_data_race`). -/
+theorem InterferenceMatrix.toQntSpec_invariants_eq (m : InterferenceMatrix)
+    (ov : Option String) :
+    (m.toQntSpec ov).invariants =
+      [{ name := "no_concurrent_data_race", expr := QntExpr.not (.var "raceDetected") }] := by
+  simp only [InterferenceMatrix.toQntSpec, QntSpec.stack, MOP.stackProto,
+    QntSpec.addVars, QntSpec.addActions, QntSpec.addInvariants, QntSpec.empty,
+    List.foldr, LeanPoo.Prototype.compose, LeanPoo.Prototype.identity, List.nil_append]
+
+theorem InterferenceMatrix.deriveDropSyncMutants_preserves_invariants
+    (m : InterferenceMatrix) (mutSpec : QntSpec)
+    (hMem : mutSpec ∈ m.deriveDropSyncMutants) :
+    mutSpec.invariants.map QntInv.name = m.toQntSpec.invariants.map QntInv.name := by
+  unfold InterferenceMatrix.deriveDropSyncMutants at hMem
+  rw [List.mem_map] at hMem
+  rcases hMem with ⟨⟨idx, rule⟩, _, rfl⟩
+  rw [InterferenceMatrix.toQntSpec_invariants_eq, InterferenceMatrix.toQntSpec_invariants_eq]
+
+/-- Compile an `OwnershipDiscipline` and its declared `ResourceAccessSite`s
+into a runnable Quint state machine (`QntSpec`) via `QntSpec.stack`. -/
+def OwnershipDiscipline.toQntSpec (d : OwnershipDiscipline)
+    (sites : List ResourceAccessSite)
+    (moduleNameOverride : Option String := none) : QntSpec :=
+  let modName := sanitizeQntIdent (moduleNameOverride.getD d.name)
+  let vars : List QntVar :=
+    [ { name := "ctx", ty := .str, init := QntExpr.str "concurrent" },
+      { name := "breached", ty := .bool, init := QntExpr.bool false },
+      { name := "execCount", ty := .int, init := QntExpr.int 0 } ]
+  let switchActions : List QntAction :=
+    [ { name := "enter_stw"
+        guards := [QntExpr.ne (.var "ctx") (QntExpr.str "exclusiveStw")]
+        updates := [("ctx", QntExpr.str "exclusiveStw")] },
+      { name := "enter_concurrent"
+        guards := [QntExpr.ne (.var "ctx") (QntExpr.str "concurrent")]
+        updates := [("ctx", QntExpr.str "concurrent")] } ]
+  let siteActions : List QntAction :=
+    sites.map fun s =>
+      let ctxStr := match s.context with
+        | .exclusiveStw => "exclusiveStw"
+        | .concurrent => "concurrent"
+      let isBreach := !d.admitsSite s
+      { name := s!"exec_{sanitizeQntIdent s.siteName}"
+        guards := [QntExpr.eq (.var "ctx") (QntExpr.str ctxStr)]
+        updates :=
+          [ ("breached", QntExpr.or (.var "breached") (QntExpr.bool isBreach)),
+            ("execCount", QntExpr.add (.var "execCount") (QntExpr.int 1)) ] }
+  let invs : List QntInv :=
+    [{ name := "no_ownership_breach", expr := QntExpr.not (.var "breached") }]
+  QntSpec.stack
+    [ QntSpec.addVars vars,
+      QntSpec.addActions (switchActions ++ siteActions),
+      QntSpec.addInvariants invs ]
+    (QntSpec.empty modName)
+
+theorem OwnershipDiscipline.toQntSpec_frame_complete (d : OwnershipDiscipline)
+    (sites : List ResourceAccessSite) (act : QntAction) (v : QntVar)
+    (hv : v ∈ (d.toQntSpec sites).vars) :
+    v.name ∈ act.updatedVars ∨ v.name ∈ (d.toQntSpec sites).frameVars act :=
+  frameVars_cover_all_vars (d.toQntSpec sites) act v hv
+
 /-! ## 3. Split-Responsibility Partition Coverage Law -/
 
 /-- Split-responsibility interval partition over `[0, totalLen)`:
@@ -372,6 +613,45 @@ theorem IntervalPartition.firstUncovered_none_iff (p : IntervalPartition) :
             | true =>
                 exact False.elim (hCond ⟨of_decide_eq_true h1, of_decide_eq_true h2⟩)
       simp [hBool]
+
+/-- Compile a suite of split-responsibility `IntervalPartition`s into a
+runnable Quint nondeterministic index-probe state machine (`QntSpec`) via
+`QntSpec.stack`, automatically searching `[0 .. totalLen - 1]` for any slot
+uncovered by either actor. -/
+def IntervalPartition.suiteToQntSpec (moduleName : String)
+    (parts : List IntervalPartition) : QntSpec :=
+  let modName := sanitizeQntIdent moduleName
+  let vars : List QntVar :=
+    [ { name := "gapFound", ty := .bool, init := QntExpr.bool false },
+      { name := "witnessIdx", ty := .int, init := QntExpr.int (-1) } ]
+  let actions : List QntAction :=
+    parts.filterMap fun p =>
+      if p.totalLen == 0 then none
+      else
+        let hi : Int := Int.ofNat (p.totalLen - 1)
+        let covered :=
+          QntExpr.or
+            (QntExpr.lt (.var "idx") (QntExpr.int (Int.ofNat p.actorAEnd)))
+            (QntExpr.le (QntExpr.int (Int.ofNat p.actorBStart)) (.var "idx"))
+        some
+          { name := s!"probe_{sanitizeQntIdent p.label}"
+            params := [{ name := "idx", ty := .int, domain := QntExpr.range (QntExpr.int 0) (QntExpr.int hi) }]
+            updates :=
+              [ ("gapFound", QntExpr.or (.var "gapFound") (QntExpr.not covered)),
+                ("witnessIdx", .ite (QntExpr.not covered) (.var "idx") (.var "witnessIdx")) ] }
+  let invs : List QntInv :=
+    [{ name := "all_slots_covered", expr := QntExpr.not (.var "gapFound") }]
+  QntSpec.stack
+    [ QntSpec.addVars vars,
+      QntSpec.addActions actions,
+      QntSpec.addInvariants invs ]
+    (QntSpec.empty modName)
+
+theorem IntervalPartition.suiteToQntSpec_frame_complete (moduleName : String)
+    (parts : List IntervalPartition) (act : QntAction) (v : QntVar)
+    (hv : v ∈ (IntervalPartition.suiteToQntSpec moduleName parts).vars) :
+    v.name ∈ act.updatedVars ∨ v.name ∈ (IntervalPartition.suiteToQntSpec moduleName parts).frameVars act :=
+  frameVars_cover_all_vars (IntervalPartition.suiteToQntSpec moduleName parts) act v hv
 
 /-! ## 4. Multi-Objective Throughput / Latency / Memory / Anti-Storm Pareto SLA -/
 

@@ -287,4 +287,44 @@ private def jsonConcurrencyOverlayFail : Json :=
       xs.contains (.str "pareto-envelope")
   | _ => false
 
+/-! ## 6. Scheme-MOP CLOS Dispatch & Quint (`QntSpec`) Compiler Certificates -/
+
+#guard evalOwnershipMop sampleDiscipline.toMopMethods buggyForeignWriteSite == false
+#guard evalOwnershipMop sampleDiscipline.toMopMethods buggyNonAtomicRmwSite == false
+#guard evalOwnershipMop sampleDiscipline.toMopMethods fixedOwnerSite == true
+#guard evalOwnershipMop sampleDiscipline.toMopMethods fixedAtomicCasSite == true
+
+/-- Extending an ownership policy via CLOS `:around` veto without touching core. -/
+private def strictMopMethods :=
+  sampleDiscipline.toMopMethods.prepend
+    (.around fun callNext site =>
+      if site.resource == "still_mark_word" && !site.usesAtomic then false
+      else callNext ())
+
+#guard evalOwnershipMop strictMopMethods buggyNonAtomicRmwSite == false
+#guard evalOwnershipMop strictMopMethods fixedAtomicCasSite == true
+
+/-- MOP prototype composition via `InterferenceMatrix.stack` (`MOP.stackProto`). -/
+private def composedMopMatrix : InterferenceMatrix :=
+  InterferenceMatrix.stack
+    [ InterferenceMatrix.addSyncRules syncedMatrix.syncRules,
+      InterferenceMatrix.addPhases ["CONCURRENT_MARK", "CONCURRENT_SWEEP"],
+      InterferenceMatrix.addResources ["obj_hdr", "gcht_body", "card_starts", "immix_has_shrunk"],
+      InterferenceMatrix.addOps sampleOps ]
+    (InterferenceMatrix.empty "gc_mop_concurrency")
+
+#guard composedMopMatrix.missingSyncConflicts.isEmpty == true
+#guard composedMopMatrix.toQntSpec.vars.length == 6
+#guard composedMopMatrix.toQntSpec.invariants.length == 1
+#guard composedMopMatrix.deriveDropSyncMutants.length == 5
+#guard (composedMopMatrix.toQntSpec.emitModule.splitOn "no_concurrent_data_race").length > 1
+#guard (sampleDiscipline.toQntSpec [fixedOwnerSite, fixedAtomicCasSite]).invariants.length == 1
+#guard (IntervalPartition.suiteToQntSpec "shrink_partition" [fixedShrinkPartition]).invariants.length == 1
+
+theorem mop_qnt_drop_mutants_keep_oracle :
+    ∀ ms ∈ composedMopMatrix.deriveDropSyncMutants,
+      ms.invariants.map LeanPoo.Quint.QntInv.name =
+      composedMopMatrix.toQntSpec.invariants.map LeanPoo.Quint.QntInv.name :=
+  fun ms hMem => InterferenceMatrix.deriveDropSyncMutants_preserves_invariants composedMopMatrix ms hMem
+
 end Tests.ChallengeConcurrencyAndPareto

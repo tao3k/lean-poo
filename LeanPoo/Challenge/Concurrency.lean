@@ -30,12 +30,15 @@
 
 import LeanPoo.Challenge.Audit
 import LeanPoo.Business.Concurrency
+import LeanPoo.Quint.Bridge
 
 namespace LeanPoo.Challenge
 
 open Lean (Json)
 open LeanPoo.Business
 open LeanPoo.Verification
+open LeanPoo.Quint
+open LeanPoo.Quint.Bridge
 
 /-! ## 1. Cross-Subsystem Concurrent Interference Matrix Challenge -/
 
@@ -569,5 +572,83 @@ def concurrencyRegistry : PrototypeRegistry Target :=
     ("ownership-audit", ownershipAuditFromMetadata),
     ("partition-coverage", partitionCoverageFromMetadata),
     ("pareto-envelope", paretoEnvelopeFromMetadata) ]
+
+/-! ## 6. Live Zero-CLI Quint Rust FFI Execution Bridge for Concurrency Models -/
+
+/-- Run any compiled positive `QntSpec` plus its derived red-team mutant suite
+in-memory through `LeanPoo.Quint.Bridge` (Zero-CLI Rust `quint_evaluator` FFI
+or TypeScript backend), producing a live `QuintExecutionReceipt` ready to bind
+directly into `Target.quintSpec?` / `Target.quintReceipt?` for
+`evalQuintEscalation` (`requireLiveQuintReceipt = true`). -/
+def verifyQntSuiteZeroCliIO (sess : QuintBridgeSession)
+    (posSpec : QntSpec) (mutants : List QntSpec)
+    (invariant : String := "invAll")
+    (maxSamples : Nat := 2000) (maxSteps : Nat := 20)
+    (mutantSamples : Nat := 500) (mutantSteps : Nat := 12)
+    (posBackend : BridgeSimBackend := .rust)
+    (mutBackend : BridgeSimBackend := .rust) :
+    IO (Except String QuintExecutionReceipt) := do
+  match ← sess.auditAndSimulateSpec posSpec (policy := {})
+      (invariant := invariant) (maxSamples := maxSamples)
+      (maxSteps := maxSteps) (backend := posBackend) with
+  | .error e => pure (.error s!"Quint bridge error on '{posSpec.moduleName}': {e}")
+  | .ok posRep =>
+      let mut killed : Nat := 0
+      for mSpec in mutants do
+        match ← sess.auditAndSimulateSpec mSpec (policy := {})
+            (invariant := invariant) (maxSamples := mutantSamples)
+            (maxSteps := mutantSteps) (backend := mutBackend) with
+        | .error e =>
+            return .error s!"Quint bridge error on mutant '{mSpec.moduleName}': {e}"
+        | .ok mRep =>
+            if mRep.simStatus == "violation" then
+              killed := killed + 1
+      pure (.ok (QuintExecutionReceipt.ofBridgeAudit posRep
+                  (backend := posBackend.asString)
+                  (stepsPerSample := maxSteps)
+                  (mutantsTotal := mutants.length)
+                  (mutantsKilled := killed)))
+
+/-- Compile an `InterferenceMatrix` into a runnable `QntSpec` plus all
+automatically derived drop-sync red-team mutants, and verify them live through
+the Zero-CLI Quint FFI session. -/
+def verifyInterferenceMatrixQuintIO (sess : QuintBridgeSession)
+    (m : InterferenceMatrix)
+    (maxSamples : Nat := 2000) (maxSteps : Nat := 20)
+    (posBackend : BridgeSimBackend := .rust)
+    (mutBackend : BridgeSimBackend := .rust) :
+    IO (Except String (QntSpec × QuintExecutionReceipt)) := do
+  let posSpec := m.toQntSpec
+  let mutants := m.deriveDropSyncMutants
+  match ← verifyQntSuiteZeroCliIO sess posSpec mutants "invAll"
+      maxSamples maxSteps (min maxSamples 500) (min maxSteps 12)
+      posBackend mutBackend with
+  | .error e => pure (.error e)
+  | .ok rec => pure (.ok (posSpec, rec))
+
+/-- Compile an `OwnershipDiscipline` + sites into `QntSpec` and verify live
+through the Zero-CLI Quint FFI session (with optional red-team mutant site sets). -/
+def verifyOwnershipDisciplineQuintIO (sess : QuintBridgeSession)
+    (d : OwnershipDiscipline)
+    (safeSites : List ResourceAccessSite)
+    (mutantSiteSets : List (String × List ResourceAccessSite) := [])
+    (maxSamples : Nat := 1000) (maxSteps : Nat := 12)
+    (backend : BridgeSimBackend := .rust) :
+    IO (Except String (QntSpec × QuintExecutionReceipt)) := do
+  let posSpec := d.toQntSpec safeSites
+  let mutants := mutantSiteSets.map fun (mName, mSites) =>
+    d.toQntSpec mSites (some mName)
+  match ← verifyQntSuiteZeroCliIO sess posSpec mutants "invAll"
+      maxSamples maxSteps (min maxSamples 400) (min maxSteps 10)
+      backend backend with
+  | .error e => pure (.error e)
+  | .ok rec => pure (.ok (posSpec, rec))
+
+/-- Attach a compiled concurrency `QntSpec` and live `QuintExecutionReceipt`
+onto any `Target` so `quint-escalation` (`requireLiveQuintReceipt = true`)
+verifies both IR findings, sample floor, and 100% mutant kill rate. -/
+def attachConcurrencyQuint (spec : QntSpec) (rec : QuintExecutionReceipt)
+    (t : Target) : Target :=
+  { t with quintSpec? := some spec, quintReceipt? := some rec }
 
 end LeanPoo.Challenge
