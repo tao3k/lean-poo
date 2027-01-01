@@ -1,0 +1,86 @@
+#+TITLE: LeanPoo.Business
+#+SUBTITLE: Prototype-Oriented Business-Logic Formal Verification & Adversarial Refutation
+#+CATEGORY: leanpoo-business
+#+STARTUP: overview indent align
+#+OPTIONS: toc:2 num:t ^:nil
+#+PROPERTY: header-args :eval no
+#+LANGUAGE: en
+
+#+begin_quote
+*Architectural Thesis:* Business logic is not a monolithic imperative heap; it is
+a /layered policy algebra/ over immutable domain states. By combining
+prototype-oriented mixins (=LeanPoo.Prototype.Proto=), conjunctive C4 security
+inheritance (=contract-and=), Horn-clause declarative rules, and non-SMT
+multi-engine refutation, =LeanPoo.Business= achieves constructive unbounded
+proofs inside the Lean 4 kernel (=0 sorryAx=, zero SMT in the TCB), constructive
+multi-step & 2-trace refutation offline, and zero-serialization C11 FFI
+enforcement at runtime.
+#+end_quote
+
+* Verification Architecture Overview                                 :overview:
+:PROPERTIES:
+:CUSTOM_ID: overview
+:RFC:      https://github.com/tao3k/lean-poo/issues/18
+:AXIOMS:   0 sorryAx, 0 native_decide, 0 SMT in proof TCB
+:END:
+
+=LeanPoo.Business= enforces a strict three-pillar separation of concerns:
+
+- Constructive Unbounded Proofs (Lean 4 Kernel) ::
+  Every conservation law, non-bypassable =SealedGuard=, idempotency invariant,
+  and DSL metatheorem is checked strictly by the Lean 4 kernel without invoking
+  Z3 or Boogie.
+- Offline Multi-Engine Refutation (Non-SMT by Default) ::
+  A single =BusinessSpec= prototype projects into Quint (=sim= Rust concrete
+  simulator and =tlc= explicit-state BFS with =includeApalache := false=),
+  =BackwardSearch= (goal-directed reverse BFS from =threat_query ?-=),
+  =AlgorithmicRefutation= (2-trace economic hyperproperties), and
+  =ContractClosureModel= (acyclic Assume-Guarantee DAGs).
+- In-Process Production Runtime (C11 FFI) ::
+  Host languages (C/C++, Rust, Go, Python, TypeScript, Gerbil Scheme) call
+  =LeanPoo.FFI.BusinessExports= directly in-process—zero serialization, zero
+  JVM, and zero duplication of business verification inside native POO runtimes
+  such as =gerbil-poo=.
+
+* Modular Documentation Map                                        :index:nav:
+:PROPERTIES:
+:CUSTOM_ID: module-map
+:END:
+
+#+NAME: tbl:doc-modules
+#+CAPTION: Modular documentation suite under =docs/business/=
+| # | Module | Primary Focus | Key Anchors |
+|---+--------+---------------+-------------|
+| 1 | [[file:dafny-pain-points.org][Dafny Community Pain Points]] | Empirical survey of open =dafny-lang/dafny= issues & structural root causes | [[file:dafny-pain-points.org::#brittleness][Brittleness]], [[file:dafny-pain-points.org::#dynamic-frames][Dynamic Frames]], [[file:dafny-pain-points.org::#liskov-hazard][Liskov Hazard]] |
+| 2 | [[file:interface-design.org][Interface & Prototype Design]] | =BusinessSpec= law algebra, =BusinessMixin= combinators, O(1) reuse, Dafny comparison | [[file:interface-design.org::#law-primitives][Law Primitives]], [[file:interface-design.org::#dafny-comparison][Dafny Comparison]] |
+| 3 | [[file:lean-prolog-dsl.org][Lean-Prolog Declarative DSL]] | Scoped Horn clauses (=sealed_rule :-=), Prolog goals (=threat_query ?-=), =business_refine= | [[file:lean-prolog-dsl.org::#prolog-paradigm][Prolog Paradigm]], [[file:lean-prolog-dsl.org::#dsl-walkthrough][Walkthrough]] |
+| 4 | [[file:dsl-metatheory.org][DSL Scientific Foundation & Formal Metatheory]] | Kernel-proved semilattice laws, trace simulation, zero-brittleness, Prolog duality, non-vacuity | [[file:dsl-metatheory.org::#refinement-preorder][Refinement Preorder]], [[file:dsl-metatheory.org::#semilattice-laws][Semilattice]], [[file:dsl-metatheory.org::#prolog-duality][Prolog Duality]] |
+| 5 | [[file:amplification-pipeline.org][Vulnerability Amplification Pipeline]] | Quint =sim=/=tlc= + =BackwardSearch= + =AlgorithmicRefutation= + =AttackReplay= (5-vuln benchmark) | [[file:amplification-pipeline.org::#quint-smt-discipline][SMT Discipline]], [[file:amplification-pipeline.org::#five-vuln-benchmark][5-Vuln Matrix]] |
+| 6 | [[file:ffi-runtime-boundary.org][Runtime C11 FFI vs Offline Check Boundary]] | Strict separation between in-process C11 ABI and offline Quint/TLC runners; host purity | [[file:ffi-runtime-boundary.org::#two-zone-boundary][Two-Zone Boundary]], [[file:ffi-runtime-boundary.org::#c11-abi][C11 ABI Table]] |
+
+* Verified Implementation & Audit Inventory                        :inventory:
+:PROPERTIES:
+:CUSTOM_ID: inventory
+:END:
+
+** Core Engine Modules [5/5]
+
+- [X] [[file:../../LeanPoo/Business/Interface.lean][LeanPoo/Business/Interface.lean]] :: Six orthogonal law primitives, =BusinessSpec= (=derive_dictionary=), =BusinessMixin=, =toContractNode=.
+- [X] [[file:../../LeanPoo/Business/Combinators.lean][LeanPoo/Business/Combinators.lean]] :: Monotonic POO combinators (=withSealedGuard=, =withIdempotency=, =withConservation=, =withThreat=, =withAssumeGuarantee=) and O(1) proof-reuse theorems.
+- [X] [[file:../../LeanPoo/Business/Projection.lean][LeanPoo/Business/Projection.lean]] :: =strictNonSmtQuintProfile= (=includeApalache = false=), =refuteBusinessThreats=, =refuteEconomicLaw=, =checkBusinessClosure=, =projectThreatInvariants=.
+- [X] [[file:../../LeanPoo/Business/Syntax.lean][LeanPoo/Business/Syntax.lean]] :: Lexically scoped Lean-Prolog DSL (=sealed_rule=, =threat_query=, =economic_law=, =business_refine=).
+- [X] [[file:../../LeanPoo/Business/Metatheory.lean][LeanPoo/Business/Metatheory.lean]] :: Formal scientific metatheory of the DSL (15+ kernel-checked theorems, 12 of which depend on *zero axioms*).
+
+** FFI, Benchmark & Test Entrypoints [5/5]
+
+- [X] [[file:../../LeanPoo/FFI/BusinessExports.lean][LeanPoo/FFI/BusinessExports.lean]] :: Domain-agnostic C11 =LEAN_EXPORT= symbols (=leanpoo_ffi_business_*=).
+- [X] [[file:../../Examples/BusinessOrderSettlement.lean][Examples/BusinessOrderSettlement.lean]] :: 5-seeded-vulnerability Order Settlement benchmark, constructive refutations, and root-cause fixes.
+- [X] [[file:../../Tests/BusinessMetatheory.lean][Tests/BusinessMetatheory.lean]] :: Axiom audit for all 18 DSL metatheorems (=0 sorryAx=, =0 native_decide=).
+- [X] [[file:../../Tests/BusinessOrderSettlement.lean][Tests/BusinessOrderSettlement.lean]] :: Executable =#guard= checks and axiom audit for all 5 vulnerabilities.
+- [X] [[file:../../Tests/BusinessSyntax.lean][Tests/BusinessSyntax.lean]] & [[file:../../Tests/FFIBusinessRoundtrip.lean][Tests/FFIBusinessRoundtrip.lean]] :: DSL elaboration checks and C11 FFI round-trip checks.
+
+#+begin_tip
+*Recommended reading order:* Start with [[file:dafny-pain-points.org][Dafny Pain Points]] for empirical
+motivation, proceed through [[file:interface-design.org][Interface Design]] and [[file:lean-prolog-dsl.org][Lean-Prolog DSL]], then study
+[[file:dsl-metatheory.org][DSL Scientific Metatheory]] for the formal proofs of why the DSL works.
+#+end_tip

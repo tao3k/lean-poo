@@ -501,6 +501,8 @@ import LeanPoo.Verification.RefinementPremises
 import LeanPoo.Business.Interface
 import LeanPoo.Business.Combinators
 import LeanPoo.Business.Projection
+import LeanPoo.Business.Syntax
+import LeanPoo.Business.Metatheory
 import LeanPoo.FFI.BitmaskInvalidation
 import LeanPoo.FFI.BusinessExports
 import LeanPoo.FFI.Exports

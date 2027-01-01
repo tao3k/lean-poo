@@ -19,6 +19,7 @@ contracts from remaining research.
 | =LeanPoo.C4= and =LeanPoo.Object= | Inheritance order, typed fields and methods, lazy reads, persistent revisions and dependency-aware reuse. | [[file:Examples/ObjectDefinition.lean][Typed object definition]] |
 | =LeanPoo.Functional= | Context-indexed factories, capability selection, Contracts, certified consumers and shared preparation. | [[file:Examples/FunctionalPipeline.lean][Functional pipeline]] |
 | =LeanPoo.Proof= | Proof objects, obligations, patches, invalidation and certificate closure. | [[file:Examples/ProofReuse.lean][Proof reuse]] |
+| =LeanPoo.Business= | Prototype-oriented business-logic verification, Lean-Prolog DSL, non-SMT refutation and C11 FFI boundary. | [[file:docs/business/README.org][Business verification]] |
 | =LeanPoo.Deriving= | Typed dictionary conversion with kernel-checked inverse laws. | [[file:docs/contracts/dictionary-classes.org][Dictionary contracts]] |
 | =LeanPoo.Object.Debug= | Bounded read tracing and recursive-read diagnostics. | [[file:Examples/DebugTrace.lean][Read tracing]] |
 

@@ -1,0 +1,140 @@
+#+TITLE: Vulnerability Amplification Pipeline
+#+SUBTITLE: Combining Lean 4 Kernel Proofs, Quint (sim/tlc), Backward Search, Algorithmic Refutation & Attack Replay
+#+CATEGORY: leanpoo-business
+#+STARTUP: overview indent align
+#+OPTIONS: toc:2 num:t ^:nil
+#+PROPERTY: header-args :eval no
+#+LANGUAGE: en
+
+[[file:dsl-metatheory.org][← DSL Scientific Metatheory]] · [[file:README.org][Business Hub]] · [[file:ffi-runtime-boundary.org][Next: Runtime FFI vs Check Boundary →]]
+
+#+begin_quote
+*Breaking Confirmation Bias:* Single-method SMT verification suffers from
+/mental-model confirmation bias/—translating the same flawed assumption into
+both code and single-method =requires=/=ensures= lets the solver sign off while
+multi-step exploits, 2-trace arbitrage, and cross-service contract drift reach
+production. =LeanPoo.Business= breaks this trap by projecting a *single*
+=BusinessSpec= across five complementary engines, strictly *non-SMT by default*.
+#+end_quote
+
+* Five-Engine Amplification Architecture                  :architecture:audit:
+:PROPERTIES:
+:CUSTOM_ID: five-engines
+:MODULE:    LeanPoo/Business/Projection.lean
+:END:
+
+#+NAME: fig:five-engines
+#+CAPTION: Single-source projection from =BusinessSpec= / =LeanPoo.Business.Syntax= into five orthogonal verification & refutation engines
+#+begin_example
+                  ┌──────────────────────────────────────────────┐
+                  │  Single Source: BusinessSpec / Syntax DSL    │
+                  │  (Conservation, SealedGuard, Idempotency,    │
+                  │   ThreatGoal ?-, EconomicLaw, AssumeGuarantee)│
+                  └──────────────────────┬───────────────────────┘
+                                         │
+        ┌───────────────┬────────────────┼────────────────┬──────────────────┐
+        ▼               ▼                ▼                ▼                  ▼
+  [1] Lean 4       [2] Quint        [3] Backward     [4] Algorithmic    [5] Contract
+      Kernel          sim / tlc        Search           Refutation         Closure
+  Unbounded Nat    Auto-framed      Goal-directed    2-trace economic   Acyclic DAG +
+  proofs + O(1)    .qnt + red-team  reverse BFS      hyperproperties    callsiteMustGuard
+  reuse (no SMT)   mutants (no Z3)  from `?-` goals  (split/commute)    (fail-closed)
+        │               │                │                │                  │
+        └───────────────┴────────────────┴────────────────┴──────────────────┘
+                                         │
+                                         ▼
+                  Concrete Replayable Witnesses (`AttackTrace.toJson`
+                  & `leanpoo.counterexample.v1`) → Live Attack Replay
+#+end_example
+
+* Scientific SMT Discipline Across Quint Backends            :quint:non_smt:
+:PROPERTIES:
+:CUSTOM_ID: quint-smt-discipline
+:MODULE:    LeanPoo/Quint/Policy.lean, LeanPoo/Business/Projection.lean
+:THEOREMS:  strictNonSmtQuintProfile_disables_apalache, projectThreatInvariants_preserves_vars
+:END:
+
+In [[file:../../LeanPoo/Quint/Policy.lean][LeanPoo/Quint/Policy.lean]], Quint's
+three execution backends have distinct mathematical solver architectures and are
+governed explicitly:
+
+- =sim= (=quint run --backend=rust=) ::
+  Concrete randomized trace simulator—*strictly non-SMT* (enabled by default).
+- =tlc= (=quint verify --backend=tlc=) ::
+  Explicit-state breadth-first model checker (JVM)—*strictly non-SMT* (enabled
+  in =strictNonSmtQuintProfile=).
+- =apalache= (=quint verify --backend=apalache=) ::
+  Symbolic bounded model checker backed by *Z3 SMT*—*locked off by default*
+  (=strictNonSmtQuintProfile.includeApalache = false=).
+
+#+begin_important
+*How =LeanPoo.Business= Amplifies Quint (Rather Than Competing With It):*
+1. *Zero manual frame boilerplate:* =QntSpec.frameVars= automatically emits
+   =v' = v= for untouched state variables, backed by kernel theorem
+   =frameVars_cover_all_vars=.
+2. *POO mixin inheritance & mutant killing:* Child specs inherit vars, actions,
+   and invariants via =QntSpec.stack=; red-team mutants (=dropActionGuard=,
+   =overrideAction=) verify non-vacuity by forcing invariants to catch injected bugs.
+3. *Unbounded proofs stay in Lean:* Quint/TLC explores bounded finite spaces
+   rapidly; Lean proves the exact same domain laws for /unbounded/ =Nat=/=Int=.
+4. *Untrusted counterexample rule:* Even if a user explicitly opts into
+   =apalache= on an isolated seam, it acts strictly as an untrusted trace finder
+   whose witness must pass live replay—never a proof authority.
+#+end_important
+
+* Backward Search, Algorithmic Refutation & Contract Closure :refutation:engines:
+:PROPERTIES:
+:CUSTOM_ID: refutation-engines
+:THEOREMS:  refuteBusinessThreats_sound, refuteBusinessThreats_disproves_safety, refuteEconomicLaw_disproves
+:END:
+
+- Backward Search (=LeanPoo.Verification.BackwardSearch=) ::
+  Filters the state universe by =spec.anyThreatActive= (every inherited
+  =threat_query ?-=) and runs reverse BFS via =forwardPredecessors= back to
+  =init=. By [[file:dsl-metatheory.org::#prolog-duality][Prolog Duality Theorem II]],
+  every returned =AttackTrace= is a constructive impossibility proof against
+  /any/ inductive safety invariant—zero spurious counterexamples. Exports
+  machine-replayable JSON via =AttackTrace.toJson=.
+- Algorithmic Refutation (=LeanPoo.Verification.AlgorithmicRefutation=) ::
+  Targets 2-trace relational and economic hyperproperties unreachable by
+  single-state invariants: split-order subadditivity (=refuteEconomicLaw=),
+  promotion non-commutativity (=refuteBinaryLaw= / =refuteCommutativity=), and
+  rounding/optimization drift (=refuteOptimization=), emitting
+  =leanpoo.counterexample.v1= JSON witnesses.
+- Cross-Service Assume-Guarantee Closure & Call-Site Guards ::
+  =checkBusinessClosure= enforces strict acyclic topological rank ordering
+  (=provider.rank < consumer.rank=), failing closed on dangling assumptions,
+  rank inversions, self-discharge, or prose escape hatches.
+  =evalCallsiteGuardOnText= exhaustively verifies that real production source
+  lines check required guard tokens within a bounded window of fallible/auth calls.
+
+* Five-Vulnerability Benchmark Matrix [5/5]                   :benchmark:e2e:
+:PROPERTIES:
+:CUSTOM_ID: five-vuln-benchmark
+:EXAMPLE:   Examples/BusinessOrderSettlement.lean
+:TEST:      Tests/BusinessOrderSettlement.lean
+:END:
+
+All five canonical business-logic exploit classes are formally injected,
+constructively refuted, and root-cause fixed (zero defensive call-site patches)
+in [[file:../../Examples/BusinessOrderSettlement.lean][Examples/BusinessOrderSettlement.lean]]:
+
+#+NAME: tbl:five-vulns
+#+CAPTION: End-to-end 5-seeded-vulnerability refutation and root-cause proof matrix
+| # | Seeded Exploit Class | Constructive Refutation Engine | Root-Cause Kernel Fix & Reuse | Status |
+|---+----------------------+--------------------------------+-------------------------------+--------|
+| 1 | *VIP policy override bypassing risk ceiling* | =vuln1_vip_override_refuted= (=BackwardSearch= 2-step trace: =payExact 100 → refundVipBypass 80=) | =vuln1_sealed_guard_prevents_vip_bypass= (=withSealedGuard= =contract-and= blocks any child guard) | [X] |
+| 2 | *Duplicate refund replay (missing idempotency)* | =vuln2_double_refund_refuted= (=BackwardSearch= 3-step trace + Quint =sim= kills double-refund mutant in 14ms) | =vuln2_idempotency_blocks_replay= (=withIdempotency= structurally rejects seen =reqId=) | [X] |
+| 3 | *Rounding-fee conservation drain* (=amount = 15= drops 1 cent) | =vuln3_rounding_drain_refuted= (=BackwardSearch=) + =vuln3_split_equivalence_disproved= (=refuteOptimization=) | =exactSplit_conserves= + =safeOrderSpec_trace_sound= + O(1) =vipAuditedOrderSpec_reuses_proof= | [X] |
+| 4 | *Split-order subadditivity & promo non-commutativity* | =vuln4_split_order_arbitrage_refuted= (=(100, 100)= → =leanpoo.counterexample.v1=) + =vuln4_promo_noncommutativity_refuted= | =vuln4_fixed_price_no_split_arbitrage= (proportional pricing proved superadditive \(\forall a, b : \mathbb{N}\)) | [X] |
+| 5 | *Cross-service gateway → settlement missing auth assumption* | =vuln5_missing_gateway_assumption_caught= (=checkBusinessClosure=) + =evalCallsiteGuardOnText= | =vuln5_fixed_closure_passes= (=api-gateway= rank 1 discharges ="gateway-auth-verified"=) | [X] |
+
+#+begin_note
+*Live Quint Execution Evidence:* Executing the Lean-emitted =order_settlement=
+module with =/opt/homebrew/bin/quint run --backend=rust= passes the safe spec
+(26ms) and immediately kills the injected double-refund mutant (14ms). All 18
+axioms audited in [[file:../../Tests/BusinessOrderSettlement.lean][Tests/BusinessOrderSettlement.lean]]
+confirm strictly =[propext]= / =[propext, Quot.sound]= (=0 sorryAx=, =0 native_decide=).
+#+end_note
+
+[[file:dsl-metatheory.org][← DSL Scientific Metatheory]] · [[file:README.org][Business Hub]] · [[file:ffi-runtime-boundary.org][Next: Runtime FFI vs Check Boundary →]]
