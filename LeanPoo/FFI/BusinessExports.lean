@@ -12,6 +12,7 @@
 
 import LeanPoo.Business.Projection
 import LeanPoo.Business.Strategy
+import LeanPoo.Challenge.JsonSchedule
 import LeanPoo.FFI.QuintExports
 
 namespace LeanPoo.FFI
@@ -93,5 +94,32 @@ def exportBusinessMaterializeStrategy (overlayJson : String) : String :=
 @[export leanpoo_ffi_business_emit_qnt]
 def exportBusinessEmitQnt (spec : QntSpec) : String :=
   exportQuintEmit spec
+
+/-- Export dynamic `LeanPoo.Challenge` JSON-prototype capabilities
+(registered prototypes, hydrator slots, sealed stages, C4 default policy)
+over the C11 string ABI. -/
+@[export leanpoo_ffi_challenge_capabilities]
+def exportChallengeCapabilities : String :=
+  (LeanPoo.Challenge.capabilitiesJson).compress
+
+/-- Validate and resolve a JSON prototype overlay against `defaultPipeline`
+over the C11 string ABI, returning compact JSON `{"ok": true, ...}` or
+`{"ok": false, "error": "..."}`. -/
+@[export leanpoo_ffi_challenge_schedule_json]
+def exportChallengeScheduleJson (overlayJson : String) : String :=
+  match Lean.Json.parse overlayJson with
+  | .error err =>
+      (Lean.Json.mkObj [("ok", .bool false), ("error", .str s!"invalid JSON: {err}")]).compress
+  | .ok j =>
+      match LeanPoo.Challenge.applyJsonPrototypeChain LeanPoo.Challenge.defaultPipeline [j] with
+      | .error err =>
+          (Lean.Json.mkObj [("ok", .bool false), ("error", .str err)]).compress
+      | .ok (pipe, merged) =>
+          (Lean.Json.mkObj
+            [ ("ok", .bool true),
+              ("pipeline", .str pipe.name),
+              ("budget", Lean.toJson pipe.budget),
+              ("stages", .arr (pipe.stages.map fun s => Lean.Json.str s.name).toArray),
+              ("resolvedConfig", merged) ]).compress
 
 end LeanPoo.FFI

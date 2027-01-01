@@ -519,9 +519,11 @@ import LeanPoo.Business.Reconfiguration
 import LeanPoo.Business.Strategy
 import LeanPoo.Business.Quantitative
 import LeanPoo.Challenge.Contract
+import LeanPoo.Challenge.SurfaceModel
 import LeanPoo.Challenge.Refutation
 import LeanPoo.Challenge.Audit
 import LeanPoo.Challenge.Quantitative
+import LeanPoo.Challenge.JsonSchedule
 import LeanPoo.Challenge.Synthesis
 import LeanPoo.Challenge.Strengthening
 import LeanPoo.Challenge.Oracle

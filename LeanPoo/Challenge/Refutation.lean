@@ -26,6 +26,7 @@
 -/
 
 import LeanPoo.Challenge.Contract
+import LeanPoo.Challenge.SurfaceModel
 import LeanPoo.Business.Projection
 import LeanPoo.Verification.RefinementPremisesModel
 import LeanPoo.Quint.Bridge
@@ -235,6 +236,9 @@ structure Target where
   quintReceipt? : Option QuintExecutionReceipt := none
   contractNodes : List ContractNodeSpec := []
   hostGuards : List HostGuardProbe := []
+  surfaceProbes : List SurfaceCoverageProbe := []
+  crossTableProbes : List CrossTableProbe := []
+  matrixProbes : List MatrixParityProbe := []
   metadata : Json := Json.mkObj []
 
 /-! ## 2. Refutation & Self-Challenge Evaluators -/

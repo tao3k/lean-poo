@@ -150,6 +150,18 @@ def evalBoundaryFrontier (_b : Budget) (target : Target) : Verdict :=
     verdictOfBoundaryGaps target.contractNodes.length target.hostGuards.length
       (collectBoundaryGaps target)
 
+/-- `surface-coverage` evaluator: audits every `SurfaceCoverageProbe` on `target`,
+failing closed on empty probe lists, vacuous zero-match scans, or any unmodeled
+host sibling site. -/
+def evalSurfaceCoverage (_b : Budget) (target : Target) : Verdict :=
+  evalSurfaceCoverageProbes target.name target.surfaceProbes
+
+/-- `cross-table` evaluator: audits every `CrossTableProbe` and
+`MatrixParityProbe` on `target`, failing closed on metadata drift, missing
+right-table entries, incomplete Cartesian coverage, or failing parity cells. -/
+def evalCrossTable (_b : Budget) (target : Target) : Verdict :=
+  evalCrossTableAndMatrix target.name target.crossTableProbes target.matrixProbes
+
 /-! ## 2. Audit Stages, Prototypes & Open Prototype Registry -/
 
 def quintEscalationStage : Stage Target :=
@@ -157,6 +169,12 @@ def quintEscalationStage : Stage Target :=
 
 def boundaryFrontierStage : Stage Target :=
   { name := "boundary-frontier", category := "boundary-closure", sealed := false, run := evalBoundaryFrontier }
+
+def surfaceCoverageStage : Stage Target :=
+  { name := "surface-coverage", category := "surface-exhaustiveness", sealed := false, run := evalSurfaceCoverage }
+
+def crossTableStage : Stage Target :=
+  { name := "cross-table", category := "cross-table-parity", sealed := false, run := evalCrossTable }
 
 /-- Quint/TLC Zero-CLI multi-backend escalation prototype (reads late-bound
 `self.budget` dynamically to sync `quintConfig`). -/
@@ -168,6 +186,12 @@ def quintEscalation : Mixin Target :=
 
 /-- Assume-Guarantee frontier & host callsite-guard prototype. -/
 def boundaryFrontier : Mixin Target := addStage boundaryFrontierStage
+
+/-- Host effect-surface exhaustiveness prototype (prevents omitted siblings). -/
+def surfaceCoverage : Mixin Target := addStage surfaceCoverageStage
+
+/-- Cross-table metadata consistency & Cartesian flag-matrix parity prototype. -/
+def crossTable : Mixin Target := addStage crossTableStage
 
 /-- Prototype mixin merging budget floors and arbitrary JSON parameters. -/
 def withBudget {Target : Type} (b : Budget) : Mixin Target :=
@@ -218,7 +242,9 @@ def builtinRegistry : PrototypeRegistry Target :=
     ("relational", relational),
     ("differential", differential),
     ("quint-escalation", quintEscalation),
-    ("boundary-frontier", boundaryFrontier) ]
+    ("boundary-frontier", boundaryFrontier),
+    ("surface-coverage", surfaceCoverage),
+    ("cross-table", crossTable) ]
 
 /-- Resolve a list of prototype names against an open `PrototypeRegistry`,
 failing closed on any unknown name. -/
@@ -293,17 +319,14 @@ private def requireSealedStageE (p : Pipeline Target) (stageName ctx : String) :
   else
     .error s!"{ctx}: base pipeline is missing required sealed stage '{stageName}'"
 
-/-- Materialize an agent's `Lean.Data.Json` overlay on top of `defaultConfigJson`
-under C4 `$sealed`/`$min` enforcement (`jsonCheckedMergeE`), validate all
-required sealed flags, `"maxDepth"`, `"maxExpanded"`, `"params"`, and
-`"prototypes"` fail-closed, resolve ANY named prototypes from `registry`, and
-assemble the resulting stack via `sealedExtend`. -/
-def applyJsonConfig (base : Pipeline Target := defaultPipeline)
-    (overlay : Json)
+/-- Materialize an already C4-merged JSON configuration object into a
+`Pipeline Target`, enforcing all sealed requirements, monotonic budget floors,
+and prototype resolution fail-closed. -/
+def materializeMergedConfigE (base : Pipeline Target := defaultPipeline)
+    (merged : Json)
     (registry : PrototypeRegistry Target := builtinRegistry)
     (ctx : String := "challenge-config") :
     Except String (Pipeline Target) := do
-  let merged ← jsonCheckedMergeE defaultConfigJson overlay ctx
   requireTrueBoolFieldE merged "requireNonVacuity" ctx
   requireTrueBoolFieldE merged "requireBackwardRefute" ctx
   requireTrueBoolFieldE merged "requireMutantKill" ctx
@@ -319,6 +342,19 @@ def applyJsonConfig (base : Pipeline Target := defaultPipeline)
   requireSealedStageE built "backward-refute" ctx
   requireSealedStageE built "mutation-challenge" ctx
   .ok built
+
+/-- Materialize an agent's `Lean.Data.Json` overlay on top of `defaultConfigJson`
+under C4 `$sealed`/`$min` enforcement (`jsonCheckedMergeE`), validate all
+required sealed flags, `"maxDepth"`, `"maxExpanded"`, `"params"`, and
+`"prototypes"` fail-closed, resolve ANY named prototypes from `registry`, and
+assemble the resulting stack via `sealedExtend`. -/
+def applyJsonConfig (base : Pipeline Target := defaultPipeline)
+    (overlay : Json)
+    (registry : PrototypeRegistry Target := builtinRegistry)
+    (ctx : String := "challenge-config") :
+    Except String (Pipeline Target) := do
+  let merged ← jsonCheckedMergeE defaultConfigJson overlay ctx
+  materializeMergedConfigE base merged registry ctx
 
 /-! ## 4. Kernel-Proved Audit, Boundary & Non-Bypassability Metatheory -/
 
@@ -355,6 +391,34 @@ theorem boundaryStage_rejects_empty_boundary
     (hGuards : target.hostGuards = []) :
     (boundaryFrontierStage.run b target).isPassed = false := by
   simp [boundaryFrontierStage, evalBoundaryFrontier, hNodes, hGuards, Verdict.isPassed]
+
+theorem surfaceCoverageStage_rejects_unmodeled_sibling
+    (b : Budget) (target : Target) (p : SurfaceCoverageProbe) (site : String)
+    (hMem : p ∈ target.surfaceProbes)
+    (hDisc : site ∈ discoverSurfaceSites p)
+    (hNotMod : p.modeledSites.contains site = false) :
+    (surfaceCoverageStage.run b target).isPassed = false :=
+  evalSurfaceCoverageProbes_rejects_unmodeled_sibling target.name target.surfaceProbes p site
+    hMem hDisc hNotMod
+
+theorem crossTableStage_rejects_disallowed_pair
+    (b : Budget) (target : Target) (cp : CrossTableProbe) (k lv rv : String)
+    (hMem : cp ∈ target.crossTableProbes)
+    (hLeft : (k, lv) ∈ cp.leftEntries)
+    (hRight : lookupTag? cp.rightEntries k = some rv)
+    (hBad : cp.allowedPairs.contains (lv, rv) = false) :
+    (crossTableStage.run b target).isPassed = false :=
+  evalCrossTableAndMatrix_rejects_disallowed_pair target.name target.crossTableProbes
+    target.matrixProbes cp k lv rv hMem hLeft hRight hBad
+
+theorem crossTableStage_rejects_incomplete_cartesian
+    (b : Budget) (target : Target) (mp : MatrixParityProbe) (coord : List (String × String))
+    (hMem : mp ∈ target.matrixProbes)
+    (hCoord : coord ∈ cartesianAssignments mp.axes)
+    (hMissing : (mp.cells.any fun cell => cell.assignment == coord) = false) :
+    (crossTableStage.run b target).isPassed = false :=
+  evalCrossTableAndMatrix_rejects_incomplete_cartesian target.name target.crossTableProbes
+    target.matrixProbes mp coord hMem hCoord hMissing
 
 /-- When `requireLiveQuintReceipt = true` in `Budget.params`, omitting
 `target.quintReceipt?` fails closed in `quintEscalationStage`. -/
