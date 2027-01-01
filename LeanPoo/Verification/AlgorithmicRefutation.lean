@@ -75,43 +75,9 @@ theorem detectWitnessProbeKindTag_counterexample (k : CounterexampleKind) :
   cases k <;> rfl
 
 /-! ## 2. General Constructive Counterexample Search & Soundness -/
-
-/-- Search a finite candidate list for any witness falsifying `prop`. -/
-def searchCounterexample {α : Type} (candidates : List α) (prop : α → Bool) : Option α :=
-  candidates.find? fun x => !prop x
-
-/-- Any witness returned by `searchCounterexample` belongs to `candidates` and
-genuinely falsifies `prop`. -/
-theorem searchCounterexample_mem {α : Type} (candidates : List α) (prop : α → Bool) (x : α)
-    (hFind : searchCounterexample candidates prop = some x) :
-    x ∈ candidates ∧ prop x = false := by
-  unfold searchCounterexample at hFind
-  have hMem := List.mem_of_find?_eq_some hFind
-  have hPred := List.find?_some hFind
-  exact ⟨hMem, by simpa using hPred⟩
-
-/-- Constructive kernel refutation: whenever `searchCounterexample` returns `some x`,
-the universal claim `∀ a, prop a = true` is strictly disproved inside Lean's kernel. -/
-theorem searchCounterexample_refutes {α : Type} (candidates : List α) (prop : α → Bool) (x : α)
-    (hFind : searchCounterexample candidates prop = some x) :
-    ¬ (∀ a : α, prop a = true) := by
-  intro hAll
-  have hFalse := (searchCounterexample_mem candidates prop x hFind).2
-  have hTrue := hAll x
-  rw [hTrue] at hFalse
-  cases hFalse
-
-/-- Bounded completeness: if `searchCounterexample` returns `none`, every candidate
-in `candidates` satisfies `prop`. -/
-theorem searchCounterexample_none_complete {α : Type} (candidates : List α) (prop : α → Bool)
-    (hNone : searchCounterexample candidates prop = none) :
-    ∀ a ∈ candidates, prop a = true := by
-  intro a hMem
-  unfold searchCounterexample at hNone
-  have hNot := List.find?_eq_none.mp hNone a hMem
-  cases hP : prop a with
-  | true => rfl
-  | false => simp [hP] at hNot
+/- `searchCounterexample`, `searchCounterexample_mem`, `searchCounterexample_refutes`,
+   and `searchCounterexample_none_complete` live in
+   `LeanPoo.Verification.CounterexampleWitness` (re-exported in this namespace). -/
 
 /-! ## 3. Optimization Refinement Refutation (`refuteOptimization`) -/
 

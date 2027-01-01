@@ -1,4 +1,5 @@
 import LeanPoo.Functional.BuildCache
+import LeanPoo.Proof.Protocol
 import LeanPoo.Quint.Spec
 
 /-!

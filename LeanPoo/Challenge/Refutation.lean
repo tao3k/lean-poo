@@ -28,7 +28,7 @@
 import LeanPoo.Challenge.Contract
 import LeanPoo.Challenge.SurfaceModel
 import LeanPoo.Business.Projection
-import LeanPoo.Verification.RefinementPremisesModel
+import LeanPoo.Verification.ConformanceModel
 import LeanPoo.Quint.Bridge
 import LeanPoo.Quint.Orchestrator
 

@@ -113,4 +113,10 @@ theorem cycleDiagnosticCells_hot (depth : Nat) : cycleDiagnosticCells false dept
 theorem cycleDiagnosticCells_error (depth : Nat) :
     cycleDiagnosticCells true depth = (depth + 1) + (depth + 1) := rfl
 
+/-- Typeclass connecting any Lean 4 `structure` / `inductive` hierarchy or
+`LeanPoo` prototype plan to C4 precedence-list resolution for single- and
+multiple-dispatch generic functions. -/
+class C4Dispatch (α : Type u) where
+  precedence : α → List String
+
 end LeanPoo.Object

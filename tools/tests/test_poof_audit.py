@@ -11,19 +11,31 @@ from tools import audit_poof
 
 
 class PoofAuditTests(unittest.TestCase):
-    def setUp(self):
-        self.receipt = tomllib.loads(audit_poof.RECEIPT.read_text())
+    @classmethod
+    def setUpClass(cls):
+        # Run one real end-to-end check once, then reuse the freshly computed
+        # immutable repo snapshots across negative receipt-mutation tests so we
+        # do not re-hash hundreds of unchanged source files on every test case.
+        cls.receipt = audit_poof.check()
+        cls.evidence_snapshot = audit_poof.evidence(audit_poof.config_rows())
+        cls.inventory_snapshot = audit_poof.source_inventory()
+
+    def _patched_snapshots(self):
+        return (
+            patch.object(audit_poof, 'evidence', return_value=self.evidence_snapshot),
+            patch.object(audit_poof, 'source_inventory', return_value=self.inventory_snapshot),
+        )
 
     def check_bad_receipt(self, receipt, reason):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'receipt.toml'
             path.write_text(audit_poof.receipt_toml(receipt))
-            with patch.object(audit_poof, 'RECEIPT', path):
+            p_ev, p_inv = self._patched_snapshots()
+            with patch.object(audit_poof, 'RECEIPT', path), p_ev, p_inv:
                 with self.assertRaisesRegex(ValueError, reason):
                     audit_poof.check()
 
     def test_removed_outline_entry_is_rejected(self):
-        audit_poof.check()
         changed = copy.deepcopy(self.receipt)
         changed['headings'].pop()
         self.check_bad_receipt(changed, 'Saved outline differs')
@@ -50,7 +62,8 @@ class PoofAuditTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'checks.json'
             path.write_text(json.dumps(mapping))
-            with patch.object(audit_poof, 'CHECKS', path):
+            p_ev, p_inv = self._patched_snapshots()
+            with patch.object(audit_poof, 'CHECKS', path), p_ev, p_inv:
                 with self.assertRaisesRegex(ValueError, 'Source check coverage changed'):
                     audit_poof.check()
 
@@ -60,7 +73,8 @@ class PoofAuditTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'closure.json'
             path.write_text(json.dumps(closure))
-            with patch.object(audit_poof, 'CLOSURE', path):
+            p_ev, p_inv = self._patched_snapshots()
+            with patch.object(audit_poof, 'CLOSURE', path), p_ev, p_inv:
                 with self.assertRaisesRegex(ValueError, 'Construction closure coverage changed'):
                     audit_poof.check()
 

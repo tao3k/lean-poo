@@ -1,7 +1,5 @@
 import LeanPoo.Prototype.MVP
 import LeanPoo.Deriving.DictionaryCompiler
-import LeanPoo.Object.MOP
-import LeanPoo.Proof.Protocol
 
 /-!
 Prototype-oriented Quint (QNT) core state-machine specification algebra over
@@ -28,7 +26,6 @@ a first-class `LeanPoo` prototype:
 namespace LeanPoo.Quint
 
 open LeanPoo.Prototype
-open LeanPoo.Object
 
 /-! ## 1. Core Quint Type & Expression AST (Zero Ad-Hoc Syntax Macros) -/
 
@@ -331,9 +328,9 @@ def empty (name : String) : QntSpec :=
   { moduleName := name }
 
 /-- Stack an ordered list of `QntSpec` mixins (most-specific first, matching C4
-precedence) onto a base prototype using `MOP.stackProto`. -/
+precedence) onto a base prototype (definitionally identical to `MOP.stackProto`). -/
 @[instance_reducible] def stack (mixins : List Mixin) (base : QntSpec) : QntSpec :=
-  MOP.stackProto mixins base
+  (mixins.foldr compose identity) base base
 
 /-- Compose an ordered list of `QntSpec` mixins (most-specific first) into a
 single reusable `QntSpec.Mixin`. -/

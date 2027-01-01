@@ -21,12 +21,7 @@ namespace LeanPoo.Object
 universe u v
 
 /-! ## 1. Lean 4 Typeclass Bridge for C4 Dispatch (`C4Dispatch`) -/
-
-/-- Typeclass connecting any Lean 4 `structure` / `inductive` hierarchy or
-`LeanPoo` prototype plan to C4 precedence-list resolution for single- and
-multiple-dispatch generic functions. -/
-class C4Dispatch (α : Type u) where
-  precedence : α → List String
+/- `class C4Dispatch` lives in `LeanPoo.Object.Instantiation` (re-exported here). -/
 
 instance {Key : Type} {Value : Key → Type} : C4Dispatch (Plan Key Value) where
   precedence p := p.precedence

@@ -25,7 +25,6 @@
 -/
 
 import LeanPoo.Challenge.Contract
-import LeanPoo.Verification.RefinementPremisesModel
 
 namespace LeanPoo.Challenge
 

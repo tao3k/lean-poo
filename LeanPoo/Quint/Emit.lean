@@ -1,4 +1,6 @@
 import LeanPoo.Quint.Spec
+import LeanPoo.Object.Instantiation
+import LeanPoo.Proof.Protocol
 
 /-!
 Pure Quint (`.qnt`) emitter, C4-MOP spec composition bridge, dual-projection

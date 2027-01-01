@@ -428,4 +428,47 @@ theorem proseScan_rejects_forbidden_prose
       have hNone := List.find?_eq_none.mp hFind p hMem
       simp [hNonEmpty, hHit] at hNone
 
+/-! ## 6. Pure String & Line Scanning Primitives (shared by `RefinementPremisesModel` and `Challenge.SurfaceModel`) -/
+
+/-- Total, decidable substring containment check (`needle` must be non-empty). -/
+def premiseHasSubstr (haystack needle : String) : Bool :=
+  !needle.isEmpty && (haystack.splitOn needle).length > 1
+
+/-- Check whether a line is a comment line under any configured prefix after
+trimming leading ASCII whitespace. -/
+def isCommentLine (commentPrefixes : List String) (line : String) : Bool :=
+  let trimmed := line.trimAsciiStart.toString
+  commentPrefixes.any fun p => !p.isEmpty && trimmed.startsWith p
+
+/-- Split source text into 1-indexed `(lineNumber, lineText)` pairs. -/
+def numberedLines (content : String) : List (Nat × String) :=
+  let rec go (idx : Nat) : List String → List (Nat × String)
+    | [] => []
+    | l :: ls => (idx, l) :: go (idx + 1) ls
+  go 1 (content.splitOn "\n")
+
+/-- Take the leading prefix of `cs` before any character in `stopChars` or ASCII
+whitespace. -/
+def takeUntilStop (stopChars : List Char) : List Char → String
+  | [] => ""
+  | c :: cs =>
+      if c == ' ' || c == '\t' || c == '\r' || c == '\n' || stopChars.contains c then
+        ""
+      else
+        String.singleton c ++ takeUntilStop stopChars cs
+
+/-- Extract every non-empty symbol immediately following `extractPrefix` in `line`
+up to the first stop character or whitespace. -/
+def extractSymbolsFromLine (extractPrefix stopChars line : String) : List String :=
+  if extractPrefix.isEmpty then
+    []
+  else
+    let stops := stopChars.toList
+    match line.splitOn extractPrefix with
+    | [] => []
+    | _ :: tails =>
+        tails.filterMap fun tail =>
+          let sym := takeUntilStop stops tail.toList
+          if sym.isEmpty then none else some sym
+
 end LeanPoo.Verification

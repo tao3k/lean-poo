@@ -103,23 +103,9 @@ def PremiseSuiteReport.allPassed (r : PremiseSuiteReport) : Bool :=
   !r.results.isEmpty && r.results.all PremiseRuleResult.passed
 
 /-! ## 2. Pure String & Line Scanning Primitives -/
-
-/-- Total, decidable substring containment check (`needle` must be non-empty). -/
-def premiseHasSubstr (haystack needle : String) : Bool :=
-  !needle.isEmpty && (haystack.splitOn needle).length > 1
-
-/-- Check whether a line is a comment line under any configured prefix after
-trimming leading ASCII whitespace. -/
-def isCommentLine (commentPrefixes : List String) (line : String) : Bool :=
-  let trimmed := line.trimAsciiStart.toString
-  commentPrefixes.any fun p => !p.isEmpty && trimmed.startsWith p
-
-/-- Split source text into 1-indexed `(lineNumber, lineText)` pairs. -/
-def numberedLines (content : String) : List (Nat × String) :=
-  let rec go (idx : Nat) : List String → List (Nat × String)
-    | [] => []
-    | l :: ls => (idx, l) :: go (idx + 1) ls
-  go 1 (content.splitOn "\n")
+/- `premiseHasSubstr`, `isCommentLine`, `numberedLines`, `takeUntilStop`, and
+   `extractSymbolsFromLine` live in `LeanPoo.Verification.ContractClosureModel`
+   (re-exported in this namespace). -/
 
 /-- True iff relative file path matches a rule's `suffixes` and does not match
 any `excludeSubstrings`. -/
@@ -129,30 +115,6 @@ def pathMatchesRuleFilter (rule : PremiseRuleSpec) (relPath : String) : Bool :=
   let excluded :=
     rule.excludeSubstrings.any (fun ex => premiseHasSubstr relPath ex)
   suffixOk && !excluded
-
-/-- Take the leading prefix of `cs` before any character in `stopChars` or ASCII
-whitespace. -/
-def takeUntilStop (stopChars : List Char) : List Char → String
-  | [] => ""
-  | c :: cs =>
-      if c == ' ' || c == '\t' || c == '\r' || c == '\n' || stopChars.contains c then
-        ""
-      else
-        String.singleton c ++ takeUntilStop stopChars cs
-
-/-- Extract every non-empty symbol immediately following `extractPrefix` in `line`
-up to the first stop character or whitespace. -/
-def extractSymbolsFromLine (extractPrefix stopChars line : String) : List String :=
-  if extractPrefix.isEmpty then
-    []
-  else
-    let stops := stopChars.toList
-    match line.splitOn extractPrefix with
-    | [] => []
-    | _ :: tails =>
-        tails.filterMap fun tail =>
-          let sym := takeUntilStop stops tail.toList
-          if sym.isEmpty then none else some sym
 
 /-- Lookup a symbol in a closed `(symbol, classification)` registry. -/
 def registryContains (registry : List (String × String)) (sym : String) : Bool :=

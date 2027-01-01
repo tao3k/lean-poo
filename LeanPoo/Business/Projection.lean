@@ -2,7 +2,7 @@ import LeanPoo.Business.Combinators
 import LeanPoo.Quint.Spec
 import LeanPoo.Quint.Policy
 import LeanPoo.Verification.BackwardSearch
-import LeanPoo.Verification.AlgorithmicRefutation
+import LeanPoo.Verification.CounterexampleWitness
 
 /-!
   Single-Source Projection & Non-SMT Refutation Bridge
