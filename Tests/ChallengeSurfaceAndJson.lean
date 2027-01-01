@@ -285,7 +285,65 @@ private def omittedSiblingOverlay : Json :=
   | .ok j => (j.getObjValAs? Bool "ok").toOption == some false
   | .error _ => false
 
+-- Fine-grained portable aggressive schedule (bounded Quint <-> unbounded Lean) via JSON-POO chain.
+private def aggressivePortableOverlay : Json :=
+  Json.mkObj
+    [ ("prototypes+", .arr #[.str "aggressive-portable-profile"]),
+      ("aggressiveSchedule", Json.mkObj
+        [ ("profileName", .str "high-risk-concurrent-seam"),
+          ("boundedFloor", Json.mkObj
+            [ ("minSimSamples", .num 1000),
+              ("minSimSteps", .num 16),
+              ("minScalePoints", .num 3),
+              ("requireItfKernelReplay", .bool true) ]),
+          ("unboundedFloor", Json.mkObj
+            [ ("requireZeroSorry", .bool true),
+              ("requireZeroNativeDecide", .bool true),
+              ("requireParametricScale", .bool true),
+              ("requireFailClosedFault", .bool true),
+              ("minCegisRounds", .num 2) ]),
+          ("actionBudgets", .arr #[
+            Json.mkObj
+              [ ("targetName", .str "release_quorum_write"),
+                ("riskTier", .str "critical"),
+                ("boundedScales", .arr #[.num 2, .num 4, .num 8]),
+                ("simSamples", .num 5000),
+                ("simSteps", .num 32),
+                ("tlcDepth", .num 18),
+                ("enableTlc", .bool true),
+                ("faultMutantPack", .arr #[.str "silent-fallback-permit", .str "hardcoded-cap"]),
+                ("unboundedObligations", .arr #[.str "ParametricScaleLaw", .str "FailClosedFaultLaw"]),
+                ("cegisMaxRounds", .num 3) ]
+          ]) ]) ]
+
+private def weakenedAggressiveOverlay : Json :=
+  Json.mkObj
+    [ ("prototypes+", .arr #[.str "aggressive-portable-profile"]),
+      ("aggressiveSchedule", Json.mkObj
+        [ ("profileName", .str "weakened-attempt"),
+          ("unboundedFloor", Json.mkObj [("requireZeroSorry", .bool false)]),
+          ("actionBudgets", .arr #[
+            Json.mkObj
+              [ ("targetName", .str "release_quorum_write"),
+                ("boundedScales", .arr #[.num 2, .num 4]),
+                ("simSamples", .num 1000),
+                ("simSteps", .num 20),
+                ("faultMutantPack", .arr #[.str "silent-fallback"]),
+                ("unboundedObligations", .arr #[.str "ParametricScaleLaw"]),
+                ("cegisMaxRounds", .num 2) ]
+          ]) ]) ]
+
+#guard match runJsonPrototypeChain defaultPipeline baseSafeTarget [aggressivePortableOverlay] with
+  | .ok rep => rep.overallPassed
+  | .error _ => false
+
+#guard match runJsonPrototypeChain defaultPipeline baseSafeTarget [weakenedAggressiveOverlay] with
+  | .ok rep => !rep.overallPassed
+  | .error _ => false
+
 /-! ## 5. Kernel Axiom Hygiene Audit (`0 sorryAx`, `0 Lean.ofReduceBool`) -/
+
+#print axioms LeanPoo.Challenge.parsePortableAggressiveProfileE_enforces_floors
 
 #print axioms LeanPoo.Challenge.evalSurfaceCoverageProbes_rejects_empty
 #print axioms LeanPoo.Challenge.evalSurfaceCoverageProbes_rejects_vacuous_discovery

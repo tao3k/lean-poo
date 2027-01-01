@@ -137,13 +137,103 @@ theorem missingMoveSlots_caught_as_openGap :
     (evalPhaseBarrierMatrix { matrixName := "satb", matrix := gcBarrierMatrixMissingMoveSlots }).statusTag =
       "open-gap" := rfl
 
+/-! ## 4. Parametric Scale (Anti-Hardcoding) & Fail-Closed Fault (Anti-Defensive) -/
+
+def quotaScaleLaw : ParametricScaleLaw Nat Nat Bool where
+  name := "parametric-quota-ceiling"
+  admissible := fun cap => cap ≥ 1
+  spec := fun cap req => req ≤ cap
+  invariantAt := fun cap => cap ≥ 1
+  cfgLow := 4
+  cfgHigh := 16
+  witnessInput := 8
+  cfgLow_admissible := by omega
+  cfgHigh_admissible := by omega
+  invariant_all_scales := fun _ h => h
+  spec_responsive := by decide
+
+def cleanScaleBundle : ParametricScaleBundle where
+  suiteName := "quota-scale"
+  samples :=
+    [ { label := "scale-4-vs-16"
+        cfgLowLabel := "4"
+        cfgHighLabel := "16"
+        invariantLowHolds := true
+        invariantHighHolds := true
+        specDistinguishes := true
+        implMatchesLow := true
+        implMatchesHigh := true
+        implVariesWithCfg := true } ]
+  hardcodeMutantKilled := true
+
+def hardcodedScaleBundle : ParametricScaleBundle where
+  suiteName := "quota-scale-hardcoded"
+  samples :=
+    [ { label := "scale-4-vs-16-hardcoded"
+        cfgLowLabel := "4"
+        cfgHighLabel := "16"
+        invariantLowHolds := true
+        invariantHighHolds := true
+        specDistinguishes := true
+        implMatchesLow := true
+        implMatchesHigh := true
+        implVariesWithCfg := false } ]
+  hardcodeMutantKilled := true
+
+theorem cleanScaleBundle_passes :
+    (evalParametricScale cleanScaleBundle).isPassed = true := rfl
+
+theorem hardcodedScaleBundle_refuted :
+    (evalParametricScale hardcodedScaleBundle).statusTag = "refuted" := rfl
+
+def strictParserFailClosedLaw : FailClosedFaultLaw Int String Nat where
+  name := "nonneg-parser-fail-closed"
+  eval := fun x => if 0 ≤ x then .ok x.toNat else .error "negative-input"
+  nominalDomain := fun x => 0 ≤ x
+  faultDomain := fun x => x < 0
+  witnessNominal := 5
+  witnessFault := -1
+  witnessNominal_ok := by omega
+  witnessFault_ok := by omega
+  nominal_succeeds := fun x h => ⟨x.toNat, by simp [h]⟩
+  fault_fails_closed := fun x h => ⟨"negative-input", by
+    have hNot : ¬ (0 ≤ x) := by omega
+    simp [hNot]⟩
+
+def cleanFaultBundle : FailClosedFaultBundle where
+  suiteName := "nonneg-parser"
+  samples :=
+    [ { label := "nominal-5", isFault := false, returnedError := false },
+      { label := "fault-neg1", isFault := true, returnedError := true } ]
+  silentFallbackMutantKilled := true
+
+def defensiveFallbackBundle : FailClosedFaultBundle where
+  suiteName := "nonneg-parser-defensive"
+  samples :=
+    [ { label := "nominal-5", isFault := false, returnedError := false },
+      { label := "fault-neg1-swallowed", isFault := true, returnedError := false } ]
+  silentFallbackMutantKilled := true
+
+theorem cleanFaultBundle_passes :
+    (evalFailClosedFault cleanFaultBundle).isPassed = true := rfl
+
+theorem defensiveFallbackBundle_refuted :
+    (evalFailClosedFault defensiveFallbackBundle).statusTag = "refuted" := rfl
+
 #print axioms gcPoolIsolationLaw
 #print axioms gcDualSidedLaw
+#print axioms quotaScaleLaw
+#print axioms strictParserFailClosedLaw
 #print axioms PoolIsolationLaw.zero_cross_pool_bloat
 #print axioms DualSidedGateLaw.rejects_always_storm
 #print axioms PhaseObligationMatrix.missingCells_nil_iff
+#print axioms ParametricScaleLaw.rejects_constant_hardcode
+#print axioms FailClosedFaultLaw.rejects_silent_fallback
+#print axioms FailClosedFaultLaw.rejects_always_error
 #print axioms evalPoolIsolationSamples_passed_iff
 #print axioms evalDualSidedGate_requires_both_mutants
 #print axioms evalPhaseBarrierMatrix_enforces_all
+#print axioms evalParametricScale_sound
+#print axioms evalFailClosedFault_sound
 
 end Tests.ChallengeQuantitative

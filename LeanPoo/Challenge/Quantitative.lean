@@ -278,4 +278,193 @@ def phaseBarrierMatrix {Target : Type} (stageName : String)
       sealed := true
       run := fun _ _ => evalPhaseBarrierMatrix bundle }
 
+/-! ## 4. Parametric Scale & Anti-Hardcoding Challenge -/
+
+/-- One multi-scale sensitivity sample contrasting two admissible configurations
+(`cfgLowLabel`, `cfgHighLabel`) to prove both scale-invariant safety and
+configuration responsiveness. -/
+structure ParametricScaleSample where
+  label : String
+  cfgLowLabel : String
+  cfgHighLabel : String
+  invariantLowHolds : Bool
+  invariantHighHolds : Bool
+  specDistinguishes : Bool
+  implMatchesLow : Bool
+  implMatchesHigh : Bool
+  implVariesWithCfg : Bool
+  deriving DecidableEq, Repr
+
+/-- A parametric scale sample passes iff safety invariants hold at both scales,
+the implementation matches the spec at both scales, and whenever the spec
+distinguishes the two configs, the implementation also varies (not hardcoded). -/
+def ParametricScaleSample.passes (s : ParametricScaleSample) : Bool :=
+  s.invariantLowHolds && s.invariantHighHolds &&
+    s.implMatchesLow && s.implMatchesHigh &&
+    (!s.specDistinguishes || s.implVariesWithCfg)
+
+/-- Complete parametric-scale anti-hardcoding challenge bundle. -/
+structure ParametricScaleBundle where
+  suiteName : String
+  samples : List ParametricScaleSample
+  hardcodeMutantKilled : Bool
+  deriving DecidableEq, Repr
+
+/-- Fail-closed evaluator for parametric-scale anti-hardcoding sweeps:
+- Empty samples → `.vacuous`
+- No responsive sample (`specDistinguishes = true`) → `.vacuous`
+- Any failing sample → `.refuted` with structured scale witness
+- Unkilled hardcoded mutant → `.translatorTrap` -/
+def evalParametricScale (b : ParametricScaleBundle) : Verdict :=
+  if b.samples.isEmpty then
+    .vacuous s!"parametric-scale suite '{b.suiteName}' has no scale samples"
+  else if !b.samples.any (fun s => s.specDistinguishes) then
+    .vacuous s!"parametric-scale suite '{b.suiteName}' has no configuration-distinguishing sample"
+  else
+    match b.samples.find? fun s => !s.passes with
+    | some bad =>
+        .refuted s!"parametric-scale:{b.suiteName}"
+          (Json.mkObj
+            [ ("sample", .str bad.label),
+              ("cfgLow", .str bad.cfgLowLabel),
+              ("cfgHigh", .str bad.cfgHighLabel),
+              ("invariantLowHolds", .bool bad.invariantLowHolds),
+              ("invariantHighHolds", .bool bad.invariantHighHolds),
+              ("implMatchesLow", .bool bad.implMatchesLow),
+              ("implMatchesHigh", .bool bad.implMatchesHigh),
+              ("specDistinguishes", .bool bad.specDistinguishes),
+              ("implVariesWithCfg", .bool bad.implVariesWithCfg) ])
+    | none =>
+        if !b.hardcodeMutantKilled then
+          .translatorTrap
+            s!"parametric-scale suite '{b.suiteName}' must refute at least one hardcoded-constant mutant"
+            [s!"{b.suiteName}:missing-hardcode-mutant"]
+        else
+          .passed (Json.mkObj
+            [ ("suite", .str b.suiteName),
+              ("samplesChecked", Lean.toJson b.samples.length),
+              ("hardcodeMutantKilled", .bool true) ])
+
+/-- Kernel soundness: `evalParametricScale` passes only when the suite is
+non-empty, includes at least one responsive sample, every sample passes, and a
+hardcoded-constant mutant was refuted. -/
+theorem evalParametricScale_sound (b : ParametricScaleBundle)
+    (hPass : (evalParametricScale b).isPassed = true) :
+    b.samples ≠ [] ∧
+      (∀ s ∈ b.samples, s.passes = true) ∧
+      b.hardcodeMutantKilled = true := by
+  unfold evalParametricScale at hPass
+  cases hSamples : b.samples with
+  | nil => simp [hSamples, Verdict.isPassed] at hPass
+  | cons hd tl =>
+      simp only [hSamples, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte] at hPass
+      split at hPass
+      · simp [Verdict.isPassed] at hPass
+      · cases hFind : (hd :: tl).find? (fun s => !s.passes) with
+        | some _ => simp [hFind, Verdict.isPassed] at hPass
+        | none =>
+            simp only [hFind] at hPass
+            cases hMut : b.hardcodeMutantKilled with
+            | false => simp [hMut, Verdict.isPassed] at hPass
+            | true =>
+                refine ⟨by simp, ?_, rfl⟩
+                intro s hMem
+                have hFalse := List.find?_eq_none.mp hFind s hMem
+                cases hP : s.passes
+                · simp [hP] at hFalse
+                · rfl
+
+/-- Open POO prototype adding a parametric-scale anti-hardcoding stage. -/
+def parametricScale {Target : Type} (stageName : String)
+    (bundle : ParametricScaleBundle) : Mixin Target :=
+  addStage
+    { name := stageName
+      category := "parametric-scale"
+      sealed := true
+      run := fun _ _ => evalParametricScale bundle }
+
+/-! ## 5. Fail-Closed Fault-Injection Challenge (Anti-Defensive Programming) -/
+
+/-- One fault-injection or nominal probe checking fail-closed error handling. -/
+structure FailClosedFaultSample where
+  label : String
+  isFault : Bool
+  returnedError : Bool
+  deriving DecidableEq, Repr
+
+/-- A fault sample must fail closed (`returnedError = true`); a nominal sample
+must succeed (`returnedError = false`). -/
+def FailClosedFaultSample.passes (s : FailClosedFaultSample) : Bool :=
+  s.returnedError == s.isFault
+
+/-- Complete anti-defensive-programming fault-injection bundle requiring BOTH
+nominal progress, fail-closed fault rejection, and a killed silent-fallback
+defensive mutant. -/
+structure FailClosedFaultBundle where
+  suiteName : String
+  samples : List FailClosedFaultSample
+  silentFallbackMutantKilled : Bool
+  deriving DecidableEq, Repr
+
+/-- Fail-closed evaluator catching silent AI defensive fallbacks and vacuous
+reject-all stubs alike. -/
+def evalFailClosedFault (b : FailClosedFaultBundle) : Verdict :=
+  if !b.samples.any (fun s => s.isFault) || !b.samples.any (fun s => !s.isFault) then
+    .vacuous s!"fail-closed fault suite '{b.suiteName}' requires both fault and nominal samples"
+  else
+    match b.samples.find? fun s => !s.passes with
+    | some bad =>
+        .refuted
+          (if bad.isFault then s!"defensive-fallback-swallowed-fault:{b.suiteName}"
+           else s!"nominal-input-rejected:{b.suiteName}")
+          (Json.mkObj
+            [ ("sample", .str bad.label),
+              ("isFault", .bool bad.isFault),
+              ("returnedError", .bool bad.returnedError) ])
+    | none =>
+        if !b.silentFallbackMutantKilled then
+          .translatorTrap
+            s!"fail-closed fault suite '{b.suiteName}' must refute a silent-fallback defensive mutant"
+            [s!"{b.suiteName}:missing-silent-fallback-mutant"]
+        else
+          .passed (Json.mkObj
+            [ ("suite", .str b.suiteName),
+              ("samplesChecked", Lean.toJson b.samples.length),
+              ("silentFallbackMutantKilled", .bool true) ])
+
+/-- Kernel soundness: `evalFailClosedFault` passes only when every fault fails
+closed, every nominal sample succeeds, and a silent-fallback defensive mutant
+was refuted. -/
+theorem evalFailClosedFault_sound (b : FailClosedFaultBundle)
+    (hPass : (evalFailClosedFault b).isPassed = true) :
+    (∀ s ∈ b.samples, s.returnedError = s.isFault) ∧
+      b.silentFallbackMutantKilled = true := by
+  unfold evalFailClosedFault at hPass
+  split at hPass
+  · simp [Verdict.isPassed] at hPass
+  · cases hFind : b.samples.find? (fun s => !s.passes) with
+    | some _ => simp [hFind, Verdict.isPassed] at hPass
+    | none =>
+        simp only [hFind] at hPass
+        cases hMut : b.silentFallbackMutantKilled with
+        | false => simp [hMut, Verdict.isPassed] at hPass
+        | true =>
+            refine ⟨?_, rfl⟩
+            intro s hMem
+            have hFalse := List.find?_eq_none.mp hFind s hMem
+            cases hP : s.passes with
+            | false => simp [hP] at hFalse
+            | true =>
+                unfold FailClosedFaultSample.passes at hP
+                exact beq_iff_eq.mp hP
+
+/-- Open POO prototype adding an anti-defensive-programming fault-injection stage. -/
+def failClosedFault {Target : Type} (stageName : String)
+    (bundle : FailClosedFaultBundle) : Mixin Target :=
+  addStage
+    { name := stageName
+      category := "fail-closed-fault"
+      sealed := true
+      run := fun _ _ => evalFailClosedFault bundle }
+
 end LeanPoo.Challenge

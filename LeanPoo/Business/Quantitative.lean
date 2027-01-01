@@ -196,4 +196,103 @@ theorem PhaseObligationMatrix.missingCells_nil_iff {Op Phase : Type}
       cases hEnf
     · cases hSome
 
+/-! ## 4. Parametric Scale & Configuration-Responsiveness Law (Anti-Hardcoding) -/
+
+/-- Algebraic law separating scale-invariant safety laws from configuration-bound
+parameters:
+- `spec` defines the authoritative configuration-responsive semantics.
+- `invariantAt` holds across EVERY admissible configuration `cfg` (unbounded
+  across all scales, preventing overfitting to one finite constant).
+- `(cfgLow, cfgHigh, witnessInput)` is a non-vacuous sensitivity pair where the
+  specification provably distinguishes `cfgLow` from `cfgHigh` on `witnessInput`. -/
+structure ParametricScaleLaw (Cfg In Out : Type) where
+  name : String
+  admissible : Cfg → Prop
+  spec : Cfg → In → Out
+  invariantAt : Cfg → Prop
+  cfgLow : Cfg
+  cfgHigh : Cfg
+  witnessInput : In
+  cfgLow_admissible : admissible cfgLow
+  cfgHigh_admissible : admissible cfgHigh
+  invariant_all_scales : ∀ cfg, admissible cfg → invariantAt cfg
+  spec_responsive : spec cfgLow witnessInput ≠ spec cfgHigh witnessInput
+
+/-- **Anti-Hardcoding Impossibility Theorem**: any implementation `impl` that
+hardcodes a constant behavior across `law.cfgLow` and `law.cfgHigh` on
+`law.witnessInput` CANNOT agree with `law.spec` on both configurations. -/
+theorem ParametricScaleLaw.rejects_constant_hardcode {Cfg In Out : Type}
+    (law : ParametricScaleLaw Cfg In Out)
+    (impl : Cfg → In → Out)
+    (hHardcoded : impl law.cfgLow law.witnessInput = impl law.cfgHigh law.witnessInput)
+    (hLow : impl law.cfgLow law.witnessInput = law.spec law.cfgLow law.witnessInput)
+    (hHigh : impl law.cfgHigh law.witnessInput = law.spec law.cfgHigh law.witnessInput) :
+    False := by
+  apply law.spec_responsive
+  rw [← hLow, ← hHigh, hHardcoded]
+
+/-- **Scale-Invariant Preservation**: any pair of admissible scales inherits
+`law.invariantAt` unconditionally. -/
+theorem ParametricScaleLaw.invariant_at_witness_scales {Cfg In Out : Type}
+    (law : ParametricScaleLaw Cfg In Out) :
+    law.invariantAt law.cfgLow ∧ law.invariantAt law.cfgHigh :=
+  ⟨law.invariant_all_scales law.cfgLow law.cfgLow_admissible,
+   law.invariant_all_scales law.cfgHigh law.cfgHigh_admissible⟩
+
+/-! ## 5. Fail-Closed Fault Propagation Law (Anti-Defensive Programming) -/
+
+/-- Algebraic contract ruling out BOTH silent AI defensive fallbacks
+(`try/catch { return default }` / `unwrap_or(true)`) AND vacuous
+reject-everything stubs:
+- Every input in `faultDomain` MUST return `.error` (never silently degrade to
+  `.ok fallback`).
+- Every input in `nominalDomain` MUST return `.ok` (non-degenerate progress).
+- Explicit `witnessFault` and `witnessNominal` prevent vacuous domains. -/
+structure FailClosedFaultLaw (In Err Out : Type) where
+  name : String
+  eval : In → Except Err Out
+  nominalDomain : In → Prop
+  faultDomain : In → Prop
+  witnessNominal : In
+  witnessFault : In
+  witnessNominal_ok : nominalDomain witnessNominal
+  witnessFault_ok : faultDomain witnessFault
+  nominal_succeeds : ∀ x, nominalDomain x → ∃ y, eval x = .ok y
+  fault_fails_closed : ∀ x, faultDomain x → ∃ e, eval x = .error e
+
+/-- Nominal and fault domains of any valid `FailClosedFaultLaw` are provably
+disjoint. -/
+theorem FailClosedFaultLaw.domains_disjoint {In Err Out : Type}
+    (law : FailClosedFaultLaw In Err Out) (x : In)
+    (hNom : law.nominalDomain x) (hFault : law.faultDomain x) : False := by
+  rcases law.nominal_succeeds x hNom with ⟨_, hOk⟩
+  rcases law.fault_fails_closed x hFault with ⟨_, hErr⟩
+  rw [hOk] at hErr
+  cases hErr
+
+/-- **Anti-Defensive-Fallback Theorem**: wrapping ANY function `f` in a silent
+defensive fallback `fun x => match f x with | .ok y => .ok y | .error _ => .ok fallback`
+NEVER satisfies `FailClosedFaultLaw` (the fault witness cannot fail closed). -/
+theorem FailClosedFaultLaw.rejects_silent_fallback {In Err Out : Type}
+    (law : FailClosedFaultLaw In Err Out)
+    (inner : In → Except Err Out) (fallback : Out)
+    (hWrap : law.eval = fun x =>
+      match inner x with
+      | .ok y => .ok y
+      | .error _ => .ok fallback) : False := by
+  rcases law.fault_fails_closed law.witnessFault law.witnessFault_ok with ⟨e, hErr⟩
+  rw [hWrap] at hErr
+  cases hIn : inner law.witnessFault with
+  | ok y => simp [hIn] at hErr
+  | error _ => simp [hIn] at hErr
+
+/-- **Anti-Trivial-Stub Theorem**: a degenerate reject-everything stub
+`fun _ => .error err` NEVER satisfies `FailClosedFaultLaw`. -/
+theorem FailClosedFaultLaw.rejects_always_error {In Err Out : Type}
+    (law : FailClosedFaultLaw In Err Out) (err : Err)
+    (hStub : law.eval = fun _ => .error err) : False := by
+  rcases law.nominal_succeeds law.witnessNominal law.witnessNominal_ok with ⟨y, hOk⟩
+  rw [hStub] at hOk
+  cases hOk
+
 end LeanPoo.Business

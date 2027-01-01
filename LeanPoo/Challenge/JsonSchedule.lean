@@ -186,6 +186,240 @@ def hydrateTargetWithE (hydrators : HydratorRegistry)
     | .ok v => fn v acc) baseTarget
   .ok { t1 with metadata := resolvedJson }
 
+/-! ## 1b. Fine-Grained Portable Aggressive Schedules (Bounded Quint ↔ Unbounded Lean) -/
+
+/-- Minimum bounded verification floor enforced across every per-action budget
+in a `PortableAggressiveProfile`. -/
+structure BoundedAggressiveFloor where
+  minSimSamples : Nat := 500
+  minSimSteps : Nat := 12
+  minScalePoints : Nat := 2
+  requireItfKernelReplay : Bool := true
+  deriving DecidableEq, Repr
+
+/-- Unbounded Lean kernel & CEGIS obligation floor enforced across every
+`PortableAggressiveProfile`. -/
+structure UnboundedObligationFloor where
+  requireZeroSorry : Bool := true
+  requireZeroNativeDecide : Bool := true
+  requireParametricScale : Bool := true
+  requireFailClosedFault : Bool := true
+  minCegisRounds : Nat := 1
+  deriving DecidableEq, Repr
+
+/-- Per-action / per-invariant fine-grained aggressive verification budget
+spanning bounded Quint sweeps (`boundedScales`, `simSamples`, `tlcDepth`,
+`faultMutantPack`) and unbounded Lean proof obligations (`unboundedObligations`,
+`cegisMaxRounds`). -/
+structure AggressiveActionBudget where
+  targetName : String
+  riskTier : String := "high"
+  boundedScales : List Nat
+  simSamples : Nat
+  simSteps : Nat
+  tlcDepth : Nat := 12
+  enableTlc : Bool := false
+  enableApalache : Bool := false
+  faultMutantPack : List String := []
+  unboundedObligations : List String := []
+  cegisMaxRounds : Nat := 2
+  deriving DecidableEq, Repr
+
+/-- Complete portable aggressive verification profile resolved from an
+`"aggressiveSchedule"` JSON-POO slot after C4 merge and `${self.*}` expansion. -/
+structure PortableAggressiveProfile where
+  profileName : String
+  boundedFloor : BoundedAggressiveFloor
+  unboundedFloor : UnboundedObligationFloor
+  actionBudgets : List AggressiveActionBudget
+  deriving DecidableEq, Repr
+
+private def natListE (j : Json) (k ctx : String) : Except String (List Nat) :=
+  match j.getObjVal? k with
+  | .error _ => .error s!"{ctx}: missing '{k}'"
+  | .ok (.arr xs) =>
+      xs.toList.mapM fun v =>
+        match jNatOfJson? v with
+        | some n => .ok n
+        | none => .error s!"{ctx}: '{k}' elements must be non-negative integers"
+  | .ok _ => .error s!"{ctx}: '{k}' must be a non-negative integer array"
+
+private def parseBoundedFloorE (j : Json) (ctx : String) : Except String BoundedAggressiveFloor :=
+  match j.getObjVal? "boundedFloor" with
+  | .error _ => .ok {}
+  | .ok obj => do
+      let minSimSamples ← optNatE obj "minSimSamples" s!"{ctx}.boundedFloor" 500
+      let minSimSteps ← optNatE obj "minSimSteps" s!"{ctx}.boundedFloor" 12
+      let minScalePoints ← optNatE obj "minScalePoints" s!"{ctx}.boundedFloor" 2
+      let requireItfKernelReplay ← optBoolE obj "requireItfKernelReplay" s!"{ctx}.boundedFloor" true
+      .ok { minSimSamples, minSimSteps, minScalePoints, requireItfKernelReplay }
+
+private def parseUnboundedFloorE (j : Json) (ctx : String) : Except String UnboundedObligationFloor :=
+  match j.getObjVal? "unboundedFloor" with
+  | .error _ => .ok {}
+  | .ok obj => do
+      let requireZeroSorry ← optBoolE obj "requireZeroSorry" s!"{ctx}.unboundedFloor" true
+      let requireZeroNativeDecide ← optBoolE obj "requireZeroNativeDecide" s!"{ctx}.unboundedFloor" true
+      let requireParametricScale ← optBoolE obj "requireParametricScale" s!"{ctx}.unboundedFloor" true
+      let requireFailClosedFault ← optBoolE obj "requireFailClosedFault" s!"{ctx}.unboundedFloor" true
+      let minCegisRounds ← optNatE obj "minCegisRounds" s!"{ctx}.unboundedFloor" 1
+      .ok { requireZeroSorry, requireZeroNativeDecide, requireParametricScale,
+            requireFailClosedFault, minCegisRounds }
+
+private def parseActionBudgetE (j : Json) (ctx : String) : Except String AggressiveActionBudget := do
+  let targetName ← reqStrE j "targetName" ctx
+  let riskTier ← optStrE j "riskTier" ctx "high"
+  let boundedScales ← natListE j "boundedScales" ctx
+  let simSamples ← optNatE j "simSamples" ctx 0
+  let simSteps ← optNatE j "simSteps" ctx 0
+  let tlcDepth ← optNatE j "tlcDepth" ctx 12
+  let enableTlc ← optBoolE j "enableTlc" ctx false
+  let enableApalache ← optBoolE j "enableApalache" ctx false
+  let faultMutantPack ← strListE j "faultMutantPack" ctx false
+  let unboundedObligations ← strListE j "unboundedObligations" ctx false
+  let cegisMaxRounds ← optNatE j "cegisMaxRounds" ctx 2
+  .ok { targetName, riskTier, boundedScales, simSamples, simSteps, tlcDepth,
+        enableTlc, enableApalache, faultMutantPack, unboundedObligations, cegisMaxRounds }
+
+/-- Predicate characterizing whether one per-action aggressive budget satisfies
+both bounded and unbounded floors. -/
+def AggressiveActionBudget.meetsFloors
+    (bf : BoundedAggressiveFloor) (uf : UnboundedObligationFloor)
+    (b : AggressiveActionBudget) : Bool :=
+  decide (bf.minSimSamples ≤ b.simSamples) &&
+    decide (bf.minSimSteps ≤ b.simSteps) &&
+    decide (bf.minScalePoints ≤ b.boundedScales.length) &&
+    decide (uf.minCegisRounds ≤ b.cegisMaxRounds) &&
+    !b.unboundedObligations.isEmpty &&
+    (!uf.requireFailClosedFault || !b.faultMutantPack.isEmpty)
+
+/-- Serialize a validated `PortableAggressiveProfile` into a deterministic
+execution plan JSON bridging bounded Quint runs and unbounded Lean checks. -/
+def PortableAggressiveProfile.toPlanJson (p : PortableAggressiveProfile) : Json :=
+  let totalScales := p.actionBudgets.foldl (fun acc b => acc + b.boundedScales.length) 0
+  let totalFaultMutants := p.actionBudgets.foldl (fun acc b => acc + b.faultMutantPack.length) 0
+  let totalUnbounded := p.actionBudgets.foldl (fun acc b => acc + b.unboundedObligations.length) 0
+  Json.mkObj
+    [ ("profileName", .str p.profileName),
+      ("actionCount", Lean.toJson p.actionBudgets.length),
+      ("totalScalePoints", Lean.toJson totalScales),
+      ("totalFaultMutants", Lean.toJson totalFaultMutants),
+      ("totalUnboundedObligations", Lean.toJson totalUnbounded),
+      ("requireItfKernelReplay", .bool p.boundedFloor.requireItfKernelReplay),
+      ("requireZeroSorry", .bool p.unboundedFloor.requireZeroSorry),
+      ("requireZeroNativeDecide", .bool p.unboundedFloor.requireZeroNativeDecide),
+      ("actions", .arr (p.actionBudgets.map fun b =>
+        Json.mkObj
+          [ ("targetName", .str b.targetName),
+            ("riskTier", .str b.riskTier),
+            ("boundedScales", Lean.toJson b.boundedScales),
+            ("simSamples", Lean.toJson b.simSamples),
+            ("simSteps", Lean.toJson b.simSteps),
+            ("tlcDepth", Lean.toJson b.tlcDepth),
+            ("enableTlc", .bool b.enableTlc),
+            ("enableApalache", .bool b.enableApalache),
+            ("faultMutantPack", Lean.toJson b.faultMutantPack),
+            ("unboundedObligations", Lean.toJson b.unboundedObligations),
+            ("cegisMaxRounds", Lean.toJson b.cegisMaxRounds) ]).toArray) ]
+
+/-- Fail-closed parser and floor validator for fine-grained portable aggressive
+JSON-POO profiles. Rejects disabled kernel hygiene (`requireZeroSorry = false`
+or `requireZeroNativeDecide = false`), empty `actionBudgets`, or any per-action
+budget violating the bounded or unbounded floors. -/
+def parsePortableAggressiveProfileE (j : Json) (ctx : String := "aggressiveSchedule") :
+    Except String PortableAggressiveProfile :=
+  match reqStrE j "profileName" ctx with
+  | .error e => .error e
+  | .ok profileName =>
+    match parseBoundedFloorE j ctx with
+    | .error e => .error e
+    | .ok bf =>
+      match parseUnboundedFloorE j ctx with
+      | .error e => .error e
+      | .ok uf =>
+        if !uf.requireZeroSorry || !uf.requireZeroNativeDecide then
+          .error s!"{ctx}: kernel hygiene floors (requireZeroSorry, requireZeroNativeDecide) cannot be disabled"
+        else
+          match j.getObjVal? "actionBudgets" with
+          | .ok (.arr xs) =>
+            match xs.toList.mapM (fun x => parseActionBudgetE x s!"{ctx}.actionBudgets") with
+            | .error e => .error e
+            | .ok [] => .error s!"{ctx}: 'actionBudgets' must be non-empty"
+            | .ok (hd :: tl) =>
+              match (hd :: tl).find? (fun b => !b.meetsFloors bf uf) with
+              | some bad =>
+                  .error s!"{ctx}: actionBudget '{bad.targetName}' violates bounded/unbounded safety floor"
+              | none =>
+                  .ok { profileName := profileName, boundedFloor := bf,
+                        unboundedFloor := uf, actionBudgets := hd :: tl }
+          | _ => .error s!"{ctx}: missing or non-array 'actionBudgets'"
+
+/-- **Kernel Non-Weakening Theorem for Portable Aggressive Profiles**: every
+accepted `PortableAggressiveProfile` preserves strict kernel hygiene
+(`requireZeroSorry = true`, `requireZeroNativeDecide = true`), is non-empty,
+and satisfies `AggressiveActionBudget.meetsFloors` on EVERY per-action budget. -/
+theorem parsePortableAggressiveProfileE_enforces_floors
+    (j : Json) (ctx : String) (prof : PortableAggressiveProfile)
+    (hOk : parsePortableAggressiveProfileE j ctx = .ok prof) :
+    prof.unboundedFloor.requireZeroSorry = true ∧
+      prof.unboundedFloor.requireZeroNativeDecide = true ∧
+      prof.actionBudgets ≠ [] ∧
+      (∀ b ∈ prof.actionBudgets, b.meetsFloors prof.boundedFloor prof.unboundedFloor = true) := by
+  unfold parsePortableAggressiveProfileE at hOk
+  cases hN : reqStrE j "profileName" ctx with
+  | error _ => simp [hN] at hOk
+  | ok pName =>
+    simp only [hN] at hOk
+    cases hBf : parseBoundedFloorE j ctx with
+    | error _ => simp [hBf] at hOk
+    | ok bf =>
+      simp only [hBf] at hOk
+      cases hUf : parseUnboundedFloorE j ctx with
+      | error _ => simp [hUf] at hOk
+      | ok uf =>
+        simp only [hUf] at hOk
+        by_cases hHyg : (!uf.requireZeroSorry || !uf.requireZeroNativeDecide) = true
+        · simp [hHyg] at hOk
+        · simp only [hHyg, Bool.false_eq_true, ↓reduceIte] at hOk
+          have hSorry : uf.requireZeroSorry = true := by
+            cases hS : uf.requireZeroSorry
+            · simp [hS] at hHyg
+            · rfl
+          have hNative : uf.requireZeroNativeDecide = true := by
+            cases hD : uf.requireZeroNativeDecide
+            · simp [hD] at hHyg
+            · rfl
+          cases hArr : j.getObjVal? "actionBudgets" with
+          | error _ => simp [hArr] at hOk
+          | ok val =>
+            simp only [hArr] at hOk
+            cases val with
+            | arr xs =>
+              simp only at hOk
+              cases hParse : xs.toList.mapM (fun x => parseActionBudgetE x s!"{ctx}.actionBudgets") with
+              | error _ => simp [hParse] at hOk
+              | ok budgets =>
+                simp only [hParse] at hOk
+                cases budgets with
+                | nil => cases hOk
+                | cons hd tl =>
+                  cases hFind : (hd :: tl).find? (fun b => !b.meetsFloors bf uf) with
+                  | some _ => simp [hFind] at hOk
+                  | none =>
+                    simp only [hFind] at hOk
+                    injection hOk with hEq; subst hEq
+                    refine ⟨hSorry, hNative, by simp, ?_⟩
+                    intro b hMem
+                    have hFalse := List.find?_eq_none.mp hFind b hMem
+                    cases hM : b.meetsFloors bf uf
+                    · simp [hM] at hFalse
+                    · rfl
+            | null => cases hOk
+            | bool _ => cases hOk
+            | num _ => cases hOk
+            | str _ => cases hOk
+            | obj _ => cases hOk
+
 /-! ## 2. Multi-Layer C4-Guarded JSON Prototype Chain & Generic `$file` Resolution -/
 
 /-- Fold an arbitrary chain of JSON prototype overlays on top of `baseJson`
@@ -258,9 +492,26 @@ private def extractOptStrListE (j : Json) (k ctx : String) : Except String (List
   | .ok _ => .error s!"{ctx}: '{k}' must be a string array"
 
 /-- Default open prototype registry for JSON-POO self-scheduling, combining
-`builtinRegistry` with `concurrencyRegistry` (extensible via list prepend). -/
+`builtinRegistry` with `concurrencyRegistry` and fine-grained
+`"aggressive-portable-profile"` validation (extensible via list prepend). -/
 def defaultScheduleRegistry : PrototypeRegistry Target :=
-  builtinRegistry ++ concurrencyRegistry
+  builtinRegistry ++ concurrencyRegistry ++
+    [ ("aggressive-portable-profile",
+        addStage
+          { name := "aggressive-portable-profile"
+            category := "aggressive-schedule"
+            sealed := true
+            run := fun _ target =>
+              match target.metadata.getObjVal? "aggressiveSchedule" with
+              | .error _ =>
+                  .vacuous "aggressive-portable-profile requires 'aggressiveSchedule' slot in resolved JSON prototype"
+              | .ok schedJson =>
+                  match parsePortableAggressiveProfileE schedJson "aggressiveSchedule" with
+                  | .error err =>
+                      .refuted "aggressive-portable-profile:invalid"
+                        (Json.mkObj [("error", .str err)])
+                  | .ok prof =>
+                      .passed (prof.toPlanJson) }) ]
 
 /-- Materialize a multi-layer JSON prototype chain on top of `defaultConfigJson`
 under C4 enforcement, resolving ANY prototype names from `registry` (and optional
