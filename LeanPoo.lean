@@ -498,5 +498,9 @@ import LeanPoo.Verification.LockOrderModel
 import LeanPoo.Verification.ContractClosureModel
 import LeanPoo.Verification.RefinementPremisesModel
 import LeanPoo.Verification.RefinementPremises
+import LeanPoo.Business.Interface
+import LeanPoo.Business.Combinators
+import LeanPoo.Business.Projection
 import LeanPoo.FFI.BitmaskInvalidation
+import LeanPoo.FFI.BusinessExports
 import LeanPoo.FFI.Exports

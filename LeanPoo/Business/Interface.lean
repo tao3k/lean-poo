@@ -1,0 +1,180 @@
+import LeanPoo.Proof.Protocol
+import LeanPoo.Verification.ContractClosureModel
+
+/-!
+  Core Interface Algebra for Prototype-Oriented Business Logic Verification
+  (`LeanPoo.Business.Interface`).
+
+  Models business domain specifications (`BusinessSpec State Effect`) as
+  first-class `LeanPoo.Prototype.Proto` objects built directly on top of
+  `LeanPoo.Proof.Protocol` and `LeanPoo.Verification.ContractClosureModel`:
+
+  - `ConservationLaw`: typed balance/quota accounting conservation laws.
+  - `LifecycleLaw`: finite-state lifecycle edges and irreversible terminal phases.
+  - `SealedGuard`: non-bypassable auth/compliance/risk red lines composed strictly
+    conjunctively (`contract-and`), eliminating OOP Liskov precondition-weakening.
+  - `IdempotencyLaw`: monotonic request-key replay prevention.
+  - `ThreatGoal`: `$appendOnly` inherited adversarial red-team predicates.
+  - `EconomicLaw`: relational / algebraic hyperproperties (e.g. split-order
+    non-arbitrage, promotion commutativity).
+
+  Every theorem is proved strictly inside the Lean 4 kernel (`0 sorryAx`,
+  `0 native_decide`, zero SMT in the proof TCB).
+-/
+
+namespace LeanPoo.Business
+
+open LeanPoo.Prototype
+open LeanPoo.Proof
+open LeanPoo.Functional.Transformation
+open LeanPoo.Verification
+
+/-! ## 1. Business Logic Law Primitives -/
+
+/-- Conservation / accounting law: total conserved value across accounts/slots
+remains constant and satisfies `bound` (e.g. non-negativity). -/
+structure ConservationLaw (State : Type) where
+  name : String
+  total : State → Int
+  bound : State → Prop := fun _ => True
+
+/-- Single-step conservation relation induced by a `ConservationLaw`. -/
+def ConservationLaw.stepConserved {State : Type} (law : ConservationLaw State)
+    (s s' : State) : Prop :=
+  law.total s' = law.total s ∧ law.bound s'
+
+/-- Finite-state lifecycle law declaring legal phase transitions and terminal phases. -/
+structure LifecycleLaw (State Phase : Type) where
+  name : String
+  phaseOf : State → Phase
+  legalEdge : Phase → Phase → Prop
+  isTerminal : Phase → Bool := fun _ => false
+
+/-- Non-bypassable authorization, risk, or compliance guard composed strictly
+via conjunctive `contract-and` (`∧`). -/
+structure SealedGuard (State Effect : Type) where
+  name : String
+  admits : State → Effect → Prop
+  reason : String := ""
+
+/-- Idempotency / replay-prevention law binding effect request keys to a
+monotonic executed-key predicate on state. -/
+structure IdempotencyLaw (State Effect Key : Type) where
+  name : String
+  reqKey : Effect → Option Key
+  seenKeys : State → Key → Prop
+
+/-- Admissibility predicate induced by an `IdempotencyLaw`: any effect carrying
+a request key `k` is rejected if `k` has already been executed in `s`. -/
+def IdempotencyLaw.admits {State Effect Key : Type}
+    (law : IdempotencyLaw State Effect Key) (s : State) (e : Effect) : Prop :=
+  match law.reqKey e with
+  | none => True
+  | some k => ¬ law.seenKeys s k
+
+/-- First-class adversarial threat goal (`$appendOnly` across child prototypes). -/
+structure ThreatGoal (State : Type) where
+  name : String
+  isAttack : State → Bool
+  severity : String := "critical"
+
+/-- Relational / algebraic economic law over multi-order or multi-step inputs
+(discharged or constructively refuted via `AlgorithmicRefutation`). -/
+structure EconomicLaw (Input : Type) where
+  name : String
+  witnesses : List Input
+  holds : Input → Bool
+
+/-! ## 2. First-Class `BusinessSpec` Prototype & Mixin Type -/
+
+/-- Conjunction of every `SealedGuard` registered on a `BusinessSpec`. -/
+def allSealedGuardsHold {State Effect : Type}
+    (guards : List (SealedGuard State Effect)) (s : State) (e : Effect) : Prop :=
+  guards.foldr (fun g acc => g.admits s e ∧ acc) True
+
+theorem allSealedGuardsHold_nil {State Effect : Type} (s : State) (e : Effect) :
+    allSealedGuardsHold ([] : List (SealedGuard State Effect)) s e = True := rfl
+
+theorem allSealedGuardsHold_cons {State Effect : Type}
+    (g : SealedGuard State Effect) (gs : List (SealedGuard State Effect))
+    (s : State) (e : Effect) :
+    allSealedGuardsHold (g :: gs) s e = (g.admits s e ∧ allSealedGuardsHold gs s e) := rfl
+
+/-- First-class Business Specification Prototype bundling a kernel-sound
+`Protocol State Effect` with conservation laws, sealed guards, inherited
+adversarial threats, and cross-service Assume-Guarantee obligations. -/
+structure BusinessSpec (State Effect : Type) where
+  name : String
+  protocol : Protocol State Effect
+  conservation : List (ConservationLaw State) := []
+  sealedGuards : List (SealedGuard State Effect) := []
+  threats : List (ThreatGoal State) := []
+  assumptions : List String := []
+  guarantees : List String := []
+
+derive_dictionary BusinessSpec
+
+/-- First-class Business Mixin: a standard `LeanPoo.Prototype.Proto`
+endomorphism over `BusinessSpec State Effect`. -/
+abbrev BusinessMixin (State Effect : Type) :=
+  Proto (BusinessSpec State Effect) (BusinessSpec State Effect) (BusinessSpec State Effect)
+
+/-- Apply a single `BusinessMixin` to a base `BusinessSpec`. -/
+@[instance_reducible] def applyBusinessMixin {State Effect : Type}
+    (mixin : BusinessMixin State Effect) (base : BusinessSpec State Effect) :
+    BusinessSpec State Effect :=
+  mixin base base
+
+/-- Apply an ordered list of `BusinessMixin`s (most-specific first, matching
+C4/Scheme POO precedence) onto a base `BusinessSpec`. -/
+@[instance_reducible] def stackBusinessMixins {State Effect : Type}
+    (mixins : List (BusinessMixin State Effect)) (base : BusinessSpec State Effect) :
+    BusinessSpec State Effect :=
+  applyBusinessMixin (mixins.foldr compose identity) base
+
+theorem stackBusinessMixins_nil {State Effect : Type}
+    (base : BusinessSpec State Effect) :
+    stackBusinessMixins [] base = base := rfl
+
+namespace BusinessSpec
+
+/-- A `BusinessSpec` is sealed-consistent when every authorized transition
+satisfies all registered `SealedGuard`s. -/
+def isSealedConsistent {State Effect : Type} (spec : BusinessSpec State Effect) : Prop :=
+  ∀ s e, spec.protocol.authorized s e → allSealedGuardsHold spec.sealedGuards s e
+
+/-- Evaluates whether any inherited `ThreatGoal` is triggered in state `s`. -/
+def anyThreatActive {State Effect : Type} (spec : BusinessSpec State Effect)
+    (s : State) : Bool :=
+  spec.threats.any fun t => t.isAttack s
+
+/-- Every `BusinessSpec` preserves its underlying `Protocol` invariant across
+arbitrary finite `AuthorizedTrace`s via `Protocol.trace_sound`. -/
+theorem trace_sound {State Effect : Type} (spec : BusinessSpec State Effect)
+    {s0 s1 : State} {tr : List Effect}
+    (hInit : spec.protocol.inv s0)
+    (hTr : AuthorizedTrace spec.protocol.toEffectSystem s0 tr s1) :
+    spec.protocol.inv s1 :=
+  spec.protocol.trace_sound hInit hTr
+
+/-- Composing two authorized traces of a `BusinessSpec` preserves its invariant. -/
+theorem compose_trace_sound {State Effect : Type} (spec : BusinessSpec State Effect)
+    {a b c : State} {tr1 tr2 : List Effect}
+    (hInit : spec.protocol.inv a)
+    (h1 : AuthorizedTrace spec.protocol.toEffectSystem a tr1 b)
+    (h2 : AuthorizedTrace spec.protocol.toEffectSystem b tr2 c) :
+    spec.protocol.inv c :=
+  spec.protocol.compose_trace_sound hInit h1 h2
+
+/-- Project a `BusinessSpec`'s cross-service obligations directly into a
+`LeanPoo.Verification.ContractNodeSpec` for Assume-Guarantee DAG closure. -/
+def toContractNode {State Effect : Type} (spec : BusinessSpec State Effect)
+    (rank : Nat) : ContractNodeSpec :=
+  { id := spec.name
+    rank := rank
+    assumes := spec.assumptions
+    guarantees := spec.guarantees }
+
+end BusinessSpec
+
+end LeanPoo.Business
