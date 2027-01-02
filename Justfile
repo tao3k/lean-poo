@@ -68,6 +68,8 @@ check-business:
         LeanPoo.Evolution.AdaptiveRegistry \
         LeanPoo.Evolution.VariantAlgebra \
         LeanPoo.Evolution.SweepAdmission \
+        LeanPoo.Evolution.LineageAudit \
+        LeanPoo.Evolution.ReasoningProtocol \
         LeanPoo.Evolution \
         LeanPoo.Challenge.Contract \
         LeanPoo.Challenge.Hyperproperty \
@@ -104,6 +106,7 @@ check-business:
         Tests.EvolutionVariantAlgebra \
         Tests.EvolutionSweepAdmission \
         Tests.EvolutionLineageAudit \
+        Tests.EvolutionReasoningProtocol \
         Tests.ChallengeReplay \
         Tests.ChallengeJsonHyperReplay \
         Tests.ChallengeSurfaceAndJson

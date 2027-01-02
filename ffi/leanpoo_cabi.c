@@ -69,6 +69,7 @@ extern lean_object *leanpoo_ffi_evolution_admit_registry_sweep(lean_object *req_
 extern lean_object *leanpoo_ffi_evolution_verify_registry_refinement(lean_object *req_json);
 extern lean_object *leanpoo_ffi_evolution_lineage_certificate(lean_object *req_json);
 extern lean_object *leanpoo_ffi_evolution_reasoning_context(lean_object *req_json);
+extern lean_object *leanpoo_ffi_evolution_apply_reasoning_proposal(lean_object *req_json);
 
 static pthread_once_t g_leanpoo_cabi_once = PTHREAD_ONCE_INIT;
 static int g_leanpoo_cabi_ready = 0;
@@ -376,4 +377,12 @@ char *leanpoo_cabi_evolution_reasoning_context(const char *req_json) {
     }
     return leanpoo_cabi_take_lean_str(
         leanpoo_ffi_evolution_reasoning_context(leanpoo_cabi_mk_str(req_json)));
+}
+
+char *leanpoo_cabi_evolution_apply_reasoning_proposal(const char *req_json) {
+    if (!leanpoo_cabi_init()) {
+        return leanpoo_cabi_err_json("leanpoo runtime initialization failed");
+    }
+    return leanpoo_cabi_take_lean_str(
+        leanpoo_ffi_evolution_apply_reasoning_proposal(leanpoo_cabi_mk_str(req_json)));
 }

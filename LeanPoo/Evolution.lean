@@ -43,6 +43,11 @@
   - `LeanPoo.Evolution.LineageAudit`: monotonic registry refinement preorder
     (`registryRefines`, `diffRegistriesJson`) and tamper-evident provenance
     certificates (`LineageCertificate`, `extractLineageCertificateE`).
+  - `LeanPoo.Evolution.ReasoningProtocol`: open declarative proposal and
+    structured feedback protocol (`"leanpoo.reasoning-proposal.v1"`,
+    `"leanpoo.reasoning-feedback.v1"`, `FeedbackCode`, `applyReasoningProposal`)
+    with constructive transactional rollback and unconditional refinement
+    theorems for external AI agentic labs, KONT, and AMRR runtimes.
 -/
 
 import LeanPoo.Evolution.Ratchet
@@ -55,3 +60,4 @@ import LeanPoo.Evolution.AdaptiveRegistry
 import LeanPoo.Evolution.VariantAlgebra
 import LeanPoo.Evolution.SweepAdmission
 import LeanPoo.Evolution.LineageAudit
+import LeanPoo.Evolution.ReasoningProtocol

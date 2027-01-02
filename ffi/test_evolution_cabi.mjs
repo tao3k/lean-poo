@@ -481,6 +481,44 @@ try {
   assert.equal(rctxOk.context.paretoFrontier.length, 1);
   assert.equal(rctxOk.context.registrySummary.sealedCount, 3);
 
+  // 6. ReasoningProtocol: open proposal & structured feedback protocol over C11 FFI
+  const propSealOk = ffi.evolutionApplyReasoningProposal({
+    graph: sweepAdmitOk.graph,
+    registry: sweepAdmitOk.registry,
+    proposal: {
+      schema: "leanpoo.reasoning-proposal.v1",
+      reasoningTraceId: "trace-bun-seal",
+      rationale: "seal sweep-proto-2 after verification",
+      kind: "seal-prototype",
+      name: "sweep-proto-2",
+    },
+  });
+  assert.equal(propSealOk.ok, true);
+  assert.equal(propSealOk.admitted, true);
+  assert.equal(propSealOk.code, "accepted");
+  assert.equal(propSealOk.feedback.schema, "leanpoo.reasoning-feedback.v1");
+  assert.equal(propSealOk.feedback.registryDiff.refines, true);
+  assert.deepEqual(propSealOk.feedback.registryDiff.newlySealedPrototypes, ["sweep-proto-2"]);
+  assert.equal(propSealOk.feedback.nextContext.registrySummary.sealedCount, 4);
+
+  // Reject sealed overwrite via ReasoningProtocol with typed FeedbackCode + exact rollback
+  const propSealAttack = ffi.evolutionApplyReasoningProposal({
+    graph: propSealOk.graph,
+    registry: propSealOk.registry,
+    proposal: {
+      schema: "leanpoo.reasoning-proposal.v1",
+      reasoningTraceId: "trace-bun-sealed-attack",
+      kind: "register-prototype",
+      name: "sweep-proto-2",
+      prototype: { maxDepth: 1 },
+    },
+  });
+  assert.equal(propSealAttack.ok, true);
+  assert.equal(propSealAttack.admitted, false);
+  assert.equal(propSealAttack.code, "sealed-violation");
+  assert.equal(propSealAttack.feedback.registryDiff.refines, true);
+  assert.deepEqual(propSealAttack.registry, propSealOk.registry);
+
   console.log("BUN_FFI_EVOLUTION_CABI_OK");
 } finally {
   ffi.close();

@@ -26,7 +26,7 @@ import LeanPoo.Evolution.Frontier
 import LeanPoo.Evolution.PrototypeExtension
 import LeanPoo.Evolution.AdaptiveRegistry
 import LeanPoo.Evolution.VariantAlgebra
-import LeanPoo.Evolution.LineageAudit
+import LeanPoo.Evolution.ReasoningProtocol
 
 namespace LeanPoo.FFI
 
@@ -507,6 +507,30 @@ def evolutionReasoningContextJson (req : Json) : Json :=
       evoFfiOkJson
         [ ("context", snap) ]
 
+/-- Transactionally adjudicate a `"leanpoo.reasoning-proposal.v1"` payload
+against `(graph, registry)`, returning `"leanpoo.reasoning-feedback.v1"` plus
+the resulting `(graph, registry)` state (strictly rolled back on rejection). -/
+@[export leanpoo_ffi_evolution_apply_reasoning_proposal_json]
+def evolutionApplyReasoningProposalJson (req : Json) : Json :=
+  let parsed : Except String (ReasoningFeedback × EvolutionGraph × PrototypeRegistry) := do
+    let graphJson ← reqFieldE req "graph" "evolution.apply_reasoning_proposal"
+    let regJson ← reqFieldE req "registry" "evolution.apply_reasoning_proposal"
+    let propJson ← reqFieldE req "proposal" "evolution.apply_reasoning_proposal"
+    let g ← decodeEvolutionGraphE graphJson "evolution.apply_reasoning_proposal.graph"
+    let reg ← decodePrototypeRegistryE regJson "evolution.apply_reasoning_proposal.registry"
+    let proposal ← decodeReasoningProposalE propJson "evolution.apply_reasoning_proposal.proposal"
+    let ctx ← optStrFieldE req "context" "evolution.apply_reasoning_proposal" "reasoning-protocol"
+    pure (applyReasoningProposal g reg proposal ctx)
+  match parsed with
+  | .error e => evoFfiErrJson e
+  | .ok (fb, g', reg') =>
+      evoFfiOkJson
+        [ ("admitted", .bool fb.admitted),
+          ("code", .str fb.code.toTag),
+          ("feedback", fb.toJson),
+          ("graph", g'.toJson),
+          ("registry", reg'.toJson) ]
+
 /-! ## 2. Thin UTF-8 Boundary Adapters for C11 String-ABI Callers -/
 
 @[export leanpoo_ffi_evolution_eval_overlay]
@@ -610,5 +634,11 @@ def exportEvolutionReasoningContext (reqJson : String) : String :=
   match Json.parse reqJson with
   | .error e => (evoFfiErrJson e).compress
   | .ok req => (evolutionReasoningContextJson req).compress
+
+@[export leanpoo_ffi_evolution_apply_reasoning_proposal]
+def exportEvolutionApplyReasoningProposal (reqJson : String) : String :=
+  match Json.parse reqJson with
+  | .error e => (evoFfiErrJson e).compress
+  | .ok req => (evolutionApplyReasoningProposalJson req).compress
 
 end LeanPoo.FFI

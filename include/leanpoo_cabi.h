@@ -104,6 +104,10 @@ char *leanpoo_cabi_evolution_verify_registry_refinement(const char *req_json);
 char *leanpoo_cabi_evolution_lineage_certificate(const char *req_json);
 char *leanpoo_cabi_evolution_reasoning_context(const char *req_json);
 
+/* Open Reasoning-Evolution Proposal & Structured Feedback Protocol
+ * (`LeanPoo.Evolution.ReasoningProtocol`). */
+char *leanpoo_cabi_evolution_apply_reasoning_proposal(const char *req_json);
+
 #ifdef __cplusplus
 }
 #endif
