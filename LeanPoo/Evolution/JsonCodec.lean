@@ -179,6 +179,7 @@ def decodeLineageNodeE (j : Json) (ctx : String := "evolution.node") :
     Except String LineageNode := do
   let nodeId ← reqStrE j "nodeId" ctx
   let parentId? ← optStrOptionE j "parentId" ctx
+  let secondaryParentId? ← optStrOptionE j "secondaryParentId" ctx
   let generation ← optNatE j "generation" ctx 0
   let reasoningTraceId ← optStrE j "reasoningTraceId" ctx ""
   let kernelDigest ← reqStrE j "kernelDigest" ctx
@@ -190,7 +191,7 @@ def decodeLineageNodeE (j : Json) (ctx : String := "evolution.node") :
     | .ok p => p
     | .error _ => Json.mkObj []
   let archive ← decodeArchiveListE j "archive" ctx
-  .ok { nodeId, parentId?, generation, reasoningTraceId,
+  .ok { nodeId, parentId?, secondaryParentId?, generation, reasoningTraceId,
         kernelDigest, floor, overlayPatch, archive }
 
 /-- Decode a `LineageEdge` from JSON. -/

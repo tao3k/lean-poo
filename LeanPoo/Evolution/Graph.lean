@@ -46,6 +46,7 @@ at this generation, and the cumulative certified defect archive. -/
 structure LineageNode where
   nodeId : String
   parentId? : Option String := none
+  secondaryParentId? : Option String := none
   generation : Nat := 0
   reasoningTraceId : String := ""
   kernelDigest : String
@@ -80,7 +81,7 @@ def EvolutionGraph.findNode? (g : EvolutionGraph) (id : String) : Option Lineage
 def EvolutionGraph.edgeValid (g : EvolutionGraph) (e : LineageEdge) : Bool :=
   match g.findNode? e.fromId, g.findNode? e.toId with
   | some u, some v =>
-      (v.parentId? == some u.nodeId) &&
+      ((v.parentId? == some u.nodeId) || (v.secondaryParentId? == some u.nodeId)) &&
       decide (u.generation < v.generation) &&
       (e.step.boundary.kernelDigestBefore == u.kernelDigest) &&
       (e.step.boundary.kernelDigestAfter == v.kernelDigest) &&
@@ -217,7 +218,7 @@ def EvolutionGraph.toJson (g : EvolutionGraph) : Json :=
       ("allEdgesCertified", Lean.toJson g.allEdgesCertified),
       ("frontierIds", .arr (g.frontierNodes.map fun n => Json.str n.nodeId).toArray),
       ("nodes", .arr (g.nodes.map fun n =>
-        Json.mkObj
+        let baseFields :=
           [ ("nodeId", .str n.nodeId),
             ("parentId", match n.parentId? with | some p => .str p | none => .null),
             ("generation", Lean.toJson n.generation),
@@ -227,7 +228,12 @@ def EvolutionGraph.toJson (g : EvolutionGraph) : Json :=
             ("minExpanded", Lean.toJson n.floor.minExpanded),
             ("minHeldOut", Lean.toJson n.floor.minHeldOut),
             ("requiredPrototypes", .arr (n.floor.requiredPrototypes.map Json.str).toArray),
-            ("archiveSize", Lean.toJson n.archive.length) ]).toArray),
+            ("archiveSize", Lean.toJson n.archive.length) ]
+        let fields :=
+          match n.secondaryParentId? with
+          | some sp => baseFields ++ [("secondaryParentId", .str sp)]
+          | none => baseFields
+        Json.mkObj fields).toArray),
       ("edges", .arr (g.edges.map fun e =>
         Json.mkObj
           [ ("fromId", .str e.fromId),

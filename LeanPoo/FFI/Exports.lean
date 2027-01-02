@@ -16,6 +16,7 @@ import LeanPoo.C4.Ranked
 import LeanPoo.Proof.Invalidation
 import LeanPoo.Quint.Cache
 import LeanPoo.FFI.BitmaskInvalidation
+import LeanPoo.FFI.EvolutionExports
 
 namespace LeanPoo.FFI
 

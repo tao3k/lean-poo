@@ -527,6 +527,7 @@ import LeanPoo.Evolution.Ratchet
 import LeanPoo.Evolution.Graph
 import LeanPoo.Evolution.OverlayBridge
 import LeanPoo.Evolution.JsonCodec
+import LeanPoo.Evolution.Frontier
 import LeanPoo.Evolution
 import LeanPoo.Challenge.Contract
 import LeanPoo.Challenge.Hyperproperty
@@ -548,4 +549,5 @@ import LeanPoo.Challenge.Oracle
 import LeanPoo.FFI.BitmaskInvalidation
 import LeanPoo.FFI.QuintExports
 import LeanPoo.FFI.BusinessExports
+import LeanPoo.FFI.EvolutionExports
 import LeanPoo.FFI.Exports

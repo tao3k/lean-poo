@@ -88,6 +88,7 @@ check-business:
         Tests.ChallengeHyperproperty \
         Tests.EvolutionGraph \
         Tests.EvolutionOverlayBridge \
+        Tests.EvolutionFrontierAndFFI \
         Tests.ChallengeReplay \
         Tests.ChallengeSurfaceAndJson
     just check-business-examples

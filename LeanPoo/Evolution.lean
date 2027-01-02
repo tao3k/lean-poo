@@ -20,9 +20,13 @@
     `admitOverlayEdge`) with kernel non-bypassability proofs.
   - `LeanPoo.Evolution.JsonCodec`: pure open JSON decoders for steps, C4 overlay
     probes, and complete `EvolutionGraph` payloads.
+  - `LeanPoo.Evolution.Frontier`: join-semilattice branch recombination
+    (`GenerationFloor.join`, `admitCrossoverEdge`) and fail-closed certified
+    multi-axis Pareto frontier (`certifiedParetoFrontier`).
 -/
 
 import LeanPoo.Evolution.Ratchet
 import LeanPoo.Evolution.Graph
 import LeanPoo.Evolution.OverlayBridge
 import LeanPoo.Evolution.JsonCodec
+import LeanPoo.Evolution.Frontier
