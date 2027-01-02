@@ -547,6 +547,7 @@ import LeanPoo.Evolution.MixinEvolution
 import LeanPoo.Evolution.MixinReconciliation
 import LeanPoo.Evolution.AdaptiveSpecialization
 import LeanPoo.Evolution.CertificateTransfer
+import LeanPoo.Evolution.CrossGenerationClosure
 import LeanPoo.Evolution
 import LeanPoo.Challenge.Contract
 import LeanPoo.Challenge.Hyperproperty
@@ -581,6 +582,7 @@ import LeanPoo.FFI.MixinEvolutionExports
 import LeanPoo.FFI.MixinReconciliationExports
 import LeanPoo.FFI.AdaptiveSpecializationExports
 import LeanPoo.FFI.CertificateTransferExports
+import LeanPoo.FFI.CrossGenerationClosureExports
 import LeanPoo.FFI.EvolutionExports
 import LeanPoo.FFI.EvolutionCheckpointExports
 import LeanPoo.FFI.Exports

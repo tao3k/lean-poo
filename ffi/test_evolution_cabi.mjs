@@ -1377,6 +1377,180 @@ try {
   assert.deepEqual(ctOk.verdict.reprovedObligations, ["mixin-mig"]);
   assert.equal(ctOk.verdict.nextLedger.length, 3);
 
+  // 34th C11/Bun FFI: Atomic Cross-Generation Transition Certifier
+  const cgCapExt = {
+    "requiredSlots+": ["reasoner-a"],
+    slotSpecs: {
+      "reasoner-a": {
+        whenToUse: "Enable primary deductive reasoner on state transitions.",
+        mandatoryTriggers: ["state-transition"],
+        requiredObligations: ["record-lineage"],
+        entrypoints: ["LeanPoo.Evolution"],
+        minimalTemplate: {
+          mode: "enabled",
+          rationale: "<why reasoner-a is needed>",
+          targetHazards: ["<hazard>"],
+          providedObligations: ["record-lineage"],
+        },
+        hardChecksEnforced: ["no-omitted-slot"],
+      },
+    },
+  };
+  const cgBaseCatalog = [
+    {
+      baseId: "base-alpha",
+      description: "Generic base prototype",
+      prototype: {
+        $sealed: ["atomicCommit"],
+        atomicCommit: true,
+        "activeInvariants+": ["alpha-core"],
+      },
+    },
+  ];
+  const cgMixinCatalog = [
+    {
+      mixinId: "mixin-ni",
+      description: "Non-interference mixin",
+      whenToAdopt: "Domain isolation",
+      mandatoryTriggers: ["domain-isolation"],
+      requiredSlots: ["securityLattice"],
+      reasoningPrompts: ["Name the lattice."],
+      guideTemplate: {
+        mode: "adopted",
+        reasoning: "<why non-interference is needed>",
+        boundSlots: { securityLattice: "<lattice>" },
+      },
+      prototype: { "activeInvariants+": ["ni-preserved"] },
+    },
+    {
+      mixinId: "mixin-mig",
+      description: "Migration witness mixin",
+      whenToAdopt: "Schema upgrade",
+      mandatoryTriggers: ["schema-upgrade"],
+      requiredSlots: ["migrationWitness"],
+      reasoningPrompts: ["Provide upgrade witness."],
+      guideTemplate: {
+        mode: "adopted",
+        reasoning: "<why migration witness is needed>",
+        boundSlots: { migrationWitness: "<witness>" },
+      },
+      prototype: { "activeInvariants+": ["mig-witness"] },
+    },
+  ];
+  const cgNiV1 = {
+    mode: "adopted",
+    reasoning: "Domain isolation active with lattice L0.",
+    boundSlots: { securityLattice: "L0" },
+  };
+  const cgMigV2 = {
+    mode: "adopted",
+    reasoning: "Schema upgrade witness W2 verified.",
+    boundSlots: { migrationWitness: "W2" },
+  };
+  const cgBaseReq = {
+    builtInCapabilitySlots: ["reasoner-a"],
+    builtInCapabilityExtensions: [cgCapExt],
+    baseCatalog: cgBaseCatalog,
+    mixinCatalog: cgMixinCatalog,
+    prior: {
+      generation: 1,
+      inheritedBases: ["base-alpha"],
+      adoptedMixins: ["mixin-ni"],
+      mergedPrototype: { activeInvariants: ["alpha-core", "ni-preserved"] },
+    },
+    priorBindings: { "mixin-ni": cgNiV1 },
+    priorLedger: [
+      {
+        obligationId: "base-alpha",
+        kind: "base",
+        bindingDigest: "sha256:alpha-v1",
+        theoremRef: "Proj.Alpha.v1",
+        kernelHash: "lean4:k1",
+      },
+      {
+        obligationId: "mixin-ni",
+        kind: "mixin",
+        bindingDigest: "sha256:ni-v1",
+        theoremRef: "Proj.Ni.v1",
+        kernelHash: "lean4:k1",
+      },
+    ],
+    proposal: {
+      projectId: "cross-gen-cabi",
+      capabilityExtensions: [],
+      capabilityDecisions: {
+        "reasoner-a": {
+          mode: "enabled",
+          rationale: "Enabled reasoner with full lineage tracking.",
+          targetHazards: ["floor-weakening"],
+          providedObligations: ["record-lineage"],
+        },
+      },
+      selectedBases: ["base-alpha"],
+      observedTriggers: ["state-transition", "domain-isolation", "schema-upgrade"],
+      verifiedTheorems: [],
+      mixinDecisions: { "mixin-ni": cgNiV1, "mixin-mig": cgMigV2 },
+      specialization: { "activeInvariants+": ["spec-v2"] },
+      soundnessExtensions: [],
+      soundnessClaim: {
+        targetId: "cross-gen-cabi",
+        premiseWitnessCount: 2,
+        uninhabitedPremises: [],
+        mutantRefutationCount: 2,
+        hostDifferentialMismatches: 0,
+        providedWitnessClasses: [],
+      },
+      baseTriggerCoverage: [{ baseId: "base-alpha", coveredTriggers: ["state-transition"] }],
+      specializedCoverages: [],
+    },
+    bindingDigests: {
+      "base-alpha": "sha256:alpha-v1",
+      "mixin-ni": "sha256:ni-v1",
+      "mixin-mig": "sha256:mig-v2",
+    },
+    reproofReceipts: [
+      {
+        obligationId: "mixin-mig",
+        kind: "mixin",
+        bindingDigest: "sha256:mig-v2",
+        theoremRef: "Proj.Mig.v2",
+        kernelHash: "lean4:k2",
+        soundnessAdmitted: true,
+      },
+    ],
+  };
+
+  // (a) Built-in slot override fails closed atomically
+  const cgcOverride = ffi.evolutionCertifyGenerationTransition({
+    ...cgBaseReq,
+    proposal: {
+      ...cgBaseReq.proposal,
+      capabilityExtensions: [{ slotSpecs: { "reasoner-a": {} } }],
+    },
+  });
+  assert.equal(cgcOverride.ok, true);
+  assert.equal(cgcOverride.certified, false);
+  assert.equal(cgcOverride.verdict.status, "rejected-builtin-slot-override");
+  assert.equal(cgcOverride.verdict.nextLedger.length, 0);
+
+  // (b) Missing reproof on kernel-computed newlyRequired mixin-mig fails closed
+  const cgcMissing = ffi.evolutionCertifyGenerationTransition({
+    ...cgBaseReq,
+    reproofReceipts: [],
+  });
+  assert.equal(cgcMissing.ok, true);
+  assert.equal(cgcMissing.certified, false);
+  assert.equal(cgcMissing.verdict.status, "rejected-certificate-transfer");
+  assert.equal(cgcMissing.verdict.nextLedger.length, 0);
+
+  // (c) Full atomic Gen 1 -> Gen 2 closure succeeds with 3 certified nextLedger entries
+  const cgcOk = ffi.evolutionCertifyGenerationTransition(cgBaseReq);
+  assert.equal(cgcOk.ok, true);
+  assert.equal(cgcOk.certified, true);
+  assert.equal(cgcOk.verdict.status, "certified");
+  assert.equal(cgcOk.verdict.nextState.generation, 2);
+  assert.equal(cgcOk.verdict.nextLedger.length, 3);
+
   console.log("BUN_FFI_EVOLUTION_CABI_OK");
 } finally {
   ffi.close();

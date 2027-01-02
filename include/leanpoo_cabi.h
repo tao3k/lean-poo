@@ -145,6 +145,10 @@ char *leanpoo_cabi_evolution_evaluate_adaptive_scope(const char *req_json);
    (`LeanPoo.Evolution.CertificateTransfer`). */
 char *leanpoo_cabi_evolution_evaluate_certificate_transfer(const char *req_json);
 
+/* Indivisible Atomic Cross-Generation Transition Certifier
+   (`LeanPoo.Evolution.CrossGenerationClosure`). */
+char *leanpoo_cabi_evolution_certify_generation_transition(const char *req_json);
+
 #ifdef __cplusplus
 }
 #endif
