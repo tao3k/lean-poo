@@ -524,8 +524,10 @@ import LeanPoo.Business.ProtocolConcurrency
 import LeanPoo.Business.TieredDispatch
 import LeanPoo.Business.SpinlockSafepoint
 import LeanPoo.Challenge.Contract
+import LeanPoo.Challenge.Hyperproperty
 import LeanPoo.Challenge.SurfaceModel
 import LeanPoo.Challenge.Refutation
+import LeanPoo.Challenge.Extensions
 import LeanPoo.Challenge.Audit
 import LeanPoo.Challenge.Quantitative
 import LeanPoo.Challenge.Concurrency

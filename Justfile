@@ -56,7 +56,9 @@ check-business:
         LeanPoo.Business.TieredDispatch \
         LeanPoo.Business.SpinlockSafepoint \
         LeanPoo.Challenge.Contract \
+        LeanPoo.Challenge.Hyperproperty \
         LeanPoo.Challenge.Refutation \
+        LeanPoo.Challenge.Extensions \
         LeanPoo.Challenge.Audit \
         LeanPoo.Challenge.Synthesis \
         LeanPoo.Challenge.Oracle \
@@ -75,6 +77,7 @@ check-business:
         Tests.ChallengeConcurrencyAndPareto \
         Tests.ChallengeProtocolConcurrency \
         Tests.ChallengeDispatchAndSafepoint \
+        Tests.ChallengeHyperproperty \
         Tests.ChallengeSurfaceAndJson
     just check-business-examples
 

@@ -26,6 +26,7 @@
 -/
 
 import LeanPoo.Challenge.Contract
+import LeanPoo.Challenge.Hyperproperty
 import LeanPoo.Challenge.Synthesis
 import LeanPoo.Challenge.SurfaceModel
 import LeanPoo.Challenge.Strengthening
@@ -302,6 +303,7 @@ structure Target where
   interleavingProbes : List InterleavingProbe := []
   migrationProbes : List StateMigrationProbe := []
   isomorphicProbes : List IsomorphicProbe := []
+  nonInterferenceProbes : List Hyperproperty.NonInterferenceProbe := []
   metadata : Json := Json.mkObj []
 
 /-! ## 2. Refutation & Self-Challenge Evaluators -/
