@@ -159,16 +159,19 @@ theorem registerPrototypeE_preserves_sealed
                   · exact hMem
       | null | bool _ | num _ | str _ | arr _ => cases hOk
 
-/-- Deterministic, lossless structural reflection over a `PrototypeRegistry`
-exposing sealed vs. mutable surfaces to external reasoning engines. -/
+/-- Deterministic, canonical (lexicographically sorted), lossless structural
+reflection over a `PrototypeRegistry` exposing sealed vs. mutable surfaces to
+external reasoning engines. Canonical ordering guarantees invariance under JSON
+object-key roundtrips regardless of prototype registration order. -/
 def registrySummaryJson (reg : PrototypeRegistry) : Json :=
-  let allNames := reg.prototypeNames
+  let allNames := reg.prototypeNames.mergeSort (· ≤ ·)
+  let sealedNames := reg.sealedPrototypes.mergeSort (· ≤ ·)
   let mutableNames := allNames.filter fun n => !reg.isSealed n
   Json.mkObj
     [ ("entryCount", Lean.toJson allNames.length),
-      ("sealedCount", Lean.toJson reg.sealedPrototypes.length),
+      ("sealedCount", Lean.toJson sealedNames.length),
       ("mutableCount", Lean.toJson mutableNames.length),
-      ("sealedPrototypes", .arr (reg.sealedPrototypes.map Json.str).toArray),
+      ("sealedPrototypes", .arr (sealedNames.map Json.str).toArray),
       ("mutablePrototypes", .arr (mutableNames.map Json.str).toArray),
       ("allPrototypes", .arr (allNames.map Json.str).toArray) ]
 

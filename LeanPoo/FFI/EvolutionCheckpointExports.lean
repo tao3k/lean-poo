@@ -11,10 +11,12 @@
   - `leanpoo_ffi_evolution_checkpoint` (21st evolution C11 symbol: `"create"`,
     `"verify"`, and `"replay"` actions over `"leanpoo.evolution-checkpoint.v1"`).
   - `leanpoo_ffi_evolution_diff_checkpoints` (22nd evolution C11 symbol)
-  - `leanpoo_ffi_evolution_reconcile_checkpoints` (23rd evolution C11 symbol).
+  - `leanpoo_ffi_evolution_reconcile_checkpoints` (23rd evolution C11 symbol)
+  - `leanpoo_ffi_evolution_evaluate_release_gate` (24th evolution C11 symbol)
+  - `leanpoo_ffi_evolution_reconcile_and_gate` (25th evolution C11 symbol).
 -/
 
-import LeanPoo.Evolution.Reconciliation
+import LeanPoo.Evolution.ReleaseGate
 
 namespace LeanPoo.FFI
 
@@ -177,6 +179,65 @@ def evolutionReconcileCheckpointsJson (req : Json) : Json :=
           ("kernelDigest", .str cpMerged.kernelDigest),
           ("checkpoint", cpMerged.toJson) ]
 
+/-- Proved release-gate evaluation over a verified `EvolutionCheckpoint` and
+optional baseline checkpoint (`"leanpoo.release-verdict.v1"`). -/
+@[export leanpoo_ffi_evolution_evaluate_release_gate_json]
+def evolutionEvaluateReleaseGateJson (req : Json) : Json :=
+  let parsed : Except String ReleaseVerdict := do
+    let policyJson ← cpReqFieldE req "policy" "evolution.evaluate_release_gate"
+    let cpJson ← cpReqFieldE req "checkpoint" "evolution.evaluate_release_gate"
+    let ctx ← cpOptStrE req "context" "evolution.evaluate_release_gate" "evolution-release-gate"
+    let policy ← decodeReleasePolicyE policyJson "evolution.evaluate_release_gate.policy"
+    let cp ← decodeEvolutionCheckpointE cpJson "evolution.evaluate_release_gate.checkpoint"
+    let baseline? ←
+      match req.getObjVal? "baseline" with
+      | .error _ => .ok none
+      | .ok .null => .ok none
+      | .ok bJson => do
+          let b ← decodeEvolutionCheckpointE bJson "evolution.evaluate_release_gate.baseline"
+          .ok (some b)
+    evaluateReleaseGateE policy cp baseline? ctx
+  match parsed with
+  | .error e => cpFfiErrJson e
+  | .ok v =>
+      cpFfiOkJson
+        [ ("admitted", .bool v.admitted),
+          ("checkpointDigest", .str v.checkpointDigest),
+          ("kernelDigest", .str v.kernelDigest),
+          ("verdict", v.toJson) ]
+
+/-- Atomic multi-branch checkpoint reconciliation + proved release-gate
+evaluation in one stateless call. -/
+@[export leanpoo_ffi_evolution_reconcile_and_gate_json]
+def evolutionReconcileAndGateJson (req : Json) : Json :=
+  let parsed : Except String (EvolutionCheckpoint × ReleaseVerdict) := do
+    let policyJson ← cpReqFieldE req "policy" "evolution.reconcile_and_gate"
+    let leftJson ← cpReqFieldE req "left" "evolution.reconcile_and_gate"
+    let rightJson ← cpReqFieldE req "right" "evolution.reconcile_and_gate"
+    let mergedId ← cpReqStrE req "mergedCheckpointId" "evolution.reconcile_and_gate"
+    let mergedSess ← cpReqStrE req "mergedSessionId" "evolution.reconcile_and_gate"
+    let ctx ← cpOptStrE req "context" "evolution.reconcile_and_gate" "evolution-reconcile-and-gate"
+    let policy ← decodeReleasePolicyE policyJson "evolution.reconcile_and_gate.policy"
+    let cpA ← decodeEvolutionCheckpointE leftJson "evolution.reconcile_and_gate.left"
+    let cpB ← decodeEvolutionCheckpointE rightJson "evolution.reconcile_and_gate.right"
+    let baseline? ←
+      match req.getObjVal? "baseline" with
+      | .error _ => .ok none
+      | .ok .null => .ok none
+      | .ok bJson => do
+          let b ← decodeEvolutionCheckpointE bJson "evolution.reconcile_and_gate.baseline"
+          .ok (some b)
+    reconcileAndGateE policy cpA cpB mergedId mergedSess baseline? ctx
+  match parsed with
+  | .error e => cpFfiErrJson e
+  | .ok (cpMerged, v) =>
+      cpFfiOkJson
+        [ ("admitted", .bool v.admitted),
+          ("checkpointDigest", .str cpMerged.checkpointDigest),
+          ("kernelDigest", .str cpMerged.kernelDigest),
+          ("checkpoint", cpMerged.toJson),
+          ("verdict", v.toJson) ]
+
 /-! ## UTF-8 Boundary Adapters for C11 String-ABI Callers -/
 
 @[export leanpoo_ffi_evolution_verify_trajectory_replay]
@@ -202,5 +263,17 @@ def exportEvolutionReconcileCheckpoints (reqJson : String) : String :=
   match Json.parse reqJson with
   | .error e => (cpFfiErrJson e).compress
   | .ok req => (evolutionReconcileCheckpointsJson req).compress
+
+@[export leanpoo_ffi_evolution_evaluate_release_gate]
+def exportEvolutionEvaluateReleaseGate (reqJson : String) : String :=
+  match Json.parse reqJson with
+  | .error e => (cpFfiErrJson e).compress
+  | .ok req => (evolutionEvaluateReleaseGateJson req).compress
+
+@[export leanpoo_ffi_evolution_reconcile_and_gate]
+def exportEvolutionReconcileAndGate (reqJson : String) : String :=
+  match Json.parse reqJson with
+  | .error e => (cpFfiErrJson e).compress
+  | .ok req => (evolutionReconcileAndGateJson req).compress
 
 end LeanPoo.FFI

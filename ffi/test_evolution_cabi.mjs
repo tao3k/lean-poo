@@ -788,6 +788,62 @@ try {
   });
   assert.equal(cpReconcileConflict.ok, false);
 
+  // 10. Proved Release Gate & Atomic Reconcile-and-Gate (24th & 25th C11 exports)
+  const gatePass = ffi.evolutionEvaluateReleaseGate({
+    policy: {
+      schema: "leanpoo.release-policy.v1",
+      expectedKernelDigest: cpCreate.kernelDigest,
+      minNodeCount: 1,
+      minEdgeCount: 0,
+      requiredSealedPrototypes: ["base-policy", "cp-replayed-proto", "cp-sibling-proto"],
+      requireNonRegression: true,
+    },
+    checkpoint: cpReconciled.checkpoint,
+    baseline: cpCreate.checkpoint,
+  });
+  assert.equal(gatePass.ok, true);
+  assert.equal(gatePass.admitted, true);
+  assert.equal(gatePass.verdict.schema, "leanpoo.release-verdict.v1");
+  assert.deepEqual(gatePass.verdict.violations, []);
+  assert.equal(gatePass.verdict.baselineDiff.refines, true);
+
+  // Policy violation: missing required sealed prototype -> admitted = false with explicit violation
+  const gateDenied = ffi.evolutionEvaluateReleaseGate({
+    policy: {
+      schema: "leanpoo.release-policy.v1",
+      expectedKernelDigest: cpCreate.kernelDigest,
+      minNodeCount: 1,
+      requiredSealedPrototypes: ["base-policy", "unregistered-required-proto"],
+      requireNonRegression: true,
+    },
+    checkpoint: cpReconciled.checkpoint,
+    baseline: cpCreate.checkpoint,
+  });
+  assert.equal(gateDenied.ok, true);
+  assert.equal(gateDenied.admitted, false);
+  assert.equal(gateDenied.verdict.violations.length, 1);
+
+  // Atomic reconcile + gate in one stateless call
+  const atomicGate = ffi.evolutionReconcileAndGate({
+    policy: {
+      schema: "leanpoo.release-policy.v1",
+      expectedKernelDigest: cpCreate.kernelDigest,
+      minNodeCount: 1,
+      requiredSealedPrototypes: ["base-policy", "cp-replayed-proto", "cp-sibling-proto"],
+      requireNonRegression: true,
+    },
+    left: cpReplay.checkpoint,
+    right: cpBranchB.checkpoint,
+    mergedCheckpointId: "bun-cp-atomic-gated",
+    mergedSessionId: "bun-sess-atomic-gated",
+    baseline: cpCreate.checkpoint,
+  });
+  assert.equal(atomicGate.ok, true);
+  assert.equal(atomicGate.admitted, true);
+  assert.equal(atomicGate.kernelDigest, cpCreate.kernelDigest);
+  assert.equal(atomicGate.verdict.schema, "leanpoo.release-verdict.v1");
+  assert.equal(atomicGate.checkpoint.schema, "leanpoo.evolution-checkpoint.v1");
+
   console.log("BUN_FFI_EVOLUTION_CABI_OK");
 } finally {
   ffi.close();

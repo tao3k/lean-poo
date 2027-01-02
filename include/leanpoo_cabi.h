@@ -108,14 +108,17 @@ char *leanpoo_cabi_evolution_reasoning_context(const char *req_json);
  * (`LeanPoo.Evolution.ReasoningProtocol`). */
 char *leanpoo_cabi_evolution_apply_reasoning_proposal(const char *req_json);
 
-/* Open Multi-Proposal Transactional Sessions, Checkpoints & Reconciliation
- * (`LeanPoo.Evolution.Transaction`, `LeanPoo.Evolution.Checkpoint`,
- * `LeanPoo.Evolution.Reconciliation`). */
+/* Open Multi-Proposal Transactional Sessions, Checkpoints, Reconciliation &
+ * Proved Release Gates (`LeanPoo.Evolution.Transaction`,
+ * `LeanPoo.Evolution.Checkpoint`, `LeanPoo.Evolution.Reconciliation`,
+ * `LeanPoo.Evolution.ReleaseGate`). */
 char *leanpoo_cabi_evolution_apply_proposal_batch(const char *req_json);
 char *leanpoo_cabi_evolution_verify_trajectory_replay(const char *req_json);
 char *leanpoo_cabi_evolution_checkpoint(const char *req_json);
 char *leanpoo_cabi_evolution_diff_checkpoints(const char *req_json);
 char *leanpoo_cabi_evolution_reconcile_checkpoints(const char *req_json);
+char *leanpoo_cabi_evolution_evaluate_release_gate(const char *req_json);
+char *leanpoo_cabi_evolution_reconcile_and_gate(const char *req_json);
 
 #ifdef __cplusplus
 }

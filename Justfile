@@ -113,6 +113,7 @@ check-business:
         Tests.EvolutionTransaction \
         Tests.EvolutionCheckpoint \
         Tests.EvolutionReconciliation \
+        Tests.EvolutionReleaseGate \
         Tests.ChallengeReplay \
         Tests.ChallengeJsonHyperReplay \
         Tests.ChallengeSurfaceAndJson

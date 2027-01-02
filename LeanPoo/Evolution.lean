@@ -61,6 +61,11 @@
     multi-branch federated reconciliation (`reconcileRegistriesE`,
     `reconcileGraphsE`, `reconcileCheckpointsE`) with constructive joint
     refinement theorems.
+  - `LeanPoo.Evolution.ReleaseGate`: proved declarative release-gate decision
+    policy (`"leanpoo.release-policy.v1"`, `"leanpoo.release-verdict.v1"`,
+    `evaluateReleaseGateE`, `reconcileAndGateE`) with constructive Lean 4
+    soundness, kernel-pinning, seal-enforcement, and baseline non-regression
+    theorems.
 -/
 
 import LeanPoo.Evolution.Ratchet
@@ -77,3 +82,4 @@ import LeanPoo.Evolution.ReasoningProtocol
 import LeanPoo.Evolution.Transaction
 import LeanPoo.Evolution.Checkpoint
 import LeanPoo.Evolution.Reconciliation
+import LeanPoo.Evolution.ReleaseGate
