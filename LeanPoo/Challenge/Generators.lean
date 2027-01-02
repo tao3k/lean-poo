@@ -415,6 +415,107 @@ def checkBitmaskGuard (spec : BitmaskGuardSpec) : List GeneratorFinding :=
        detail := s!"handler '{spec.handlerName}' ({spec.family}) does not reject unknown flag bits fail-closed"
        hint := "reject any bit outside the allowed mask with an explicit error" }]
 
+theorem checkBitmaskGuard_catches_unchecked
+    (spec : BitmaskGuardSpec) (hUnchecked : spec.rejectsUnknownBits = false) :
+    checkBitmaskGuard spec ≠ [] := by
+  unfold checkBitmaskGuard
+  simp [hUnchecked]
+
+/-! ## 3b. Generic Narrowing-Cast Bounds Guard Algebra -/
+
+/-- Abstract audit of a handler that narrows a wide integer parameter (e.g.
+64-bit `long` -> 32-bit `int`): without an explicit range check before the
+narrowing cast, upper bits silently truncate and alias valid low values. -/
+structure NarrowingGuardSpec where
+  family : String
+  filePath : String := "<host>"
+  line : Nat := 0
+  handlerName : String
+  paramName : String
+  hasNarrowingCast : Bool
+  hasBoundsCheck : Bool
+  deriving DecidableEq, Repr
+
+def checkNarrowingGuard (spec : NarrowingGuardSpec) : List GeneratorFinding :=
+  if spec.hasNarrowingCast && !spec.hasBoundsCheck then
+    [{ generator := "narrowing-guard"
+       severity := "P1"
+       filePath := spec.filePath
+       line := spec.line
+       symbol := spec.handlerName
+       kind := "unbounded-narrowing-cast"
+       detail := s!"handler '{spec.handlerName}' ({spec.family}) narrows '{spec.paramName}' without checking target integer bounds first"
+       hint := s!"validate '{spec.paramName}' is within target bounds before narrowing" }]
+  else []
+
+theorem checkNarrowingGuard_catches_unbounded_narrowing
+    (spec : NarrowingGuardSpec)
+    (hCast : spec.hasNarrowingCast = true)
+    (hNoCheck : spec.hasBoundsCheck = false) :
+    checkNarrowingGuard spec ≠ [] := by
+  unfold checkNarrowingGuard
+  simp [hCast, hNoCheck]
+
+/-! ## 3c. Generic Cross-Layer Symbol Parity Algebra -/
+
+/-- Abstract contract verifying that every symbol referenced by a caller layer
+is defined by the corresponding callee layer. -/
+structure SymbolParitySpec where
+  family : String
+  callerLabel : String
+  calleeLabel : String
+  callerSymbols : List String
+  calleeSymbols : List String
+  deriving DecidableEq, Repr
+
+def checkSymbolParity (spec : SymbolParitySpec) : List GeneratorFinding :=
+  spec.callerSymbols.filterMap fun sym =>
+    if spec.calleeSymbols.contains sym then none
+    else
+      some
+        { generator := "symbol-parity"
+          severity := "P0"
+          filePath := spec.callerLabel
+          line := 0
+          symbol := sym
+          kind := "missing-callee-symbol"
+          detail := s!"caller '{spec.callerLabel}' references '{sym}' ({spec.family}), which is not defined in '{spec.calleeLabel}'"
+          hint := s!"define '{sym}' in '{spec.calleeLabel}' or remove the dangling reference" }
+
+theorem checkSymbolParity_catches_missing_symbol
+    (spec : SymbolParitySpec) (sym : String)
+    (hCaller : sym ∈ spec.callerSymbols)
+    (hMissing : spec.calleeSymbols.contains sym = false) :
+    checkSymbolParity spec ≠ [] := by
+  intro hNil
+  unfold checkSymbolParity at hNil
+  have hIn :
+      ({ generator := "symbol-parity"
+         severity := "P0"
+         filePath := spec.callerLabel
+         line := 0
+         symbol := sym
+         kind := "missing-callee-symbol"
+         detail := s!"caller '{spec.callerLabel}' references '{sym}' ({spec.family}), which is not defined in '{spec.calleeLabel}'"
+         hint := s!"define '{sym}' in '{spec.calleeLabel}' or remove the dangling reference" } : GeneratorFinding)
+      ∈ spec.callerSymbols.filterMap
+          (fun s =>
+            if spec.calleeSymbols.contains s then none
+            else
+              some
+                { generator := "symbol-parity"
+                  severity := "P0"
+                  filePath := spec.callerLabel
+                  line := 0
+                  symbol := s
+                  kind := "missing-callee-symbol"
+                  detail := s!"caller '{spec.callerLabel}' references '{s}' ({spec.family}), which is not defined in '{spec.calleeLabel}'"
+                  hint := s!"define '{s}' in '{spec.calleeLabel}' or remove the dangling reference" }) := by
+    refine List.mem_filterMap.mpr ⟨sym, hCaller, ?_⟩
+    simp only [hMissing, Bool.false_eq_true, ite_false]
+  rw [hNil] at hIn
+  cases hIn
+
 def checkFieldMaskParity (spec : FieldMaskParitySpec) : List GeneratorFinding :=
   if spec.fieldPopulated && !spec.maskBitSet then
     [{ generator := "field-mask-parity"
