@@ -29,6 +29,9 @@ import LeanPoo.Challenge.Contract
 import LeanPoo.Challenge.Hyperproperty
 import LeanPoo.Challenge.Synthesis
 import LeanPoo.Challenge.SurfaceModel
+import LeanPoo.Challenge.StructuralProbe
+import LeanPoo.Challenge.Generators
+import LeanPoo.Challenge.ExecBridge
 import LeanPoo.Challenge.Strengthening
 import LeanPoo.Business.Projection
 import LeanPoo.Verification.ConformanceModel
@@ -304,6 +307,10 @@ structure Target where
   migrationProbes : List StateMigrationProbe := []
   isomorphicProbes : List IsomorphicProbe := []
   nonInterferenceProbes : List Hyperproperty.NonInterferenceProbe := []
+  structuredSurfaceProbes : List Structural.StructuredSurfaceProbe := []
+  dispatchTableProbes : List Structural.DispatchTableProbe := []
+  challengeGenerators : List Generators.ChallengeGenerator := []
+  differentialExecProbes : List ExecBridge.DifferentialExecProbe := []
   metadata : Json := Json.mkObj []
 
 /-! ## 2. Refutation & Self-Challenge Evaluators -/

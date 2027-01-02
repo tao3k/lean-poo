@@ -57,6 +57,10 @@ check-business:
         LeanPoo.Business.SpinlockSafepoint \
         LeanPoo.Challenge.Contract \
         LeanPoo.Challenge.Hyperproperty \
+        LeanPoo.Challenge.StateMachine \
+        LeanPoo.Challenge.StructuralProbe \
+        LeanPoo.Challenge.Generators \
+        LeanPoo.Challenge.ExecBridge \
         LeanPoo.Challenge.Refutation \
         LeanPoo.Challenge.Extensions \
         LeanPoo.Challenge.Audit \
@@ -78,6 +82,7 @@ check-business:
         Tests.ChallengeProtocolConcurrency \
         Tests.ChallengeDispatchAndSafepoint \
         Tests.ChallengeHyperproperty \
+        Tests.ChallengeStructuralAndExec \
         Tests.ChallengeSurfaceAndJson
     just check-business-examples
 

@@ -526,7 +526,11 @@ import LeanPoo.Business.SpinlockSafepoint
 import LeanPoo.Challenge.Contract
 import LeanPoo.Challenge.Hyperproperty
 import LeanPoo.Challenge.SurfaceModel
+import LeanPoo.Challenge.StructuralProbe
+import LeanPoo.Challenge.Generators
+import LeanPoo.Challenge.ExecBridge
 import LeanPoo.Challenge.Refutation
+import LeanPoo.Challenge.StateMachine
 import LeanPoo.Challenge.Extensions
 import LeanPoo.Challenge.Audit
 import LeanPoo.Challenge.Quantitative

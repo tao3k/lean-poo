@@ -329,4 +329,93 @@ def refine2 {α β Result : Type} [C4Dispatch α] [C4Dispatch β]
           index := super.generic.index.prepend (on2 first second) (.always (.refine transform))
           cache := {} } }
 
+/-! ## Kernel Reduction Lemmas & Tactic for `MOP.Generic` Dispatch
+
+Centralizes the standard `MethodIndex.lookup` / `MethodIndex.alter` reduction
+lemmas and a reusable `eval_mop_generic` tactic so downstream formal models do
+not duplicate private MOP reduction boilerplate. -/
+
+theorem MethodIndex.lookup_node_nil {M : Type}
+    (v : List M) (cs : List (Specializer × MethodIndex M)) :
+    (MethodIndex.node v cs).lookup [] = v := by
+  unfold MethodIndex.lookup; rfl
+
+theorem MethodIndex.lookup_node_cons {M : Type}
+    (v : List M) (cs : List (Specializer × MethodIndex M))
+    (k : Specializer) (ks : List Specializer) :
+    (MethodIndex.node v cs).lookup (k :: ks) =
+      match MethodIndex.child? cs k with
+      | some child => child.lookup ks
+      | none => [] := by
+  conv => lhs; unfold MethodIndex.lookup
+  cases MethodIndex.child? cs k <;> rfl
+
+theorem MethodIndex.alter_node_nil {M : Type}
+    (v : List M) (cs : List (Specializer × MethodIndex M))
+    (f : List M → List M) :
+    (MethodIndex.node v cs).alter [] f = .node (f v) cs := by
+  unfold MethodIndex.alter; rfl
+
+theorem MethodIndex.alter_node_cons {M : Type}
+    (v : List M) (cs : List (Specializer × MethodIndex M))
+    (k : Specializer) (ks : List Specializer) (f : List M → List M) :
+    (MethodIndex.node v cs).alter (k :: ks) f =
+      let child := (MethodIndex.child? cs k).getD MethodIndex.empty
+      let updated := child.alter ks f
+      let children :=
+        if cs.any (fun entry => entry.1 == k) then
+          cs.map fun entry => if entry.1 == k then (k, updated) else entry
+        else cs ++ [(k, updated)]
+      .node v children := by
+  conv => lhs; unfold MethodIndex.alter
+
+/-- Kernel-only simplification tactic reducing `MOP.Generic.eval` over finite
+C4 single- and multiple-dispatch mixin stacks (`unary`, `binary`, `extend`,
+`primary1/2`, `primaryWhen2`, `around1/2`, `aroundAny2`, `refine1/2`) without
+`native_decide`. Pass domain-specific definitions in `[def1, def2, ...]`. -/
+syntax "eval_mop_generic" (" [" Lean.Parser.Tactic.simpLemma,* "]")? : tactic
+
+macro_rules
+  | `(tactic| eval_mop_generic) =>
+      `(tactic|
+        simp [
+          Generic.eval, Generic.extend, Generic.unary, Generic.binary,
+          Generic.combine, Generic.effective, Generic.callChain,
+          Generic.applyRefinements, Generic.Methods.prepend,
+          stackProto, Prototype.compose, Prototype.identity,
+          primary1, around1, refine1,
+          primary2, primaryWhen2, around2, aroundAny2, refine2,
+          on1, on2, onNames, onAny,
+          C4Dispatch.precedence,
+          Multimethod.candidatesFor, MethodCandidate.select_reference,
+          Multimethod.candidates_reference,
+          MethodCandidate.selected, MethodCandidate.applies, MethodCandidate.method,
+          MethodIndex.collect_reference, MethodIndex.reference,
+          MethodIndex.tuples, MethodIndex.prepend,
+          MethodIndex.empty, MethodIndex.child?,
+          MethodIndex.lookup_node_nil, MethodIndex.lookup_node_cons,
+          MethodIndex.alter_node_nil, MethodIndex.alter_node_cons,
+          BEq.beq, instBEqSpecializer.beq])
+  | `(tactic| eval_mop_generic [ $ls,* ]) =>
+      `(tactic|
+        simp [
+          $ls,*,
+          Generic.eval, Generic.extend, Generic.unary, Generic.binary,
+          Generic.combine, Generic.effective, Generic.callChain,
+          Generic.applyRefinements, Generic.Methods.prepend,
+          stackProto, Prototype.compose, Prototype.identity,
+          primary1, around1, refine1,
+          primary2, primaryWhen2, around2, aroundAny2, refine2,
+          on1, on2, onNames, onAny,
+          C4Dispatch.precedence,
+          Multimethod.candidatesFor, MethodCandidate.select_reference,
+          Multimethod.candidates_reference,
+          MethodCandidate.selected, MethodCandidate.applies, MethodCandidate.method,
+          MethodIndex.collect_reference, MethodIndex.reference,
+          MethodIndex.tuples, MethodIndex.prepend,
+          MethodIndex.empty, MethodIndex.child?,
+          MethodIndex.lookup_node_nil, MethodIndex.lookup_node_cons,
+          MethodIndex.alter_node_nil, MethodIndex.alter_node_cons,
+          BEq.beq, instBEqSpecializer.beq])
+
 end LeanPoo.Object.MOP

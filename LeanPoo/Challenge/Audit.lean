@@ -163,6 +163,26 @@ right-table entries, incomplete Cartesian coverage, or failing parity cells. -/
 def evalCrossTable (_b : Budget) (target : Target) : Verdict :=
   evalCrossTableAndMatrix target.name target.crossTableProbes target.matrixProbes
 
+/-- `structured-surface` evaluator: audits language-agnostic parsed
+`StructuredNode` surfaces against `modeledSites` and per-node invariants. -/
+def evalStructuredSurface (_b : Budget) (target : Target) : Verdict :=
+  Structural.evalStructuredSurfaceProbes target.name target.structuredSurfaceProbes
+
+/-- `dispatch-table-audit` evaluator: audits language-agnostic dispatch-table
+completeness, fail-closed defaults, and raw pass-through refusal. -/
+def evalDispatchTableAudit (_b : Budget) (target : Target) : Verdict :=
+  Structural.evalDispatchTableProbes target.name target.dispatchTableProbes
+
+/-- `challenge-generators` evaluator: runs pluggable automated bug-hunting
+generators fail-closed. -/
+def evalGeneratorsStage (_b : Budget) (target : Target) : Verdict :=
+  Generators.evalChallengeGenerators target.name target.challengeGenerators
+
+/-- `differential-exec` evaluator: audits live real-code differential execution
+receipts fail-closed (exit code 0, non-vacuous case floor, 100% oracle match). -/
+def evalDifferentialExec (_b : Budget) (target : Target) : Verdict :=
+  ExecBridge.evalDifferentialExecProbes target.name target.differentialExecProbes
+
 /-! ## 2. Audit Stages, Prototypes & Open Prototype Registry -/
 
 def quintEscalationStage : Stage Target :=
@@ -176,6 +196,18 @@ def surfaceCoverageStage : Stage Target :=
 
 def crossTableStage : Stage Target :=
   { name := "cross-table", category := "cross-table-parity", sealed := false, run := evalCrossTable }
+
+def structuredSurfaceStage : Stage Target :=
+  { name := "structured-surface", category := "structural-ast-probe", sealed := false, run := evalStructuredSurface }
+
+def dispatchTableAuditStage : Stage Target :=
+  { name := "dispatch-table-audit", category := "dispatch-completeness", sealed := false, run := evalDispatchTableAudit }
+
+def challengeGeneratorsStage : Stage Target :=
+  { name := "challenge-generators", category := "automated-bug-hunt", sealed := false, run := evalGeneratorsStage }
+
+def differentialExecStage : Stage Target :=
+  { name := "differential-exec", category := "real-code-differential", sealed := false, run := evalDifferentialExec }
 
 /-- Quint/TLC Zero-CLI multi-backend escalation prototype (reads late-bound
 `self.budget` dynamically to sync `quintConfig`). -/
@@ -193,6 +225,18 @@ def surfaceCoverage : Mixin Target := addStage surfaceCoverageStage
 
 /-- Cross-table metadata consistency & Cartesian flag-matrix parity prototype. -/
 def crossTable : Mixin Target := addStage crossTableStage
+
+/-- Language-agnostic structured AST surface & invariant audit prototype. -/
+def structuredSurface : Mixin Target := addStage structuredSurfaceStage
+
+/-- Language-agnostic dispatch-table completeness & fail-closed default prototype. -/
+def dispatchTableAudit : Mixin Target := addStage dispatchTableAuditStage
+
+/-- Automated pluggable Challenge generator prototype. -/
+def challengeGenerators : Mixin Target := addStage challengeGeneratorsStage
+
+/-- Live real-code differential execution receipt prototype. -/
+def differentialExec : Mixin Target := addStage differentialExecStage
 
 /-- Prototype mixin merging budget floors and arbitrary JSON parameters. -/
 def withBudget {Target : Type} (b : Budget) : Mixin Target :=
@@ -245,7 +289,11 @@ def builtinRegistry : PrototypeRegistry Target :=
     ("quint-escalation", quintEscalation),
     ("boundary-frontier", boundaryFrontier),
     ("surface-coverage", surfaceCoverage),
-    ("cross-table", crossTable) ]
+    ("cross-table", crossTable),
+    ("structured-surface", structuredSurface),
+    ("dispatch-table-audit", dispatchTableAudit),
+    ("challenge-generators", challengeGenerators),
+    ("differential-exec", differentialExec) ]
 
 /-- Resolve a list of prototype names against an open `PrototypeRegistry`,
 failing closed on any unknown name. -/
