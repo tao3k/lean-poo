@@ -59,6 +59,7 @@ check-business:
         LeanPoo.Business.ProtocolConcurrency \
         LeanPoo.Business.TieredDispatch \
         LeanPoo.Business.SpinlockSafepoint \
+        LeanPoo.Business.SharedBitfield \
         LeanPoo.Evolution.Ratchet \
         LeanPoo.Evolution.Graph \
         LeanPoo.Evolution.OverlayBridge \
@@ -89,6 +90,7 @@ check-business:
         LeanPoo.Challenge.Concurrency \
         LeanPoo.Challenge.ProtocolConcurrency \
         LeanPoo.Challenge.DispatchAndSafepoint \
+        LeanPoo.Challenge.JsonFieldDiscipline \
         LeanPoo.Challenge.JsonHyperReplay \
         LeanPoo.Challenge.SurfaceModel \
         LeanPoo.Challenge.JsonSchedule \
@@ -116,6 +118,7 @@ check-business:
         Tests.EvolutionReleaseGate \
         Tests.CapabilityGate \
         Tests.ChallengeReplay \
+        Tests.ChallengeJsonFieldDiscipline \
         Tests.ChallengeJsonHyperReplay \
         Tests.ChallengeSurfaceAndJson
     just check-business-examples

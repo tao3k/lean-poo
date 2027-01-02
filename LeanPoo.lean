@@ -524,6 +524,7 @@ import LeanPoo.Business.LockFreeSlot
 import LeanPoo.Business.ProtocolConcurrency
 import LeanPoo.Business.TieredDispatch
 import LeanPoo.Business.SpinlockSafepoint
+import LeanPoo.Business.SharedBitfield
 import LeanPoo.Evolution.Ratchet
 import LeanPoo.Evolution.Graph
 import LeanPoo.Evolution.OverlayBridge
@@ -553,6 +554,7 @@ import LeanPoo.Challenge.Quantitative
 import LeanPoo.Challenge.Concurrency
 import LeanPoo.Challenge.ProtocolConcurrency
 import LeanPoo.Challenge.DispatchAndSafepoint
+import LeanPoo.Challenge.JsonFieldDiscipline
 import LeanPoo.Challenge.JsonHyperReplay
 import LeanPoo.Challenge.JsonSchedule
 import LeanPoo.Challenge.Synthesis

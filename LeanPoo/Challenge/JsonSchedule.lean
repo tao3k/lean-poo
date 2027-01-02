@@ -33,6 +33,7 @@ import LeanPoo.Challenge.Concurrency
 import LeanPoo.Challenge.ProtocolConcurrency
 import LeanPoo.Challenge.DispatchAndSafepoint
 import LeanPoo.Challenge.Extensions
+import LeanPoo.Challenge.JsonFieldDiscipline
 import LeanPoo.Challenge.JsonHyperReplay
 import LeanPoo.Challenge.Quantitative
 import LeanPoo.Evolution.JsonCodec
@@ -182,7 +183,8 @@ def builtinHydrators : HydratorRegistry :=
       .ok { t with matrixProbes := t.matrixProbes ++ ps }),
     ("evolutionProbes", fun v t => do
       let ps ← LeanPoo.Evolution.decodeEvolutionProbesFieldE v "evolutionProbes"
-      .ok { t with evolutionProbes := t.evolutionProbes ++ ps }) ] ++ hyperReplayHydrators
+      .ok { t with evolutionProbes := t.evolutionProbes ++ ps }) ] ++
+  hyperReplayHydrators ++ fieldDisciplineHydrators
 
 /-- Apply every matching registered hydrator from `hydrators` to `baseTarget`,
 then attach the resolved JSON prototype into `target.metadata` so custom stages
@@ -756,9 +758,9 @@ theorem hydrateTargetWith_builtin_preserves_core
     CorePreserved baseTarget hydrated := by
   apply hydrateTargetWith_preserves_core builtinHydrators resolvedJson baseTarget hydrated _ hOk
   intro entry hMem v t t' hStep
-  simp only [builtinHydrators, hyperReplayHydrators, List.cons_append, List.nil_append,
-    List.mem_cons, List.not_mem_nil, or_false] at hMem
-  rcases hMem with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+  simp only [builtinHydrators, hyperReplayHydrators, fieldDisciplineHydrators,
+    List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at hMem
+  rcases hMem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
     (dsimp only [bind, Except.bind] at hStep;
      split at hStep
      · cases hStep
