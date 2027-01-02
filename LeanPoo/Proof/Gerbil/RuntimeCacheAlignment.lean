@@ -848,7 +848,7 @@ theorem foldDirectionMask_bit1_increasing (edges : List (Nat × Nat))
 /-!
 ## 8. Parametric template nominal preservation and `defspecializer` agreement
 
-Models the Gerbil v0.19.1 Wave 3 modernization:
+Models parametric template nominal preservation and compile-time specializers in `gerbil-poo`:
 - `support/rationaldict.ss` (`deftemplate {V} RationalDictOf`,
   `definstance rationaldict`, `RBTreeOf::template-root`, and `struct-copy`
   preservation in `rationaldict-put` / `rationaldict-remove`),
@@ -954,5 +954,117 @@ theorem specializer_compose_chain {α β γ : Type}
       fast₂ (fast₁ x) := by
   rw [specializer_agrees_on_admitted admit₁ fast₁ fallback₁ x h₁]
   exact specializer_agrees_on_admitted admit₂ fast₂ fallback₂ (fast₁ x) h₂
+
+/-!
+## 9. SMP-locked weak cache admission, continuation-free predicates & uint16 codec
+
+Models SMP-locked weak/cache registries, big-endian uint16 codecs, and continuation-free predicates in `gerbil-poo`:
+- `table/validation.ss` (`table-shape-checker`), `table/order.ss`
+  (`%table-comparer-versions`), `graph/feedback/builder.ss` (`member-builders`),
+  `number/modular.ss` (`UIntN`/`IntN`), `types/scalar-codecs.ss` (`BytesN`),
+  `mop/clos/classes.ss` & `mop/clos/objects.ss` (locked `make-hash-table-eq`/
+  `make-hash-table-eqv` registries with validation outside lock);
+- `support/io.ss` (`marshal-uint16` / `unmarshal-uint16` zero-alloc big-endian
+  two-byte codec);
+- `number/polynomial.ss` (`vector-index-right`), `types/associative.ss`
+  (`Map.` `.element?` via `hash-find`), `types/sequences.ss` (`Tuple.`), and
+  `types/combinations.ss` (`Or.` / `Union.`) continuation-free tail loops.
+-/
+
+/-- Abstract state of a locked weak admission cache (`table-shape-checker`):
+validation runs outside the lock and inserts the key only upon acceptance. -/
+def lockedAdmit {K : Type} [DecidableEq K]
+    (validate : K → Bool) (cache : List K) (k : K) : Bool × List K :=
+  if k ∈ cache then (true, cache)
+  else if validate k then (true, k :: cache)
+  else (false, cache)
+
+theorem lockedAdmit_second_call_hits_cache {K : Type} [DecidableEq K]
+    (validate : K → Bool) (cache : List K) (k : K) (hValid : validate k = true) :
+    let (_, cache₁) := lockedAdmit validate cache k
+    lockedAdmit validate cache₁ k = (true, cache₁) := by
+  by_cases hMem : k ∈ cache
+  · simp [lockedAdmit, hMem]
+  · simp [lockedAdmit, hMem, hValid]
+
+/-- Zero-alloc big-endian `uint16` encoding matching `support/io.ss` `marshal-uint16`. -/
+def encodeU16 (n : Nat) : Nat × Nat :=
+  (n / 256, n % 256)
+
+/-- Big-endian `uint16` decoding matching `support/io.ss` `unmarshal-uint16`. -/
+def decodeU16 (bytes : Nat × Nat) : Nat :=
+  bytes.2 + bytes.1 * 256
+
+theorem uint16_bigEndian_roundtrip (n : Nat) :
+    decodeU16 (encodeU16 n) = n := by
+  simp only [encodeU16, decodeU16]
+  omega
+
+/-- Continuation-free backward scan matching `number/polynomial.ss` `vector-index-right`. -/
+def vectorIndexRightLoop {α : Type} (pred : α → Bool) (xs : List α) : Nat → Option Nat
+  | 0 => none
+  | i + 1 =>
+    match xs[i]? with
+    | some v => if pred v then some i else vectorIndexRightLoop pred xs i
+    | none => vectorIndexRightLoop pred xs i
+
+/-- Direct list specification: find the largest valid index satisfying `pred`. -/
+def vectorIndexRightSpec {α : Type} (pred : α → Bool) (xs : List α) : Option Nat :=
+  (List.range xs.length).reverse.find? (fun i =>
+    match xs[i]? with
+    | some v => pred v
+    | none => false)
+
+private theorem vectorIndexRightLoop_eq_rangeReverse {α : Type} (pred : α → Bool)
+    (xs : List α) : ∀ n,
+    vectorIndexRightLoop pred xs n =
+      (List.range n).reverse.find? (fun i =>
+        match xs[i]? with
+        | some v => pred v
+        | none => false)
+  | 0 => rfl
+  | n + 1 => by
+    rw [List.range_succ, List.reverse_append, List.reverse_singleton,
+        List.singleton_append, List.find?_cons]
+    simp only [vectorIndexRightLoop]
+    cases hGet : xs[n]? with
+    | none =>
+      exact vectorIndexRightLoop_eq_rangeReverse pred xs n
+    | some v =>
+      cases hPred : pred v <;> simp [hPred, vectorIndexRightLoop_eq_rangeReverse pred xs n]
+
+theorem vectorIndexRight_matches_tail_loop {α : Type} (pred : α → Bool) (xs : List α) :
+    vectorIndexRightLoop pred xs xs.length = vectorIndexRightSpec pred xs :=
+  vectorIndexRightLoop_eq_rangeReverse pred xs xs.length
+
+/-- Continuation-free `Map.` `.element?` (`(not (hash-find (lambda (k v) (not (ok k v))) x))`)
+agrees with universal entry satisfaction `entries.all ok`. -/
+theorem mapAllEntries_eq_not_anyInvalid {K V : Type}
+    (ok : K → V → Bool) (entries : List (K × V)) :
+    (entries.find? (fun kv => !(ok kv.1 kv.2))).isNone =
+      entries.all (fun kv => ok kv.1 kv.2) := by
+  induction entries with
+  | nil => rfl
+  | cons kv rest ih =>
+    simp only [List.find?_cons, List.all_cons]
+    cases hOk : ok kv.1 kv.2
+    · simp
+    · simp [ih]
+
+/-- Continuation-free forward discriminant scan matching `Or.` `.discriminant<-`. -/
+def firstMatchIdx {α : Type} (pred : α → Bool) : List α → Nat → Option Nat
+  | [], _ => none
+  | x :: xs, i => if pred x then some i else firstMatchIdx pred xs (i + 1)
+
+theorem firstMatchIdx_none_iff_all_false {α : Type} (pred : α → Bool) (xs : List α) :
+    ∀ offset, firstMatchIdx pred xs offset = none ↔ xs.all (fun x => !pred x) = true := by
+  induction xs with
+  | nil => intro offset; simp [firstMatchIdx]
+  | cons x rest ih =>
+    intro offset
+    simp only [firstMatchIdx, List.all_cons]
+    cases hPred : pred x
+    · simp [ih (offset + 1)]
+    · simp
 
 end LeanPoo.Proof.Gerbil.RuntimeCacheAlignment

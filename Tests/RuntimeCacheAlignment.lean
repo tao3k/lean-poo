@@ -102,6 +102,21 @@ open LeanPoo.Proof.Gerbil.RuntimeCacheAlignment
   genericMapOption "Some" (· + 1) (OptionCarrier.some "IntOpt" 41) ==
     specializedMapOption "Some" (· + 1) 41
 
+-- 9b. SMP-locked weak caches, big-endian uint16 codec, and continuation-free loops
+#guard
+  let (ok1, c1) := lockedAdmit (fun n : Nat => n > 0) [] 7
+  let (ok2, c2) := lockedAdmit (fun n : Nat => n > 0) c1 7
+  let (ok3, c3) := lockedAdmit (fun n : Nat => n > 0) c2 0
+  ok1 && ok2 && !ok3 && c1 == [7] && c2 == [7] && c3 == [7] &&
+  decodeU16 (encodeU16 0) == 0 &&
+  decodeU16 (encodeU16 255) == 255 &&
+  decodeU16 (encodeU16 256) == 256 &&
+  decodeU16 (encodeU16 65535) == 65535 &&
+  vectorIndexRightLoop (· > 0) [0, 3, 0, 0] 4 == some 1 &&
+  vectorIndexRightLoop (· > 0) [0, 0, 0] 3 == none &&
+  firstMatchIdx (· == 2) [1, 2, 3] 0 == some 1 &&
+  firstMatchIdx (· == 9) [1, 2, 3] 0 == none
+
 -- 10. Axiom hygiene audit (0 sorryAx, 0 native_decide)
 #print axioms prepareSlotPopulationRoots_mem_iff
 #print axioms prepareSlotPopulationRoots_skips_stale
@@ -140,5 +155,10 @@ open LeanPoo.Proof.Gerbil.RuntimeCacheAlignment
 #print axioms mapOption_specializer_agrees
 #print axioms specializer_agrees_on_admitted
 #print axioms specializer_compose_chain
+#print axioms lockedAdmit_second_call_hits_cache
+#print axioms uint16_bigEndian_roundtrip
+#print axioms vectorIndexRight_matches_tail_loop
+#print axioms mapAllEntries_eq_not_anyInvalid
+#print axioms firstMatchIdx_none_iff_all_false
 
 end Tests.RuntimeCacheAlignment
