@@ -295,4 +295,42 @@ open LeanPoo.Proof.Gerbil.RuntimeCacheAlignment
 #print axioms singleParentConstantSlots_eq_assemble
 #print axioms cachedValidator_hit_sound
 
+-- §16 Generalized specializers, direct-style algebraic CallNext, calling conventions, and plain-chain assembly
+#guard compareSpec (.eql 0 .any) (.predicate (.prototype "Dog") ["pos"]) ["Dog", "Animal"] == -1
+#guard compareSpec (.predicate (.prototype "Dog") ["p1"]) (.predicate (.prototype "Animal") ["p1"]) ["Dog", "Animal"] == -1
+#guard compareSpec (.predicate (.prototype "Dog") ["p2", "p1"]) (.predicate (.prototype "Dog") ["p1"]) ["Dog", "Animal"] == -1
+#guard specBaseKey (.predicate (.prototype "Dog") ["pos"]) == some "Dog"
+#guard runDirectStandard (some 10) none (· + 1) 1 == ⟨11, 10, 10⟩
+#guard runDirectStandard none (some 10) (· + 1) 1 == ⟨11, 1, 1⟩
+#guard tailReplacementAllowed (fun n : Nat => if n > 0 then ["m2"] else ["m3"]) ["m2"] 5 == true
+#guard tailReplacementAllowed (fun n : Nat => if n > 0 then ["m2"] else ["m3"]) ["m2"] 0 == false
+#guard fillOptionals [10, 20] [7] == [7, 20]
+#guard resolveKeywords [("color", "black"), ("bold", "no")] [("color", "red")] == [("color", "red"), ("bold", "no")]
+#guard curriedPrefixAccept 2 (fun req tail => req ++ tail) [] [1, 2, 3, 4] == [1, 2, 3, 4]
+#guard assemblePlainChainDirect (· * 2) [[("a", 1), ("b", 2)], [("b", 5), ("c", 3)]] ==
+         assembleTwoPass (· * 2) [[("a", 1), ("b", 2)], [("b", 5), ("c", 3)]]
+#guard lookupEvidence false 2 2 7 7 "fast" "live" == "fast"
+#guard lookupEvidence true 2 2 7 7 "fast" "live" == "live"
+#guard updateProtocolEntries [("draw", 1), ("bounds", 2)] "draw" 1 == [("draw", 1), ("bounds", 2)]
+
+#print axioms specRank_strict_hierarchy
+#print axioms compareNat_antiSymmetric
+#print axioms comparePredLists_antiSymmetric
+#print axioms compareSpec_antiSymmetric
+#print axioms eql_strictly_precedes_nonEql
+#print axioms predicate_inherits_base_precedence
+#print axioms predicate_conjunction_strictly_more_specific
+#print axioms sparseBaseKey_soundness
+#print axioms nextMethodP_iff_tail_nonempty
+#print axioms directCallNext_none_preserves_args
+#print axioms directCallNext_around_replaces_core_args
+#print axioms directCallNext_primary_preserves_after_args
+#print axioms tailValidator_iff_equal_tail
+#print axioms fillOptionals_missing_uses_defaults
+#print axioms resolveKeywords_prefers_supplied
+#print axioms curriedRequired_optKw_eq_uncurried
+#print axioms plainChainSlots_eq_assemble
+#print axioms evidenceCache_hit_sound
+#print axioms protocolWarmCall_preserves_identity
+
 end Tests.RuntimeCacheAlignment

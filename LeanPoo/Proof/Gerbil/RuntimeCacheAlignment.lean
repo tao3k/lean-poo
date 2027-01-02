@@ -8,12 +8,13 @@ import LeanPoo.Proof.Gerbil.RuntimeCacheAlignment.TemplatesAndRuntime
 import LeanPoo.Proof.Gerbil.RuntimeCacheAlignment.StagedTypesAndOptics
 import LeanPoo.Proof.Gerbil.RuntimeCacheAlignment.MethodCombinationAlignment
 import LeanPoo.Proof.Gerbil.RuntimeCacheAlignment.SubjectiveAndEpochAlignment
+import LeanPoo.Proof.Gerbil.RuntimeCacheAlignment.SpecializersAndCallNextAlignment
 
 /-!
 Kernel-verified runtime cache, layout guard, dispatch, template, staged type,
 optics, and method-combination alignment models for `gerbil-poo`.
 
-Organized into six focused submodules (every module < 500 lines, `0 sorryAx`,
+Organized into seven focused submodules (every module < 500 lines, `0 sorryAx`,
 `0 native_decide`):
 - `SlotAndLayout`: slot cache-miss revocation, detached layout & weak-values
   sentinel guards, CLOS pure dispatch cache, and O(1) recursive active-set parity.
@@ -36,4 +37,10 @@ Organized into six focused submodules (every module < 500 lines, `0 sorryAx`,
   curried accepter/invoker roundtrip, single-pass CLOS short partitioning, global POO
   mutation epoch invalidation, post-body `pure-dispatch-cache` soundness, single-parent
   constant slot assembly, and revision-checked validator cache soundness.
+- `SpecializersAndCallNextAlignment`: generalized specializer rank hierarchy,
+  antisymmetry, base-order inheritance, conjunctive predicate specificity & sparse
+  base-key narrowing soundness; direct-style algebraic `CallNext` / `NextMethod?`
+  scoping & tail-equivalence validation; optional/keyword/curried-required calling
+  conventions; arbitrary-depth plain-chain single-pass slot assembly; revision-checked
+  weak descriptor evidence & warm `protocol-call` identity preservation.
 -/
