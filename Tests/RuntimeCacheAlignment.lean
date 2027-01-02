@@ -146,6 +146,23 @@ open LeanPoo.Proof.Gerbil.RuntimeCacheAlignment
   structLensGet 1 (structLensSet 1 99 [10, 20, 30]) 0 == 99 &&
   (projectRecordRow [⟨"x", "Integer", false⟩, ⟨"label", "String", true⟩] true).closed == true
 
+-- 9f. Staged StructSum isomorphism, Prism laws (including false payload), SkewLens, and match-sum
+#guard
+  let schema : String → Option (List String) := fun
+    | "Circle" => some ["radius"]
+    | "Rect" => some ["w", "h"]
+    | _ => none
+  let v : TaggedSumVal String (List Nat) := ⟨"Rect", [3, 4]⟩
+  ((structSumToObject schema v).bind (objectToStructSum schema) == some v) &&
+  ((variantPrism (Tag := String) (Payload := Bool) "Flag").preview
+    ((variantPrism "Flag").review false) == some false) &&
+  ((variantPrism (Tag := String) (Payload := Bool) "Flag").preview ⟨"Other", false⟩ == none) &&
+  checkMatchSumExhaustive ["Circle", "Rect", "Origin"] ["Origin", "Circle", "Rect"] false &&
+  !checkMatchSumExhaustive ["Circle", "Rect", "Origin"] ["Circle", "Rect"] false &&
+  checkMatchSumExhaustive ["Circle", "Rect", "Origin"] ["Circle"] true &&
+  (projectSumRow [⟨"Circle", [⟨"radius", "Integer", false⟩], true⟩,
+                  ⟨"Origin", [], true⟩]).map Prod.fst == ["Circle", "Origin"]
+
 -- 10. Axiom hygiene audit (0 sorryAx, 0 native_decide)
 #print axioms prepareSlotPopulationRoots_mem_iff
 #print axioms prepareSlotPopulationRoots_skips_stale
@@ -205,5 +222,15 @@ open LeanPoo.Proof.Gerbil.RuntimeCacheAlignment
 #print axioms structRecordLens_putGet
 #print axioms structRecordLens_putPut
 #print axioms recordRowProjection_preserves_fields_and_closure
+#print axioms structSum_object_roundtrip
+#print axioms structSum_validate_preserves_valid
+#print axioms variantPrism_review_preview
+#print axioms variantPrism_preview_review
+#print axioms prism_compose_review_preview
+#print axioms prism_compose_preview_review
+#print axioms skewLens_compose_assoc
+#print axioms skewLens_compose_id
+#print axioms matchSum_exhaustive_covers_all
+#print axioms sumRowProjection_preserves_variants
 
 end Tests.RuntimeCacheAlignment
