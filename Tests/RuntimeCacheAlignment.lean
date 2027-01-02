@@ -259,4 +259,40 @@ open LeanPoo.Proof.Gerbil.RuntimeCacheAlignment
 #print axioms preparedCombinerCache_hit_sound
 #print axioms shapeEqual_iff_eq
 
+-- §15 Subjective dispatch, delimited-control effects, orthogonal protocols, and epoch caches
+#guard subjectivePath .first "Ctx" ["Item"] == ["Ctx", "Item"]
+#guard subjectivePath .last "Ctx" ["Item"] == ["Item", "Ctx"]
+#guard firstYield [none, some 15, some 25] 0 == 15
+#guard allYield [none, some 15, some 25] == [15, 25]
+#guard firstYieldInvocations [some 15, some 25] == 1
+#guard runAbortableBefore [("b1", some 99)] ("p", 1) ["a1"] == (99, ["b1"])
+#guard nondetCombine [0, 10] [1, 2] (· + ·) == [1, 2, 11, 12]
+#guard curriedInvoker 3 (curriedAccepter 3 (fun xs => xs.foldl (· + ·) 0)) [10, 20, 12] == some 42
+#guard partitionShortSingle "around" "+"
+         [⟨"around", "a1"⟩, ⟨"+", "s1"⟩, ⟨"+", "s2"⟩] == (["a1"], ["s1", "s2"])
+#guard pureCacheUsable ⟨true, true, true, 5, true, true⟩ 5 false == false
+#guard pureCacheUsable ⟨true, true, true, 5, true, true⟩ 5 true == true
+#guard pureCacheUsable ⟨true, true, true, 5, true, true⟩ 6 true == false
+#guard pureCacheUsable ⟨true, true, false, 5, true, true⟩ 5 true == false
+#guard applyCachedValidator false 3 3 true (fun x => x + 1) (fun x => x) 42 == 42
+#guard applyCachedValidator false 3 4 true (fun x => x + 1) (fun x => x + 10) 42 == 52
+
+#print axioms subjectivePath_length
+#print axioms subjectivePriority_reverses_first_vs_last
+#print axioms subjectiveScope_withSubject_restores_and_keeps_cache
+#print axioms firstYield_eq_head_of_allYield
+#print axioms firstYield_shortCircuits_suffix
+#print axioms abortableStandard_before_skips_primary_and_after
+#print axioms nondetChoice_flatMap_sound
+#print axioms stdMonadBridge_preserves_laws
+#print axioms protocolExtension_updates_only_target
+#print axioms composeProtocols_disjoint_lookup
+#print axioms protocolSatisfied_iff_all_required_nonempty
+#print axioms curriedConvention_roundtrip
+#print axioms closPartitionShort_eq_two_passes
+#print axioms mutationEpoch_advances_on_any_edit
+#print axioms postBodyCache_hit_sound
+#print axioms singleParentConstantSlots_eq_assemble
+#print axioms cachedValidator_hit_sound
+
 end Tests.RuntimeCacheAlignment
