@@ -18,19 +18,20 @@ import LeanPoo.Verification.SpecSoundness
      or bounded model checkers) MUST receive an explicit declarative decision;
      omissions, bare booleans, unmet obligations, and triggered escapes ALWAYS
      fail closed and emit structured Data JSON `CapabilityGuide`s.
-  2. **60-70% Base Prototypes + Optional POO Mixins (`PrototypeMixin`)**:
-     Composes reusable base backbones, selective optional POO mixins with
-     `reasoningPrompts` and Scheme-POO-style `requiredSlots`, and 30-40%
-     project specialization under C4 non-weakening, emitting structured Data
-     JSON `MixinReasoningGuide`s on any gap.
+  2. **Reusable Base Prototypes + Optional POO Mixins (`PrototypeMixin`)**:
+     Composes project-determined base backbones (0, 1, or N), selective
+     optional POO mixins with `reasoningPrompts` and Scheme-POO-style
+     `requiredSlots`, and adaptive project specialization under C4
+     non-weakening, emitting structured Data JSON `MixinReasoningGuide`s on
+     any gap.
   3. **Constructive Non-Vacuity (`SpecSoundness`)**:
      Blocks vacuous universal proofs (`False -> Q`), rubber-stamp
      postconditions (`P -> True`), and compiled-host differential drift.
 
   Domain-agnostic by construction: ZERO hardcoded tool or domain names appear
-  anywhere in this module. Downstream repositories (such as
-  `DeterministicEngineering`) instantiate their concrete hard base contract
-  strictly as pure Data JSON on disk (`base-contract.json`).
+  anywhere in this module. Immutable hard constraints live inside compiled Lean
+  `self` (`BaseContractSelf`); downstream JSON prototypes may ONLY extend from
+  Slot `k+1` onward and can NEVER override or weaken built-in Slots `1..k`.
 
   Zero `sorryAx`, zero `native_decide`, zero `Lean.ofReduceBool`.
 -/
@@ -159,8 +160,8 @@ def classifyBaseContract
 1. Evaluates all required capability slots via `evaluateCapabilityGateE`
    (failing closed on bare booleans, omissions, unmet obligations, or
    triggered escape attempts).
-2. Composes 60-70% base prototypes + optional POO mixins + 30-40%
-   specialization via `composeAndEvaluateMixinsE`.
+2. Composes project-determined base prototypes + optional POO mixins +
+   adaptive specialization via `composeAndEvaluateMixinsE`.
 3. Evaluates constructive non-vacuity via `evaluateSpecSoundnessE`.
 4. Classifies all three pillars atomically via `classifyBaseContract`. -/
 def evaluateBaseContractE
@@ -258,5 +259,70 @@ theorem classifyBaseContract_admitted_sound
         · cases h : sound.isAdmitted
           · exfalso; apply hSound; simp [h]
           · rfl
+
+/-! ## Immutable Lean `self` Anchor & Anti-Override Guard (Slot `k+1+` Only) -/
+
+/-- Immutable Lean `self` root object anchoring built-in hard capability slots
+(Slots `1..k`), built-in sealed base backbones, and built-in soundness floors
+inside compiled Lean. Downstream user/LLM JSON prototypes may ONLY extend from
+Slot `k+1` onward and can NEVER override or weaken built-in slots. -/
+structure BaseContractSelf where
+  builtInCapabilitySlots : List String
+  builtInCapabilityExtensions : List Json
+  builtInBases : List BasePrototypeSpec
+  builtInSoundnessExtensions : List Json := []
+
+/-- Pure boolean check detecting whether a downstream JSON extension attempts
+to redefine ANY immutable built-in capability slot inside `slotSpecs`. -/
+def hasBuiltInSlotOverride (builtInSlots : List String) (ext : Json) : Bool :=
+  match ext.getObjVal? "slotSpecs" with
+  | .ok (.obj m) => builtInSlots.any fun s => (m.get? s).isSome
+  | _ => false
+
+/-- Fail-closed guard rejecting any downstream JSON extension attempting to
+override or weaken an immutable built-in capability slot (`1..k`) anchored in
+Lean `self`. -/
+def guardBuiltInCapabilitySlotsE
+    (builtInSlots : List String) (ext : Json)
+    (ctx : String := "base-contract-self") : Except String Unit :=
+  if hasBuiltInSlotOverride builtInSlots ext then
+    .error s!"{ctx}: downstream JSON cannot override immutable built-in capability slot in Lean self"
+  else
+    .ok ()
+
+/-- Evaluate a downstream user/LLM proposal strictly ON TOP OF an immutable
+Lean `BaseContractSelf`:
+1. Rejects any downstream JSON extension attempting to override built-in
+   Slots `1..k`.
+2. Anchors `self.builtInCapabilityExtensions`, `self.builtInBases`, and
+   `self.builtInSoundnessExtensions` FIRST so downstream JSON can ONLY extend
+   monotonically from Slot `k+1` onward. -/
+def BaseContractSelf.evaluateDownstreamE
+    (self : BaseContractSelf)
+    (extraCapabilityExtensions : List Json)
+    (mixinCatalog : List MixinSlotSpec)
+    (proposal : BaseContractProposal)
+    (ctx : String := "base-contract-self") : Except String BaseContractVerdict := do
+  for ext in extraCapabilityExtensions do
+    guardBuiltInCapabilitySlotsE self.builtInCapabilitySlots ext s!"{ctx}.ext"
+  for ext in proposal.capabilityExtensions do
+    guardBuiltInCapabilitySlotsE self.builtInCapabilitySlots ext s!"{ctx}.proposal"
+  let anchored : BaseContractProposal :=
+    { proposal with
+      capabilityExtensions :=
+        self.builtInCapabilityExtensions ++ extraCapabilityExtensions ++ proposal.capabilityExtensions
+      soundnessExtensions :=
+        self.builtInSoundnessExtensions ++ proposal.soundnessExtensions }
+  evaluateBaseContractE self.builtInBases mixinCatalog anchored ctx
+
+/-- **Theorem 5 (Immutable Lean `self` Slot Anti-Override)**: whenever a
+downstream JSON extension attempts to redefine any built-in slot anchored in
+Lean `self` (`hasBuiltInSlotOverride builtInSlots ext = true`),
+`guardBuiltInCapabilitySlotsE` ALWAYS fails closed. -/
+theorem guardBuiltInCapabilitySlots_rejects_override
+    (builtInSlots : List String) (ext : Json) (ctx : String)
+    (hOver : hasBuiltInSlotOverride builtInSlots ext = true) :
+    (guardBuiltInCapabilitySlotsE builtInSlots ext ctx).isOk = false := by
+  simp [guardBuiltInCapabilitySlotsE, hOver, Except.isOk, Except.toBool]
 
 end LeanPoo.Verification

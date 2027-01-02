@@ -545,6 +545,7 @@ import LeanPoo.Evolution.Reconciliation
 import LeanPoo.Evolution.ReleaseGate
 import LeanPoo.Evolution.MixinEvolution
 import LeanPoo.Evolution.MixinReconciliation
+import LeanPoo.Evolution.AdaptiveSpecialization
 import LeanPoo.Evolution
 import LeanPoo.Challenge.Contract
 import LeanPoo.Challenge.Hyperproperty
@@ -577,6 +578,7 @@ import LeanPoo.FFI.SpecSoundnessExports
 import LeanPoo.FFI.PrototypeMixinExports
 import LeanPoo.FFI.MixinEvolutionExports
 import LeanPoo.FFI.MixinReconciliationExports
+import LeanPoo.FFI.AdaptiveSpecializationExports
 import LeanPoo.FFI.EvolutionExports
 import LeanPoo.FFI.EvolutionCheckpointExports
 import LeanPoo.FFI.Exports

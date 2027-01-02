@@ -83,6 +83,7 @@ extern lean_object *leanpoo_ffi_mixin_compose_and_evaluate(lean_object *req_json
 extern lean_object *leanpoo_ffi_evolution_step_guided_mixin(lean_object *req_json);
 extern lean_object *leanpoo_ffi_evolution_reflect_agenda(lean_object *req_json);
 extern lean_object *leanpoo_ffi_evolution_reconcile_mixins(lean_object *req_json);
+extern lean_object *leanpoo_ffi_evolution_evaluate_adaptive_scope(lean_object *req_json);
 
 static pthread_once_t g_leanpoo_cabi_once = PTHREAD_ONCE_INIT;
 static int g_leanpoo_cabi_ready = 0;
@@ -502,4 +503,12 @@ char *leanpoo_cabi_evolution_reconcile_mixins(const char *req_json) {
     }
     return leanpoo_cabi_take_lean_str(
         leanpoo_ffi_evolution_reconcile_mixins(leanpoo_cabi_mk_str(req_json)));
+}
+
+char *leanpoo_cabi_evolution_evaluate_adaptive_scope(const char *req_json) {
+    if (!leanpoo_cabi_init()) {
+        return leanpoo_cabi_err_json("leanpoo runtime initialization failed");
+    }
+    return leanpoo_cabi_take_lean_str(
+        leanpoo_ffi_evolution_evaluate_adaptive_scope(leanpoo_cabi_mk_str(req_json)));
 }

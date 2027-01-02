@@ -8,24 +8,25 @@ import LeanPoo.Verification.JsonProto
   # Declarative POO Mixin Composition & Functional Slot-Guided Reasoning
     (`LeanPoo.Verification.PrototypeMixin`)
 
-  Implements the 60-70% Reusable Base Prototype + 30-40% Project Specialization
-  architecture in a 100% domain-agnostic Lean 4 kernel module:
+  Implements project-determined Reusable Base Prototype + Adaptive Project
+  Specialization composition in a 100% domain-agnostic Lean 4 kernel module:
 
-  1. **Base Backbones (60-70% shared invariants)**:
+  1. **Base Backbones (project-determined shared invariants)**:
      Reusable, language-agnostic architectural base prototypes sealed via C4
-     (`$sealed`, `$min`, `$appendOnly`). A downstream project may inherit one
-     or multiple backbones via POO composition (`extendsBases`).
+     (`$sealed`, `$min`, `$appendOnly`). A downstream project may inherit zero,
+     one, or multiple backbones via POO composition (`selectedBases`) according
+     to its actual architecture — never a hardcoded reuse ratio.
   2. **Declarative Optional POO Mixins (functional slots + reasoning prompts)**:
      Each optional mathematical/verification mixin carries a rich semantic
      `description`, explicit `reasoningPrompts` that force deep LLM reasoning
      (preventing superficial translation or boilerplate), `mandatoryTriggers`,
      `requiredSlots` (Scheme-POO-style slots that MUST be bound when adopted),
      and a `guideTemplate` emitted whenever slots or reasoning are incomplete.
-  3. **Project Specialization (30-40% custom POO extension)**:
-     Merged monotonically on top of the composed Base Backbones and Adopted
-     Mixins via C4 `jsonCheckedMergeE` — free to add custom project slots,
-     invariants, and scales, while provably unable to weaken any inherited
-     `$sealed` invariant or `$min` floor.
+  3. **Project Specialization (adaptive custom POO extension)**:
+     Merged monotonically on top of the immutable `baseMixinCompositionFloor`,
+     inherited Base Backbones, and Adopted Mixins via C4 `jsonCheckedMergeE` —
+     free to add custom project slots, invariants, and scales, while provably
+     unable to weaken any inherited `$sealed` invariant or `$min` floor.
   4. **Anti-Boilerplate & Anti-Escape Equilibrium**:
      - Projects are NEVER forced to adopt irrelevant mixins globally: an
        untriggered mixin may be `.deferred` cleanly with structured reasoning.
@@ -72,8 +73,9 @@ def baseMixinCompositionFloor : Json :=
 
 /-! ## 2. Declarative Base Backbone & Optional Mixin Specifications -/
 
-/-- Reusable 60-70% domain base backbone prototype (loaded from Layer-2 JSON;
-zero domain names hardcoded in `LeanPoo`). -/
+/-- Reusable language-agnostic domain base backbone prototype (immutable Lean
+base in Layer-2 `self`, or supplied via catalog over FFI; zero domain names
+hardcoded in `LeanPoo`). -/
 structure BasePrototypeSpec where
   baseId : String
   description : String
@@ -361,14 +363,15 @@ def decodeMixinDecisionE (j : Json) (ctx : String) :
 
 /-- End-to-end POO Base-Backbone + Declarative Optional Mixins + Project
 Specialization composer:
-1. Composes `baseMixinCompositionFloor` with all requested 60-70% `selectedBases`
+1. Starts from immutable `baseMixinCompositionFloor` and composes all requested
+   `selectedBases` (0, 1, or N — project-determined, never a hardcoded ratio)
    via C4 `jsonCheckedMergeE` (rejecting unknown bases or C4 conflicts).
 2. Evaluates every registered optional mixin against `observedTriggers`,
    `verifiedTheorems`, and `mixinDecisionsJson` (rejecting bare booleans).
 3. Merges every `.admittedAdopted` mixin's C4 prototype into the chain.
-4. Merges the project's 30-40% `specializationOverlay` on top via C4
+4. Merges the project's adaptive `specializationOverlay` on top via C4
    `jsonCheckedMergeE` (failing closed if specialization weakens ANY inherited
-   `$sealed` or `$min` guarantee from the base backbones or adopted mixins). -/
+   `$sealed` or `$min` guarantee from the base floor, backbones, or mixins). -/
 def composeAndEvaluateMixinsE
     (projectId : String)
     (baseCatalog : List BasePrototypeSpec)
@@ -380,10 +383,8 @@ def composeAndEvaluateMixinsE
     (specializationOverlay : Json)
     (ctx : String := "mixin-composition") :
     Except String MixinCompositionVerdict := do
-  if selectedBases.isEmpty then
-    .error s!"{ctx}: project '{projectId}' must inherit at least one base backbone prototype"
   let mut acc := baseMixinCompositionFloor
-  -- 1. Compose 60-70% inherited base backbones
+  -- 1. Compose project-determined inherited base backbones (0, 1, or N)
   for bId in selectedBases do
     match baseCatalog.find? (fun b => b.baseId == bId) with
     | none => .error s!"{ctx}: unknown base backbone '{bId}'"
@@ -412,7 +413,7 @@ def composeAndEvaluateMixinsE
     | .admittedDeferred =>
         deferred := deferred ++ [mSpec.mixinId]
     | _ => pure ()
-  -- 3. Compose 30-40% project specialization overlay under C4 non-weakening
+  -- 3. Compose project-adaptive specialization overlay under C4 non-weakening
   acc ← jsonCheckedMergeE acc specializationOverlay s!"{ctx}.specialization"
   let allOk := verdicts.all MixinEvalVerdict.isAdmitted
   .ok { projectId := projectId

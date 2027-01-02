@@ -17,13 +17,14 @@ import LeanPoo.Verification.BaseContract
      MUST be explicitly declared without silent omission, bare booleans, or
      unjustified trigger bypasses — emitting structured Data JSON
      `capabilityGuides` on any violation.
-  2. **Monotonic Base & Mixin Retention**: once a 60-70% domain base backbone
+  2. **Monotonic Base & Mixin Retention**: once a reusable domain base backbone
      is inherited or an optional POO mixin is adopted in generation `n`,
      generation `n + 1` can NEVER drop it (preventing task substitution and
      silent invariant regression).
   3. **Declarative POO Mixin Composition (`LeanPoo.Verification.PrototypeMixin`)**:
-     evaluates the proposed generation's base backbones, optional POO mixin
-     slot bindings, and 30-40% specialization under C4 non-weakening.
+     evaluates the proposed generation's project-determined base backbones,
+     optional POO mixin slot bindings, and adaptive specialization under C4
+     non-weakening.
   4. **Constructive Non-Vacuity Gate (`LeanPoo.Verification.SpecSoundness`)**:
      blocks promotion whenever premises are uninhabited, mutants are not
      discriminated, or host differential drift is non-zero.
@@ -282,7 +283,7 @@ theorem classifyGuidedEvolutionWithCap_rejects_capability_escape
              Bool.false_eq_true, and_self]
 
 /-- **Theorem 1 (Monotonic Base Backbone Retention)**: dropping ANY previously
-inherited 60-70% base backbone ALWAYS fails closed as `.rejectedBaseDrop`. -/
+inherited domain base backbone ALWAYS fails closed as `.rejectedBaseDrop`. -/
 theorem classifyGuidedEvolution_rejects_base_drop
     (priorB priorM : List String) (gen : Nat)
     (comp : MixinCompositionVerdict) (sound : SpecSoundnessVerdict)

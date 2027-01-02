@@ -1214,6 +1214,69 @@ try {
   assert.equal(recOk.committed, true);
   assert.equal(recOk.mergedState.generation, 2);
 
+  // 32nd FFI: Project-Adaptive Scope (0-base bespoke project allowed when triggers covered; uncovered trigger fails closed)
+  const asUncovered = ffi.evolutionEvaluateAdaptiveScope({
+    baseCatalog: [pmBaseA],
+    mixinCatalog: [pmMixinNi, pmMixinMig],
+    proposal: {
+      projectId: "bespoke-0base",
+      capabilityExtensions: [capExt],
+      capabilityDecisions: {
+        engine: {
+          mode: "enabled",
+          rationale: "Bespoke adaptive verification requires external engine supervision.",
+          targetHazards: ["floor-weakening"],
+          providedObligations: ["kernelDigest"],
+        },
+      },
+      selectedBases: [],
+      observedTriggers: ["adaptive-evolution", "bespoke-weak-memory"],
+      mixinDecisions: {},
+      specialization: { "activeInvariants+": ["custom-rob-order"] },
+      soundnessClaim: geSoundOk,
+      specializedCoverages: [],
+    },
+  });
+  assert.equal(asUncovered.ok, true);
+  assert.equal(asUncovered.admitted, false);
+  assert.equal(asUncovered.verdict.status, "rejected-uncovered-triggers");
+  assert.deepEqual(asUncovered.verdict.uncoveredTriggers, ["bespoke-weak-memory"]);
+
+  const asCovered = ffi.evolutionEvaluateAdaptiveScope({
+    baseCatalog: [pmBaseA],
+    mixinCatalog: [pmMixinNi, pmMixinMig],
+    prior: { generation: 1, inheritedBases: [], adoptedMixins: [] },
+    priorBindings: {},
+    proposal: {
+      projectId: "bespoke-0base",
+      capabilityExtensions: [capExt],
+      capabilityDecisions: {
+        engine: {
+          mode: "enabled",
+          rationale: "Bespoke adaptive verification requires external engine supervision.",
+          targetHazards: ["floor-weakening"],
+          providedObligations: ["kernelDigest"],
+        },
+      },
+      selectedBases: [],
+      observedTriggers: ["adaptive-evolution", "bespoke-weak-memory"],
+      mixinDecisions: {},
+      specialization: { "activeInvariants+": ["custom-rob-order"] },
+      soundnessClaim: geSoundOk,
+      specializedCoverages: [
+        {
+          trigger: "bespoke-weak-memory",
+          specializedInvariant: "custom-rob-order",
+          proofRef: "OooCpu.commit_refines_weak_memory",
+        },
+      ],
+    },
+  });
+  assert.equal(asCovered.ok, true);
+  assert.equal(asCovered.admitted, true);
+  assert.equal(asCovered.verdict.inheritedBaseCount, 0);
+  assert.equal(asCovered.verdict.specializedBindingCount, 1);
+
   console.log("BUN_FFI_EVOLUTION_CABI_OK");
 } finally {
   ffi.close();

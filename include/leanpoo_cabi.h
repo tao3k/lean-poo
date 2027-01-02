@@ -137,6 +137,10 @@ char *leanpoo_cabi_evolution_step_guided_mixin(const char *req_json);
 char *leanpoo_cabi_evolution_reflect_agenda(const char *req_json);
 char *leanpoo_cabi_evolution_reconcile_mixins(const char *req_json);
 
+/* Project-Adaptive Specialization Coverage & Cross-Generation Proof-Repair
+   Impact Analysis (`LeanPoo.Evolution.AdaptiveSpecialization`). */
+char *leanpoo_cabi_evolution_evaluate_adaptive_scope(const char *req_json);
+
 #ifdef __cplusplus
 }
 #endif

@@ -12,13 +12,13 @@ import LeanPoo.Evolution.MixinEvolution
   external reasoning engines (KONT, AI Agentic Lab, AMRR):
 
   1. **Declarative Base-Contract & Catalog Reflection (`reflectReasoningAgendaE`)**:
-     Given Layer-2 capability-gate extensions, 60-70% domain base prototypes,
+     Given Layer-2 capability-gate extensions, reusable domain base prototypes,
      optional POO mixin specs, and objective `observedTriggers`, synthesizes a
      pure structured Data JSON **Reasoning Agenda** exposing:
      - Required base-contract capability slots (`whenToUse`, `activeTriggers`,
        `requiredObligations`, `entrypoints`, Data JSON `minimalTemplate`) so
        agents never suffer interface amnesia or silent escape.
-     - Available 60-70% domain base backbones (`baseId`, `description`).
+     - Available reusable domain base backbones (`baseId`, `description`).
      - Triggered mandatory vs optional POO mixins (`description`,
        `reasoningPrompts`, `requiredSlots`, Data JSON `guideTemplate`).
   2. **Parallel-Branch Monotonic Mixin Reconciliation (`reconcileMixinGenerationsE`)**:
@@ -118,7 +118,7 @@ private def mrOptStrList (j : Json) (k : String) : List String :=
   | .ok v => (Lean.fromJson? (α := List String) v).toOption.getD []
   | .error _ => []
 
-/-- Reflect all hard Base-Contract capability slots, 60-70% domain base
+/-- Reflect all hard Base-Contract capability slots, reusable domain base
 backbones, and optional POO mixins against `observedTriggers`, producing a
 pure Data JSON `ReasoningAgenda` for dynamic LLM / KONT planning. -/
 def reflectReasoningAgendaE
