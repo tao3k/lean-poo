@@ -24,6 +24,7 @@
 -/
 
 import LeanPoo.Challenge.Refutation
+import LeanPoo.Challenge.Synthesis
 import LeanPoo.Verification.JsonProto
 
 namespace LeanPoo.Challenge
@@ -585,5 +586,164 @@ theorem applyJsonConfig_rejects_below_min
   cases hM : jsonCheckedMergeE defaultConfigJson (.obj o) ctx with
   | ok _ => rw [hM] at hMerge; cases hMerge
   | error _ => rfl
+
+/-! ## 5. Closed-Loop Multi-Round Overlay × Backward Escalation Ladder -/
+
+/-- Monotonic join of two `OverlayBackwardPolicy` layers (`max` budgets, `$appendOnly` threats). -/
+def OverlayBackwardPolicy.join (p q : OverlayBackwardPolicy) : OverlayBackwardPolicy where
+  minDepth := max p.minDepth q.minDepth
+  minExpanded := max p.minExpanded q.minExpanded
+  extraThreats := p.extraThreats ++ q.extraThreats
+  escalateToQuint := p.escalateToQuint || q.escalateToQuint
+  recommendedQuintSamples := max p.recommendedQuintSamples q.recommendedQuintSamples
+
+/-- Joining two overlay policies never shrinks effective search depth or expansion. -/
+theorem OverlayBackwardPolicy.join_monotone (p q : OverlayBackwardPolicy) (b : Budget) :
+    p.effectiveDepth b ≤ (p.join q).effectiveDepth b ∧
+    q.effectiveDepth b ≤ (p.join q).effectiveDepth b ∧
+    p.effectiveExpanded b ≤ (p.join q).effectiveExpanded b ∧
+    q.effectiveExpanded b ≤ (p.join q).effectiveExpanded b := by
+  unfold OverlayBackwardPolicy.effectiveDepth OverlayBackwardPolicy.effectiveExpanded
+    OverlayBackwardPolicy.join
+  dsimp only; omega
+
+/-- Any threat active under `p` or `q` remains active under `p.join q` (`$appendOnly`). -/
+theorem extendSpecWithOverlayThreats_join_preserves {S A : Type}
+    (spec : BusinessSpec S A) (catalog : List (ThreatGoal S))
+    (p q : OverlayBackwardPolicy) (s : S)
+    (hActive : (extendSpecWithOverlayThreats spec catalog p.extraThreats).anyThreatActive s = true ∨
+      (extendSpecWithOverlayThreats spec catalog q.extraThreats).anyThreatActive s = true) :
+    (extendSpecWithOverlayThreats spec catalog (p.join q).extraThreats).anyThreatActive s = true := by
+  unfold BusinessSpec.anyThreatActive extendSpecWithOverlayThreats OverlayBackwardPolicy.join at *
+  dsimp only at *
+  simp only [List.any_append, Bool.or_eq_true, List.any_eq_true, List.mem_filter,
+    List.contains_iff_mem, List.mem_append] at hActive ⊢
+  rcases hActive with (hBase | ⟨t, ⟨hMem, hInP⟩, hHit⟩) | (hBase | ⟨t, ⟨hMem, hInQ⟩, hHit⟩)
+  · exact Or.inl hBase
+  · exact Or.inr ⟨t, ⟨hMem, Or.inl hInP⟩, hHit⟩
+  · exact Or.inl hBase
+  · exact Or.inr ⟨t, ⟨hMem, Or.inr hInQ⟩, hHit⟩
+
+/-- Result of executing a multi-round closed-loop Overlay × Backward escalation ladder. -/
+inductive OverlayLadderOutcome (S A : Type) where
+  | refuted (round : Nat) (policy : OverlayBackwardPolicy) (trace : AttackTrace S A) (reproducer : Json)
+  | exhaustedFrontier (roundsExecuted : Nat) (finalPolicy : OverlayBackwardPolicy)
+      (totalExpanded : Nat) (escalationJson : Json)
+
+private def buildLadderFrontierJson {S : Type} (catalog : List (ThreatGoal S))
+    (roundsExecuted totalExpanded : Nat) (acc : OverlayBackwardPolicy) (baseBudget : Budget) : Json :=
+  let unselected := (catalog.map ThreatGoal.name).filter fun n => !acc.extraThreats.contains n
+  Json.mkObj
+    [ ("schema", .str "leanpoo.overlay-ladder-frontier.v1"),
+      ("roundsExecuted", Lean.toJson roundsExecuted),
+      ("effectiveDepth", Lean.toJson (acc.effectiveDepth baseBudget)),
+      ("effectiveExpanded", Lean.toJson (acc.effectiveExpanded baseBudget)),
+      ("totalExpanded", Lean.toJson totalExpanded),
+      ("activeExtraThreats", .arr (acc.extraThreats.map Json.str).toArray),
+      ("unselectedCatalogThreats", .arr (unselected.map Json.str).toArray),
+      ("escalateToQuint", .bool acc.escalateToQuint),
+      ("recommendedQuintSamples", Lean.toJson acc.recommendedQuintSamples) ]
+
+private def runOverlayBackwardLadderAux {S A : Type} [DecidableEq S]
+    (spec : BusinessSpec S A) (catalog : List (ThreatGoal S))
+    (sys : BackwardSystem S A) (states : List S) (baseBudget : Budget)
+    (encodeState : S → Json) (encodeAction : A → Json) :
+    Nat → OverlayBackwardPolicy → Nat → List OverlayBackwardPolicy → OverlayLadderOutcome S A
+  | roundIdx, acc, totalExpanded, [] =>
+      .exhaustedFrontier roundIdx acc totalExpanded
+        (buildLadderFrontierJson catalog roundIdx totalExpanded acc baseBudget)
+  | roundIdx, acc, totalExpanded, p :: rest =>
+      let nextAcc := acc.join p
+      let extSpec := extendSpecWithOverlayThreats spec catalog nextAcc.extraThreats
+      let effDepth := nextAcc.effectiveDepth baseBudget
+      let effExpanded := nextAcc.effectiveExpanded baseBudget
+      match refuteBusinessThreats extSpec sys states effDepth effExpanded with
+      | .refuted tr =>
+          let rep := Json.mkObj
+            [ ("round", Lean.toJson roundIdx),
+              ("effectiveDepth", Lean.toJson effDepth),
+              ("effectiveExpanded", Lean.toJson effExpanded),
+              ("activeExtraThreats", .arr (nextAcc.extraThreats.map Json.str).toArray),
+              ("reproducer", tr.toReproducerJson encodeState encodeAction) ]
+          .refuted roundIdx nextAcc tr rep
+      | .exhausted n | .budgetExceeded n =>
+          runOverlayBackwardLadderAux spec catalog sys states baseBudget
+            encodeState encodeAction (roundIdx + 1) nextAcc (totalExpanded + n) rest
+
+/-- **Closed-Loop Multi-Round Overlay × Backward Escalation Engine**: monotonically
+joins each AI-proposed `OverlayBackwardPolicy` round (`$appendOnly` threats, `max`
+budgets), halting at the first concrete attack with a kernel-certified
+`"leanpoo.reproducer.v1"` payload or emitting `"leanpoo.overlay-ladder-frontier.v1"`. -/
+def runOverlayBackwardLadder {S A : Type} [DecidableEq S]
+    (spec : BusinessSpec S A) (catalog : List (ThreatGoal S))
+    (sys : BackwardSystem S A) (states : List S) (baseBudget : Budget)
+    (encodeState : S → Json) (encodeAction : A → Json)
+    (rounds : List OverlayBackwardPolicy) (initialPolicy : OverlayBackwardPolicy := {}) :
+    OverlayLadderOutcome S A :=
+  runOverlayBackwardLadderAux spec catalog sys states baseBudget
+    encodeState encodeAction 0 initialPolicy 0 rounds
+
+private theorem runOverlayBackwardLadderAux_refuted_disproves {S A : Type} [DecidableEq S]
+    (spec : BusinessSpec S A) (catalog : List (ThreatGoal S))
+    (sys : BackwardSystem S A) (states : List S) (baseBudget : Budget)
+    (encodeState : S → Json) (encodeAction : A → Json) :
+    ∀ (rounds : List OverlayBackwardPolicy) (roundIdx : Nat)
+      (acc : OverlayBackwardPolicy) (totalExpanded hitRound : Nat)
+      (hitPolicy : OverlayBackwardPolicy) (tr : AttackTrace S A) (rep : Json),
+      runOverlayBackwardLadderAux spec catalog sys states baseBudget
+        encodeState encodeAction roundIdx acc totalExpanded rounds =
+        .refuted hitRound hitPolicy tr rep →
+      ¬ (∀ s, Reachable sys.isInit sys.stepRel s →
+          (extendSpecWithOverlayThreats spec catalog hitPolicy.extraThreats).anyThreatActive s = false)
+  | [], _, _, _, _, _, _, _, h => by cases h
+  | p :: rest, roundIdx, acc, totalExpanded, hitRound, hitPolicy, tr, rep, h => by
+      unfold runOverlayBackwardLadderAux at h; dsimp only at h
+      cases hRes : refuteBusinessThreats
+          (extendSpecWithOverlayThreats spec catalog (acc.join p).extraThreats) sys states
+          ((acc.join p).effectiveDepth baseBudget) ((acc.join p).effectiveExpanded baseBudget) with
+      | refuted tr' =>
+          rw [hRes] at h; injection h with _ hPolEq hTrEq _
+          subst hPolEq; subst hTrEq
+          exact refuteBusinessThreats_disproves_safety _ sys states _ _ tr' hRes
+      | exhausted n | budgetExceeded n =>
+          rw [hRes] at h
+          exact runOverlayBackwardLadderAux_refuted_disproves spec catalog sys states
+            baseBudget encodeState encodeAction rest (roundIdx + 1) (acc.join p)
+            (totalExpanded + n) hitRound hitPolicy tr rep h
+
+/-- **Kernel Refutation Soundness**: any `.refuted` result from `runOverlayBackwardLadder`
+constructively disproves safety of `sys` against the accumulated overlay threat set. -/
+theorem runOverlayBackwardLadder_refuted_disproves {S A : Type} [DecidableEq S]
+    (spec : BusinessSpec S A) (catalog : List (ThreatGoal S))
+    (sys : BackwardSystem S A) (states : List S) (baseBudget : Budget)
+    (encodeState : S → Json) (encodeAction : A → Json)
+    (rounds : List OverlayBackwardPolicy) (initialPolicy : OverlayBackwardPolicy)
+    (hitRound : Nat) (hitPolicy : OverlayBackwardPolicy)
+    (tr : AttackTrace S A) (rep : Json)
+    (hRef : runOverlayBackwardLadder spec catalog sys states baseBudget
+        encodeState encodeAction rounds initialPolicy = .refuted hitRound hitPolicy tr rep) :
+    ¬ (∀ s, Reachable sys.isInit sys.stepRel s →
+        (extendSpecWithOverlayThreats spec catalog hitPolicy.extraThreats).anyThreatActive s = false) :=
+  runOverlayBackwardLadderAux_refuted_disproves spec catalog sys states baseBudget
+    encodeState encodeAction rounds 0 initialPolicy 0 hitRound hitPolicy tr rep hRef
+
+/-- Lift a multi-round escalation ladder into an `OverlayBackwardProbe` anchored at
+the live JSON-POO `OverlayBackwardPolicy`. -/
+def OverlayBackwardProbe.ofEscalationLadder {S A : Type} [DecidableEq S]
+    (label : String) (spec : BusinessSpec S A) (catalog : List (ThreatGoal S))
+    (sys : BackwardSystem S A) (states : List S)
+    (encodeState : S → Json) (encodeAction : A → Json)
+    (rounds : List OverlayBackwardPolicy) : OverlayBackwardProbe :=
+  { name := label
+    catalogThreatNames := catalog.map ThreatGoal.name
+    runWithPolicy := fun rootPolicy b =>
+      let finalPolicy := rounds.foldl OverlayBackwardPolicy.join rootPolicy
+      let finalSpec := extendSpecWithOverlayThreats spec catalog finalPolicy.extraThreats
+      if (states.filter finalSpec.anyThreatActive).isEmpty then
+        .vacuousThreat s!"overlay ladder probe '{label}' has zero threat states across all escalation rounds"
+      else
+        match runOverlayBackwardLadder spec catalog sys states b encodeState encodeAction rounds rootPolicy with
+        | .refuted _ _ _ rep => .refuted rep
+        | .exhaustedFrontier _ _ totalExpanded _ => .exhausted totalExpanded }
 
 end LeanPoo.Challenge

@@ -236,8 +236,120 @@ theorem validVaultWitness_nonVacuous_in_kernel :
   positiveWitnessOfTrace_true_witnesses_nonVacuity "valid-vault-witness"
     vaultSpec safeVaultSys validPositiveTrace rfl
 
-/-! ## 4. Kernel Axiom Hygiene Audit (`0 sorryAx`, `0 Lean.ofReduceBool`) -/
+/-! ## 4. Closed-Loop Multi-Round Overlay × Backward Escalation & Reproducer Schema -/
 
+private def encodeVaultState (s : VaultState) : Json :=
+  Json.mkObj
+    [ ("authenticated", .bool s.authenticated),
+      ("locked", .bool s.locked),
+      ("drainedWhileLocked", .bool s.drainedWhileLocked),
+      ("bypassedAuth", .bool s.bypassedAuth) ]
+
+private def encodeVaultAction : VaultAction → Json
+  | .authenticate => .str "authenticate"
+  | .lockVault => .str "lockVault"
+  | .safeWithdraw => .str "safeWithdraw"
+  | .buggyUnlockBypass => .str "buggyUnlockBypass"
+  | .buggyAuthBypass => .str "buggyAuthBypass"
+
+private def allVaultStates : List VaultState :=
+  (List.flatMap (fun a =>
+    List.flatMap (fun l =>
+      List.flatMap (fun d =>
+        [false, true].map fun b => ⟨a, l, d, b⟩) [false, true]) [false, true]) [false, true])
+
+private def safeVaultBackSys : BackwardSystem VaultState VaultAction :=
+  BackwardSystem.ofForwardStep vaultInit allVaultStates safeStepFn
+
+private def lockBypassBackSys : BackwardSystem VaultState VaultAction :=
+  BackwardSystem.ofForwardStep vaultInit allVaultStates lockBypassMutantFn
+
+private def vaultThreatCatalog : List (ThreatGoal VaultState) :=
+  [ { name := "armed-and-locked-corner"
+      isAttack := fun s => s.authenticated && s.locked } ]
+
+/-- Round 0 runs at depth 1 (too shallow for the 3-step `lockBypassMutant`
+attack: `authenticate → lockVault → buggyUnlockBypass`); Round 1 deepens to
+depth 4 and immediately catches the concrete 3-step counterexample with a
+kernel-certified `"leanpoo.reproducer.v1"` JSON payload! -/
+private def vaultEscalationRounds : List OverlayBackwardPolicy :=
+  [ { minDepth := 1, minExpanded := 16, extraThreats := [] },
+    { minDepth := 4, minExpanded := 64, extraThreats := [] } ]
+
+private def lockBypassLadderOutcome : OverlayLadderOutcome VaultState VaultAction :=
+  runOverlayBackwardLadder vaultSpec vaultThreatCatalog lockBypassBackSys allVaultStates
+    { maxDepth := 1, maxExpanded := 16 } encodeVaultState encodeVaultAction vaultEscalationRounds
+
+#guard match lockBypassLadderOutcome with
+  | .refuted round _ tr rep =>
+      round == 1 && tr.steps.length == 3 &&
+      ((rep.getObjVal? "reproducer" |>.bind (fun r => r.getObjValAs? String "schema")).toOption == some "leanpoo.reproducer.v1")
+  | .exhaustedFrontier _ _ _ _ => false
+
+/-- Round 0 checks only base threats (passes on `safeVaultBackSys`); Round 1
+monotonically activates `"armed-and-locked-corner"` from the catalog via
+`$appendOnly` join and refutes `safeVaultBackSys` on round 1! -/
+private def catalogEscalationRounds : List OverlayBackwardPolicy :=
+  [ { minDepth := 2, minExpanded := 32, extraThreats := [] },
+    { minDepth := 4, minExpanded := 64, extraThreats := ["armed-and-locked-corner"] } ]
+
+private def catalogLadderOutcome : OverlayLadderOutcome VaultState VaultAction :=
+  runOverlayBackwardLadder vaultSpec vaultThreatCatalog safeVaultBackSys allVaultStates
+    { maxDepth := 2, maxExpanded := 32 } encodeVaultState encodeVaultAction catalogEscalationRounds
+
+#guard match catalogLadderOutcome with
+  | .refuted round pol tr _ =>
+      round == 1 && pol.extraThreats == ["armed-and-locked-corner"] && tr.steps.length == 2
+  | .exhaustedFrontier _ _ _ _ => false
+
+/-- Kernel disproof directly via `runOverlayBackwardLadder_refuted_disproves`
+on the 3-step `lockBypassBackSys` counterexample discovered on round 1. -/
+theorem lockBypass_ladder_disproved_in_kernel :
+    ∃ (hitRound : Nat) (hitPolicy : OverlayBackwardPolicy),
+      hitRound = 1 ∧
+      ¬ (∀ s, Reachable lockBypassBackSys.isInit lockBypassBackSys.stepRel s →
+          (extendSpecWithOverlayThreats vaultSpec vaultThreatCatalog hitPolicy.extraThreats).anyThreatActive s = false) := by
+  cases h : lockBypassLadderOutcome with
+  | refuted hitRound hitPolicy tr rep =>
+      have hRound : (match lockBypassLadderOutcome with | .refuted r _ _ _ => r | _ => 99) = 1 := by decide
+      rw [h] at hRound
+      exact ⟨hitRound, hitPolicy, hRound,
+        runOverlayBackwardLadder_refuted_disproves vaultSpec vaultThreatCatalog
+          lockBypassBackSys allVaultStates { maxDepth := 1, maxExpanded := 16 }
+          encodeVaultState encodeVaultAction vaultEscalationRounds {}
+          hitRound hitPolicy tr rep h⟩
+  | exhaustedFrontier _ _ _ _ =>
+      have hIsRef : (match lockBypassLadderOutcome with | .refuted _ _ _ _ => true | _ => false) = true := by decide
+      rw [h] at hIsRef
+      cases hIsRef
+
+/-- Exhausted ladder on `safeVaultBackSys` without extra catalog threats emits
+the structured `"leanpoo.overlay-ladder-frontier.v1"` payload listing
+`"armed-and-locked-corner"` in `unselectedCatalogThreats`. -/
+private def safeFrontierOutcome : OverlayLadderOutcome VaultState VaultAction :=
+  runOverlayBackwardLadder vaultSpec vaultThreatCatalog safeVaultBackSys allVaultStates
+    { maxDepth := 2, maxExpanded := 32 } encodeVaultState encodeVaultAction
+    [{ minDepth := 4, minExpanded := 64, extraThreats := [] }]
+
+#guard match safeFrontierOutcome with
+  | .exhaustedFrontier rounds _ _ frontier =>
+      rounds == 1 &&
+      (frontier.getObjValAs? String "schema").toOption == some "leanpoo.overlay-ladder-frontier.v1" &&
+      (frontier.getObjValAs? (List String) "unselectedCatalogThreats").toOption == some ["armed-and-locked-corner"]
+  | .refuted _ _ _ _ => false
+
+#guard match iterativeOutcome with
+  | .certified cert =>
+      let bundle := cert.toReproducerBundleJson encodeVaultState encodeVaultAction
+      (bundle.getObjValAs? String "schema").toOption == some "leanpoo.reproducer-bundle.v1"
+  | .exhausted _ => false
+
+/-! ## 5. Kernel Axiom Hygiene Audit (`0 sorryAx`, `0 Lean.ofReduceBool`) -/
+
+#print axioms LeanPoo.Challenge.OverlayBackwardPolicy.join_monotone
+#print axioms LeanPoo.Challenge.extendSpecWithOverlayThreats_join_preserves
+#print axioms LeanPoo.Challenge.runOverlayBackwardLadder_refuted_disproves
+#print axioms Tests.ChallengeSynthesis.lockBypass_ladder_disproved_in_kernel
 #print axioms LeanPoo.Challenge.positiveWitnessOfTrace_true_witnesses_nonVacuity
 #print axioms Tests.ChallengeSynthesis.validVaultWitness_nonVacuous_in_kernel
 #print axioms LeanPoo.Challenge.preserveSealedStages_mem_exact

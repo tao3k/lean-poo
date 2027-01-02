@@ -497,4 +497,39 @@ def SynthesisCertificate.toMutantProbes {S A : Type}
       killed := checkMutantAttack spec m cert.verifiedAttacks
       detail := s!"kernel-certified in {cert.roundsUsed} synthesis round(s)" }
 
+/-! ## 5. Kernel-Certified Concrete Reproducer Payloads (`leanpoo.reproducer.v1`) -/
+
+/-- Canonical machine-actionable concrete reproducer payload emitted from any
+kernel-certified `AttackTrace`. Downstream Rust/C/Scheme/TypeScript harnesses
+replay `initial` + `steps` directly as executable regression tests. -/
+def _root_.LeanPoo.Verification.AttackTrace.toReproducerJson {S A : Type}
+    (encodeState : S → Json)
+    (encodeAction : A → Json)
+    (tr : AttackTrace S A) : Json :=
+  Json.mkObj
+    [ ("schema", .str "leanpoo.reproducer.v1"),
+      ("initial", encodeState tr.initial),
+      ("stepCount", Lean.toJson tr.steps.length),
+      ("steps", .arr (tr.steps.map fun p =>
+        Json.mkObj
+          [ ("action", encodeAction p.1),
+            ("nextState", encodeState p.2) ]).toArray),
+      ("finalState", encodeState tr.finalState) ]
+
+/-- Export a full kernel-certified `SynthesisCertificate` (positive witness
+plus every killed mutant's concrete replay trace) as a structured JSON
+reproducer bundle (`leanpoo.reproducer-bundle.v1`). -/
+def SynthesisCertificate.toReproducerBundleJson {S A : Type}
+    (encodeState : S → Json)
+    (encodeAction : A → Json)
+    (cert : SynthesisCertificate S A) : Json :=
+  Json.mkObj
+    [ ("schema", .str "leanpoo.reproducer-bundle.v1"),
+      ("roundsUsed", Lean.toJson cert.roundsUsed),
+      ("positiveReproducer", cert.positiveTrace.toReproducerJson encodeState encodeAction),
+      ("mutantReproducers", .arr (cert.verifiedAttacks.map fun kv =>
+        Json.mkObj
+          [ ("mutant", .str kv.1),
+            ("reproducer", kv.2.toReproducerJson encodeState encodeAction) ]).toArray) ]
+
 end LeanPoo.Challenge
