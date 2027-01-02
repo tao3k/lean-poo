@@ -21,6 +21,7 @@
 -/
 
 import LeanPoo.Challenge.Audit
+import LeanPoo.Challenge.JsonSchedule
 
 namespace Tests.ChallengePipeline
 
@@ -355,6 +356,108 @@ private def passingQuintReceipt : QuintExecutionReceipt :=
 #guard (quintEscalationStage.run liveReceiptBudget { hardenedTarget with quintReceipt? := some { passingQuintReceipt with samplesExecuted := 10 } }).isPassed == false
 #guard (quintEscalationStage.run liveReceiptBudget { hardenedTarget with quintReceipt? := some { passingQuintReceipt with mutantsKilled := 4 } }).isPassed == false
 
+/-! ## 2C. Overlay × Backward Search Unification & Auto-Seed Discovery Tests -/
+
+/-- `Oracle.collectReachableSeeds` automatically discovers deep multi-step
+intermediate states (`arm → lock`) from the single initial state. -/
+private def toyAutoSeeds : List (AttackTrace ToyState ToyAction) :=
+  Oracle.collectReachableSeeds safeSys.isInit allToyStates safeNext 3 32
+
+#guard toyAutoSeeds.length ≥ 3
+#guard toyAutoSeeds.any fun tr => tr.finalState == ⟨true, true, false⟩ && tr.steps.length == 2
+
+theorem toyAutoSeeds_all_valid :
+    ∀ tr ∈ toyAutoSeeds,
+      verifyTrace (CheckedSystem.ofForwardStep "safe-toy" safeSys.isInit safeNext) tr = true :=
+  fun tr hMem =>
+    Oracle.collectReachableSeeds_sound "safe-toy" safeSys.isInit allToyStates safeNext 3 32 tr hMem
+
+/-- Extensible threat catalog adding a corner-state threat not in base `toySpec`. -/
+private def toyExtraThreatCatalog : List (ThreatGoal ToyState) :=
+  [ { name := "armed-and-locked-corner"
+      isAttack := fun s => s.armed && s.locked
+      severity := "high" },
+    { name := "unreachable-shadow"
+      isAttack := fun s => s.releasedWhileLocked && !s.armed
+      severity := "medium" } ]
+
+private def overlayCatalogProbe : OverlayBackwardProbe :=
+  OverlayBackwardProbe.ofBusinessCatalog
+    "toy-overlay-catalog" toySpec toyExtraThreatCatalog safeSys allToyStates encodeToyTrace
+
+private def overlayCatalogTarget : Target :=
+  { hardenedTarget with
+    overlayBackwardProbes := [overlayCatalogProbe] }
+
+private def baseOverlayJson : Json :=
+  Json.mkObj
+    [ ("prototypes+", .arr #[.str "overlay-backward"]),
+      ("overlayBackward", Json.mkObj
+        [ ("minDepth", .num 10),
+          ("minExpanded", .num 128),
+          ("extraThreats", .arr #[]),
+          ("escalateToQuint", .bool true),
+          ("recommendedQuintSamples", .num 25000) ]) ]
+
+private def escalatedOverlayJson : Json :=
+  Json.mkObj
+    [ ("prototypes+", .arr #[.str "overlay-backward"]),
+      ("overlayBackward", Json.mkObj
+        [ ("minDepth", .num 12),
+          ("minExpanded", .num 256),
+          ("extraThreats", .arr #[.str "armed-and-locked-corner"]) ]) ]
+
+private def malformedOverlayJson : Json :=
+  Json.mkObj
+    [ ("prototypes+", .arr #[.str "overlay-backward"]),
+      ("overlayBackward", Json.mkObj [("minDepth", .str "not-a-nat")]) ]
+
+-- Base overlay passes cleanly and emits `aiEscalationFrontier` naming unselected catalog threats.
+#guard match runJsonPrototypeChain defaultPipeline overlayCatalogTarget [baseOverlayJson] with
+  | .ok rep =>
+      rep.overallPassed &&
+      rep.results.any fun r =>
+        r.name == "overlay-backward" &&
+        match r.verdict with
+        | .passed ev =>
+            (ev.getObjValAs? Nat "effectiveDepth").toOption == some 10 &&
+            match ev.getObjVal? "aiEscalationFrontier" with
+            | .ok f =>
+                (f.getObjValAs? Bool "escalateToQuint").toOption == some true &&
+                match f.getObjValAs? (List String) "unselectedCatalogThreats" with
+                | .ok ts => ts.contains "armed-and-locked-corner"
+                | .error _ => false
+            | .error _ => false
+        | _ => false
+  | .error _ => false
+
+-- Escalated AI overlay activates `"armed-and-locked-corner"` and constructively refutes `safeSys`!
+#guard match runJsonPrototypeChain defaultPipeline overlayCatalogTarget [escalatedOverlayJson] with
+  | .ok rep =>
+      !rep.overallPassed &&
+      rep.results.any fun r =>
+        r.name == "overlay-backward" && r.verdict.statusTag == "refuted"
+  | .error _ => false
+
+-- Malformed `"overlayBackward"` fails closed.
+#guard match runJsonPrototypeChain defaultPipeline overlayCatalogTarget [malformedOverlayJson] with
+  | .ok rep =>
+      !rep.overallPassed &&
+      rep.results.any fun r =>
+        r.name == "overlay-backward" && r.verdict.statusTag == "invalid-overlay-backward"
+  | .error _ => false
+
+/-- Kernel disproof theorem: activating the `"armed-and-locked-corner"` threat
+via `OverlayBackwardPolicy` constructively disproves safety of `safeSys` against
+the overlay-extended threat set inside Lean's kernel. -/
+theorem overlay_catalog_threat_disproves_safeSys :
+    ¬ (∀ s, Reachable safeSys.isInit safeSys.stepRel s →
+        (extendSpecWithOverlayThreats toySpec toyExtraThreatCatalog ["armed-and-locked-corner"]).anyThreatActive s = false) :=
+  OverlayBackwardProbe.ofBusinessCatalog_refuted_disproves
+    "toy-overlay-catalog" toySpec toyExtraThreatCatalog safeSys allToyStates encodeToyTrace
+    { minDepth := 12, minExpanded := 256, extraThreats := ["armed-and-locked-corner"] }
+    {} _ rfl
+
 /-! ## 3. Kernel Axiom Hygiene Audit (`0 sorryAx`, `0 Lean.ofReduceBool`) -/
 
 #print axioms LeanPoo.Challenge.Budget.join_ge_left
@@ -392,5 +495,14 @@ private def passingQuintReceipt : QuintExecutionReceipt :=
 #print axioms LeanPoo.Challenge.applyJsonConfig_rejects_below_min
 #print axioms Tests.ChallengePipeline.kernelKilledMutant_disproves_buggySys
 #print axioms Tests.ChallengePipeline.kernelLawMutant_disproves_wrap_law
+#print axioms LeanPoo.Challenge.Oracle.collectReachableSeeds_sound
+#print axioms LeanPoo.Challenge.Oracle.collectReachableSeeds_contains_init
+#print axioms LeanPoo.Challenge.OverlayBackwardPolicy.effective_ge_base
+#print axioms LeanPoo.Challenge.extendSpecWithOverlayThreats_preserves_base
+#print axioms LeanPoo.Challenge.OverlayBackwardProbe.ofBusinessCatalog_refuted_disproves
+#print axioms LeanPoo.Challenge.overlayBackwardStage_rejects_empty_probes
+#print axioms LeanPoo.Challenge.overlayBackwardStage_rejects_malformed_policy
+#print axioms Tests.ChallengePipeline.toyAutoSeeds_all_valid
+#print axioms Tests.ChallengePipeline.overlay_catalog_threat_disproves_safeSys
 
 end Tests.ChallengePipeline

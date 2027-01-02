@@ -656,4 +656,134 @@ theorem searchReentrancyBypass_sound {S A : Type} [DecidableEq S] [DecidableEq A
     verifyReentrancyBypass law (CheckedSystem.ofForwardStep name isInit stepFn) w = true :=
   findAcrossSeeds_sound _ _ candidateSeqs seedTraces w hSome
 
+/-! ## 4. Kernel-Verified Reachable Seed Discovery (Multi-Step Auto-Seeding) -/
+
+private theorem checkTraceSteps_append {S A : Type} (stepCheck : S → A → S → Bool) :
+    ∀ (steps : List (A × S)) (cur : S) (a : A) (next : S),
+      checkTraceSteps stepCheck cur steps = true →
+      stepCheck (traceFinalState cur steps) a next = true →
+      checkTraceSteps stepCheck cur (steps ++ [(a, next)]) = true
+  | [], cur, a, next, _, hStep => by
+      simp only [List.nil_append, checkTraceSteps, Bool.and_true]
+      exact hStep
+  | (a0, s0) :: rest, cur, a, next, hSteps, hLast => by
+      simp only [List.cons_append, checkTraceSteps, Bool.and_eq_true] at hSteps ⊢
+      exact ⟨hSteps.1, checkTraceSteps_append stepCheck rest s0 a next hSteps.2 hLast⟩
+
+private theorem verifyTrace_appendStep {S A : Type} [DecidableEq S] [DecidableEq A]
+    (name : String) (isInit : S → Bool) (stepFn : S → List (A × S))
+    (tr : AttackTrace S A) (a : A) (next : S)
+    (hTr : verifyTrace (CheckedSystem.ofForwardStep name isInit stepFn) tr = true)
+    (hMem : (a, next) ∈ stepFn tr.finalState) :
+    verifyTrace (CheckedSystem.ofForwardStep name isInit stepFn)
+      { initial := tr.initial, steps := tr.steps ++ [(a, next)] } = true := by
+  unfold verifyTrace at hTr ⊢
+  simp only [Bool.and_eq_true] at hTr ⊢
+  refine ⟨hTr.1, checkTraceSteps_append _ tr.steps tr.initial a next hTr.2 ?_⟩
+  simp only [CheckedSystem.ofForwardStep]
+  exact List.any_eq_true.mpr ⟨(a, next), hMem, by simp⟩
+
+private def collectSeedsGo {S A : Type} [DecidableEq S]
+    (stepFn : S → List (A × S)) (maxExpanded : Nat) :
+    Nat → List (AttackTrace S A) → List S → List (AttackTrace S A) → List (AttackTrace S A)
+  | 0, _, _, acc => acc
+  | _, [], _, acc => acc
+  | depth + 1, frontier, visited, acc =>
+      if visited.length >= maxExpanded then acc
+      else
+        let nextLayer := frontier.flatMap fun tr =>
+          (stepFn tr.finalState).filterMap fun (a, s') =>
+            if visited.contains s' then none
+            else some { initial := tr.initial, steps := tr.steps ++ [(a, s')] }
+        let newStates := nextLayer.map AttackTrace.finalState
+        collectSeedsGo stepFn maxExpanded depth nextLayer (newStates ++ visited) (acc ++ nextLayer)
+
+/-- Bounded forward BFS seed collector synthesizing valid multi-step prefix
+`AttackTrace`s from `initStates` up to `maxDepth` / `maxExpanded`, allowing
+design-challenge probes (`ofSplitBypass`, `ofSequenceArbitrage`,
+`ofRoundingArbitrage`, `ofReentrancyBypass`) to attack deep reachable
+intermediate states automatically instead of only initial states. -/
+def collectReachableSeeds {S A : Type} [DecidableEq S]
+    (isInit : S → Bool) (initStates : List S) (stepFn : S → List (A × S))
+    (maxDepth : Nat) (maxExpanded : Nat := 128) : List (AttackTrace S A) :=
+  let initFiltered := initStates.filter isInit
+  let initSeeds := initFiltered.map fun s => { initial := s, steps := [] }
+  collectSeedsGo stepFn maxExpanded maxDepth initSeeds initFiltered initSeeds
+
+private theorem collectSeedsGo_sound {S A : Type} [DecidableEq S] [DecidableEq A]
+    (name : String) (isInit : S → Bool) (stepFn : S → List (A × S)) (maxExpanded : Nat) :
+    ∀ (depth : Nat) (frontier : List (AttackTrace S A)) (visited : List S)
+      (acc : List (AttackTrace S A)),
+      (∀ tr ∈ frontier, verifyTrace (CheckedSystem.ofForwardStep name isInit stepFn) tr = true) →
+      (∀ tr ∈ acc, verifyTrace (CheckedSystem.ofForwardStep name isInit stepFn) tr = true) →
+      ∀ tr ∈ collectSeedsGo stepFn maxExpanded depth frontier visited acc,
+        verifyTrace (CheckedSystem.ofForwardStep name isInit stepFn) tr = true
+  | 0, _, _, _, _, hAcc, tr, hMem => hAcc tr hMem
+  | _ + 1, [], _, _, _, hAcc, tr, hMem => hAcc tr hMem
+  | depth + 1, f :: fs, visited, acc, hFront, hAcc, tr, hMem => by
+      unfold collectSeedsGo at hMem
+      split at hMem
+      · exact hAcc tr hMem
+      · have hNext : ∀ tr' ∈ (f :: fs).flatMap (fun tr0 =>
+            (stepFn tr0.finalState).filterMap fun (a, s') =>
+              if visited.contains s' then none
+              else some { initial := tr0.initial, steps := tr0.steps ++ [(a, s')] }),
+            verifyTrace (CheckedSystem.ofForwardStep name isInit stepFn) tr' = true := by
+          intro tr' hIn
+          rw [List.mem_flatMap] at hIn
+          rcases hIn with ⟨tr0, hTr0, hFilt⟩
+          rw [List.mem_filterMap] at hFilt
+          rcases hFilt with ⟨⟨a, s'⟩, hStep, hSome⟩
+          dsimp only at hSome
+          split at hSome
+          · cases hSome
+          · injection hSome with hEq
+            subst hEq
+            exact verifyTrace_appendStep name isInit stepFn tr0 a s' (hFront tr0 hTr0) hStep
+        apply collectSeedsGo_sound name isInit stepFn maxExpanded depth _ _ _ hNext _ tr hMem
+        intro tr' hIn
+        rcases List.mem_append.mp hIn with hA | hN
+        · exact hAcc tr' hA
+        · exact hNext tr' hN
+
+/-- **Kernel Seed-Discovery Soundness**: every trace synthesized by
+`collectReachableSeeds` is a genuinely reachable, valid `AttackTrace` starting
+at `isInit`. -/
+theorem collectReachableSeeds_sound {S A : Type} [DecidableEq S] [DecidableEq A]
+    (name : String) (isInit : S → Bool) (initStates : List S) (stepFn : S → List (A × S))
+    (maxDepth maxExpanded : Nat) (tr : AttackTrace S A)
+    (hMem : tr ∈ collectReachableSeeds isInit initStates stepFn maxDepth maxExpanded) :
+    verifyTrace (CheckedSystem.ofForwardStep name isInit stepFn) tr = true := by
+  have hInit : ∀ t ∈ (initStates.filter isInit).map (fun s => ({ initial := s, steps := [] } : AttackTrace S A)),
+      verifyTrace (CheckedSystem.ofForwardStep name isInit stepFn) t = true := by
+    intro t ht
+    rw [List.mem_map] at ht
+    rcases ht with ⟨s, hs, rfl⟩
+    have hIs := (List.mem_filter.mp hs).2
+    simp [verifyTrace, CheckedSystem.ofForwardStep, checkTraceSteps, hIs]
+  exact collectSeedsGo_sound name isInit stepFn maxExpanded maxDepth _ _ _ hInit hInit tr hMem
+
+private theorem collectSeedsGo_monotone_acc {S A : Type} [DecidableEq S]
+    (stepFn : S → List (A × S)) (maxExpanded : Nat) :
+    ∀ (depth : Nat) (frontier : List (AttackTrace S A)) (visited : List S)
+      (acc : List (AttackTrace S A)) (tr : AttackTrace S A),
+      tr ∈ acc → tr ∈ collectSeedsGo stepFn maxExpanded depth frontier visited acc
+  | 0, _, _, _, _, hIn => hIn
+  | _ + 1, [], _, _, _, hIn => hIn
+  | depth + 1, f :: fs, visited, acc, tr, hIn => by
+      unfold collectSeedsGo
+      split
+      · exact hIn
+      · exact collectSeedsGo_monotone_acc stepFn maxExpanded depth _ _ _ tr
+          (List.mem_append_left _ hIn)
+
+/-- Every valid initial state in `initStates` is retained as a 0-step seed. -/
+theorem collectReachableSeeds_contains_init {S A : Type} [DecidableEq S]
+    (isInit : S → Bool) (initStates : List S) (stepFn : S → List (A × S))
+    (maxDepth maxExpanded : Nat) (s : S)
+    (hMem : s ∈ initStates) (hInit : isInit s = true) :
+    { initial := s, steps := [] } ∈ collectReachableSeeds isInit initStates stepFn maxDepth maxExpanded := by
+  apply collectSeedsGo_monotone_acc
+  exact List.mem_map.mpr ⟨s, List.mem_filter.mpr ⟨hMem, hInit⟩, rfl⟩
+
 end LeanPoo.Challenge.Oracle

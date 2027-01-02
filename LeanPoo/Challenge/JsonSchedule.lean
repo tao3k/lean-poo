@@ -526,6 +526,7 @@ private def extractOptStrListE (j : Json) (k ctx : String) : Except String (List
 def defaultScheduleRegistry : PrototypeRegistry Target :=
   builtinRegistry ++ concurrencyRegistry ++ protocolConcurrencyRegistry ++
     [ ("design-challenge", designChallenge),
+      ("overlay-backward", overlayBackward),
       ("aggressive-portable-profile",
         addStage
           { name := "aggressive-portable-profile"
