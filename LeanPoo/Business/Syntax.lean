@@ -209,6 +209,62 @@ macro_rules
           kind := "order-arbitrage"
           severity := "critical" : SequenceArbitrageLaw $S _ })
 
+/-- Declarative nonlinear-arithmetic / integer-rounding / fee-dust arbitrage law
+(`RoundingArbitrageLaw`):
+```lean
+rounding_law "fee-dust-underpayment" (s : VaultState)
+  metric: s.feesCollected
+  direction: lower
+  severity: "critical"
+``` -/
+scoped syntax "rounding_law " term:max " (" ident " : " term ")" " metric: " term
+    " direction: " ("higher" <|> "lower") (" severity: " term:max)? : term
+
+macro_rules
+  | `(rounding_law $name ($s : $S) metric: $m direction: higher severity: $sev) =>
+      `({ name := $name
+          valueMetric := fun ($s : $S) => $m
+          preferHigher := true
+          severity := $sev : RoundingArbitrageLaw $S _ })
+  | `(rounding_law $name ($s : $S) metric: $m direction: lower severity: $sev) =>
+      `({ name := $name
+          valueMetric := fun ($s : $S) => $m
+          preferHigher := false
+          severity := $sev : RoundingArbitrageLaw $S _ })
+  | `(rounding_law $name ($s : $S) metric: $m direction: higher) =>
+      `({ name := $name
+          valueMetric := fun ($s : $S) => $m
+          preferHigher := true
+          severity := "critical" : RoundingArbitrageLaw $S _ })
+  | `(rounding_law $name ($s : $S) metric: $m direction: lower) =>
+      `({ name := $name
+          valueMetric := fun ($s : $S) => $m
+          preferHigher := false
+          severity := "critical" : RoundingArbitrageLaw $S _ })
+
+/-- Declarative reentrant-callback / cross-workflow interaction law
+(`ReentrancyInteractionLaw`):
+```lean
+reentrancy_law "escrow-callback-double-release" (a : Action) (s0 : State) (s1 : State)
+  callback: (a == .callbackRelease)
+  severity: "critical"
+  ?- (s1.released > s0.deposited)
+``` -/
+scoped syntax "reentrancy_law " term:max " (" ident " : " term ")" " (" ident " : " term ")"
+    " (" ident " : " term ")" " callback: " term (" severity: " term:max)? " ?- " term : term
+
+macro_rules
+  | `(reentrancy_law $name ($a : $E) ($s0 : $S) ($s1 : $_S1) callback: $cb severity: $sev ?- $cond) =>
+      `({ name := $name
+          isCallbackAction := fun ($a : $E) => $cb
+          isInvariantBroken := fun ($s0 : $S) ($s1 : $S) => $cond
+          severity := $sev : ReentrancyInteractionLaw $S $E })
+  | `(reentrancy_law $name ($a : $E) ($s0 : $S) ($s1 : $_S1) callback: $cb ?- $cond) =>
+      `({ name := $name
+          isCallbackAction := fun ($a : $E) => $cb
+          isInvariantBroken := fun ($s0 : $S) ($s1 : $S) => $cond
+          severity := "critical" : ReentrancyInteractionLaw $S $E })
+
 /-! ## 4. Composable POO Mixin Refinement Block (`business_refine`) -/
 
 /-- Scoped syntax category for individual clauses in a `business_refine` block. -/

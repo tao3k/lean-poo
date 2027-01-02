@@ -476,6 +476,127 @@ private def designChallengeOverlay : Json :=
   | .ok rep => rep.overallPassed && rep.results.any fun s => s.name == "design-challenge"
   | .error _ => false
 
+/-! ## 5b. Wave 15 Probes: Rounding-Dust Arbitrage, Reentrancy Callback & Zero-Trust ITF -/
+
+private structure FeeVaultState where
+  deposited : Nat
+  released : Nat
+  feesCollected : Nat
+  locked : Bool
+  deriving DecidableEq, Repr
+
+private inductive FeeVaultAction where
+  | payWithFee (amount : Nat)
+  | enterRelease (amount : Nat)
+  | callbackRelease (amount : Nat)
+  | exitRelease
+  deriving DecidableEq, Repr
+
+private def feeVaultInit : FeeVaultState :=
+  { deposited := 100, released := 0, feesCollected := 0, locked := false }
+
+private def feeVaultIsInit (s : FeeVaultState) : Bool := s == feeVaultInit
+
+-- Buggy floor-division fee (`amount / 10`) + unguarded reentrant callback!
+private def buggyFeeVaultStep (s : FeeVaultState) : List (FeeVaultAction × FeeVaultState) :=
+  let payActs := [10, 5, 4].map fun amt =>
+    (.payWithFee amt, { s with feesCollected := s.feesCollected + amt / 10 })
+  let enterActs :=
+    if s.released + 60 <= s.deposited then
+      [(.enterRelease 60, { s with released := s.released + 60, locked := true })]
+    else []
+  let cbActs :=
+    if s.locked then
+      [(.callbackRelease 60, { s with released := s.released + 60 })]
+    else []
+  let exitActs := if s.locked then [(.exitRelease, { s with locked := false })] else []
+  payActs ++ enterActs ++ cbActs ++ exitActs
+
+-- Hardened ceiling-division fee (`(amount + 9) / 10`) + checks-effects-interactions (no callback release while locked).
+private def fixedFeeVaultStep (s : FeeVaultState) : List (FeeVaultAction × FeeVaultState) :=
+  let payActs := [10, 5, 4].map fun amt =>
+    (.payWithFee amt, { s with feesCollected := s.feesCollected + (amt + 9) / 10 })
+  let enterActs :=
+    if !s.locked && s.released + 60 <= s.deposited then
+      [(.enterRelease 60, { s with released := s.released + 60, locked := true })]
+    else []
+  let exitActs := if s.locked then [(.exitRelease, { s with locked := false })] else []
+  payActs ++ enterActs ++ exitActs
+
+private def feeDustLaw : RoundingArbitrageLaw FeeVaultState FeeVaultAction :=
+  rounding_law "floor-fee-dust-underpayment" (s : FeeVaultState)
+    metric: (Int.ofNat s.feesCollected)
+    direction: lower
+    severity: "critical"
+
+private def callbackDoubleReleaseLaw : ReentrancyInteractionLaw FeeVaultState FeeVaultAction :=
+  reentrancy_law "vault-callback-double-release" (a : FeeVaultAction) (s0 : FeeVaultState) (s1 : FeeVaultState)
+    callback: (match a with | .callbackRelease _ => true | _ => false)
+    severity: "critical"
+    ?- (s1.released > s0.deposited)
+
+private def feeVaultSeeds : List (AttackTrace FeeVaultState FeeVaultAction) :=
+  [{ initial := feeVaultInit, steps := [] }]
+
+private def encodeRoundingWit (w : Oracle.RoundingArbitrageWitness FeeVaultState FeeVaultAction) : Json :=
+  Json.mkObj [("splitLen", Lean.toJson w.splitSteps.length)]
+
+private def encodeReentrancyWit (w : Oracle.ReentrancyWitness FeeVaultState FeeVaultAction) : Json :=
+  Json.mkObj [("steps", Lean.toJson w.interleavedSteps.length)]
+
+private def buggyRoundingProbe : Strengthening.DesignChallengeProbe :=
+  Strengthening.DesignChallengeProbe.ofRoundingArbitrage
+    "vault-fee-dust" feeDustLaw "buggy-fee-vault" feeVaultIsInit buggyFeeVaultStep
+    feeVaultSeeds [(.payWithFee 10, [.payWithFee 5, .payWithFee 5])] encodeRoundingWit
+
+private def fixedRoundingProbe : Strengthening.DesignChallengeProbe :=
+  Strengthening.DesignChallengeProbe.ofRoundingArbitrage
+    "vault-fee-dust" feeDustLaw "fixed-fee-vault" feeVaultIsInit fixedFeeVaultStep
+    feeVaultSeeds [(.payWithFee 10, [.payWithFee 5, .payWithFee 5])] encodeRoundingWit
+
+private def buggyReentrancyProbe : Strengthening.DesignChallengeProbe :=
+  Strengthening.DesignChallengeProbe.ofReentrancyBypass
+    "vault-reentrancy" callbackDoubleReleaseLaw "buggy-fee-vault" feeVaultIsInit buggyFeeVaultStep
+    feeVaultSeeds [[.enterRelease 60, .callbackRelease 60, .exitRelease]] encodeReentrancyWit
+
+private def fixedReentrancyProbe : Strengthening.DesignChallengeProbe :=
+  Strengthening.DesignChallengeProbe.ofReentrancyBypass
+    "vault-reentrancy" callbackDoubleReleaseLaw "fixed-fee-vault" feeVaultIsInit fixedFeeVaultStep
+    feeVaultSeeds [[.enterRelease 60, .callbackRelease 60, .exitRelease]] encodeReentrancyWit
+
+private def itfFreezeProbe : Strengthening.DesignChallengeProbe :=
+  Strengthening.DesignChallengeProbe.ofItfRefutation
+    "tlc-itf-freeze-probe" strengthenedSpec freezeMutant decodeGateItfState decodeGateItfAction [sampleTlcItfTrace]
+
+#guard match buggyRoundingProbe.run {} with | .refuted "rounding-dust-arbitrage" _ _ => true | _ => false
+#guard match fixedRoundingProbe.run {} with | .survived _ (_ :: _) => true | _ => false
+#guard match buggyReentrancyProbe.run {} with | .refuted "reentrancy-callback-bypass" _ _ => true | _ => false
+#guard match fixedReentrancyProbe.run {} with | .survived _ (_ :: _) => true | _ => false
+#guard match itfFreezeProbe.run {} with | .refuted "external-itf-refutation" _ _ => true | _ => false
+
+theorem buggy_vault_fee_dust_disproved :
+    ∃ w : Oracle.RoundingArbitrageWitness FeeVaultState FeeVaultAction,
+      Oracle.verifyRoundingArbitrage feeDustLaw
+        (CheckedSystem.ofForwardStep "buggy-fee-vault" feeVaultIsInit buggyFeeVaultStep) w = true :=
+  Strengthening.DesignChallengeProbe.ofRoundingArbitrage_refuted_disproves
+    "vault-fee-dust" feeDustLaw "buggy-fee-vault" feeVaultIsInit buggyFeeVaultStep
+    feeVaultSeeds [(.payWithFee 10, [.payWithFee 5, .payWithFee 5])] encodeRoundingWit {} _ _ _ rfl
+
+theorem buggy_vault_reentrancy_disproved :
+    ∃ w : Oracle.ReentrancyWitness FeeVaultState FeeVaultAction,
+      Oracle.verifyReentrancyBypass callbackDoubleReleaseLaw
+        (CheckedSystem.ofForwardStep "buggy-fee-vault" feeVaultIsInit buggyFeeVaultStep) w = true :=
+  Strengthening.DesignChallengeProbe.ofReentrancyBypass_refuted_disproves
+    "vault-reentrancy" callbackDoubleReleaseLaw "buggy-fee-vault" feeVaultIsInit buggyFeeVaultStep
+    feeVaultSeeds [[.enterRelease 60, .callbackRelease 60, .exitRelease]] encodeReentrancyWit {} _ _ _ rfl
+
+theorem itf_probe_disproves_freeze_mutant :
+    ¬ (∀ s, Reachable freezeMutant.isInit freezeMutant.stepRel s →
+        strengthenedSpec.anyThreatActive s = false) :=
+  Strengthening.DesignChallengeProbe.ofItfRefutation_refuted_disproves
+    "tlc-itf-freeze-probe" strengthenedSpec freezeMutant decodeGateItfState decodeGateItfAction
+    [sampleTlcItfTrace] {} _ _ _ rfl
+
 /-! ## 6. Kernel Axiom Audit (`0 sorryAx`, `0 Lean.ofReduceBool`) -/
 
 #print axioms LeanPoo.Challenge.Strengthening.applyThreat_preserves_attack
@@ -490,14 +611,24 @@ private def designChallengeOverlay : Json :=
 #print axioms LeanPoo.Challenge.Oracle.searchSequenceArbitrage_sound
 #print axioms LeanPoo.Challenge.Oracle.verifyWorkflowWitness_certifies_reachability
 #print axioms LeanPoo.Challenge.Oracle.searchWorkflowWitness_sound
+#print axioms LeanPoo.Challenge.Oracle.verifyRoundingArbitrage_disproves_roundingSafety
+#print axioms LeanPoo.Challenge.Oracle.searchRoundingArbitrage_sound
+#print axioms LeanPoo.Challenge.Oracle.verifyReentrancyBypass_disproves_isolation
+#print axioms LeanPoo.Challenge.Oracle.searchReentrancyBypass_sound
 #print axioms LeanPoo.Challenge.Strengthening.DesignChallengeProbe.ofSplitBypass_refuted_disproves
 #print axioms LeanPoo.Challenge.Strengthening.DesignChallengeProbe.ofSequenceArbitrage_refuted_disproves
 #print axioms LeanPoo.Challenge.Strengthening.DesignChallengeProbe.ofWorkflowLiveness_survived_certifies
+#print axioms LeanPoo.Challenge.Strengthening.DesignChallengeProbe.ofRoundingArbitrage_refuted_disproves
+#print axioms LeanPoo.Challenge.Strengthening.DesignChallengeProbe.ofReentrancyBypass_refuted_disproves
+#print axioms LeanPoo.Challenge.Strengthening.DesignChallengeProbe.ofItfRefutation_refuted_disproves
 #print axioms strengthened_spec_disproves_freeze_mutant
 #print axioms hybrid_backward_oracle_refutes_freeze_mutant
 #print axioms tlc_itf_replay_disproves_freeze_mutant
 #print axioms buggy_payout_split_smurfing_disproved
 #print axioms buggy_payout_refund_replay_disproved
 #print axioms fixed_payout_liveness_certified
+#print axioms buggy_vault_fee_dust_disproved
+#print axioms buggy_vault_reentrancy_disproved
+#print axioms itf_probe_disproves_freeze_mutant
 
 end Tests.ChallengeStrengthening

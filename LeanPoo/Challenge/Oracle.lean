@@ -258,28 +258,51 @@ theorem verifySplitBypass_disproves_splitSafety {S A : Type}
   rw [hFalse] at hBypass
   cases hBypass
 
-private def searchSplitBypassTrySplits {S A : Type} [DecidableEq S] [DecidableEq A]
-    (law : SplitBypassLaw S A) (sys : CheckedSystem S A) (stepFn : S → List (A × S))
-    (tr : AttackTrace S A) : List (A × List A) → Option (SplitBypassWitness S A)
+/-- Generic verified-witness search over a candidate list, guaranteeing that every
+returned witness satisfies `verify w = true`. -/
+private def findVerified {α W : Type} (build : α → Option W) (verify : W → Bool) :
+    List α → Option W
   | [] => none
-  | (big, splitActs) :: rest =>
-      match execActionSeq stepFn tr.finalState splitActs with
-      | some steps =>
-          let w : SplitBypassWitness S A :=
-            { prefixTrace := tr, blockedAction := big, splitSteps := steps }
-          if verifySplitBypass law sys (forwardActionBlocked stepFn) w then some w
-          else searchSplitBypassTrySplits law sys stepFn tr rest
-      | none => searchSplitBypassTrySplits law sys stepFn tr rest
+  | x :: rest =>
+      match build x with
+      | some w => if verify w then some w else findVerified build verify rest
+      | none => findVerified build verify rest
 
-private def searchSplitBypassTrySeeds {S A : Type} [DecidableEq S] [DecidableEq A]
-    (law : SplitBypassLaw S A) (sys : CheckedSystem S A) (stepFn : S → List (A × S))
-    (candidateSplits : List (A × List A)) :
-    List (AttackTrace S A) → Option (SplitBypassWitness S A)
+private theorem findVerified_sound {α W : Type} (build : α → Option W) (verify : W → Bool) :
+    ∀ (xs : List α) (w : W), findVerified build verify xs = some w → verify w = true
+  | [], _, h => by cases h
+  | x :: rest, w, h => by
+      unfold findVerified at h
+      cases hB : build x with
+      | none => rw [hB] at h; exact findVerified_sound build verify rest w h
+      | some w0 =>
+          rw [hB] at h; dsimp only at h
+          split at h
+          · rename_i hV; injection h with hEq; subst hEq; exact hV
+          · exact findVerified_sound build verify rest w h
+
+private def findAcrossSeeds {Seed α W : Type}
+    (build : Seed → α → Option W) (verify : W → Bool) (cands : List α) :
+    List Seed → Option W
   | [] => none
-  | tr :: rest =>
-      match searchSplitBypassTrySplits law sys stepFn tr candidateSplits with
+  | seed :: rest =>
+      match findVerified (build seed) verify cands with
       | some w => some w
-      | none => searchSplitBypassTrySeeds law sys stepFn candidateSplits rest
+      | none => findAcrossSeeds build verify cands rest
+
+private theorem findAcrossSeeds_sound {Seed α W : Type}
+    (build : Seed → α → Option W) (verify : W → Bool) (cands : List α) :
+    ∀ (seeds : List Seed) (w : W),
+      findAcrossSeeds build verify cands seeds = some w → verify w = true
+  | [], _, h => by cases h
+  | seed :: rest, w, h => by
+      unfold findAcrossSeeds at h
+      cases hF : findVerified (build seed) verify cands with
+      | some w0 =>
+          rw [hF] at h; injection h with hEq; subst hEq
+          exact findVerified_sound (build seed) verify cands w0 hF
+      | none =>
+          rw [hF] at h; exact findAcrossSeeds_sound build verify cands rest w h
 
 /-- Automated discovery oracle probing candidate `(blockedAction, splitActions)`
 decompositions across reachable `seedTraces`. -/
@@ -288,50 +311,13 @@ def searchSplitBypass {S A : Type} [DecidableEq S] [DecidableEq A]
     (isInit : S → Bool) (stepFn : S → List (A × S))
     (seedTraces : List (AttackTrace S A))
     (candidateSplits : List (A × List A)) : Option (SplitBypassWitness S A) :=
-  searchSplitBypassTrySeeds law (CheckedSystem.ofForwardStep name isInit stepFn)
-    stepFn candidateSplits seedTraces
-
-private theorem searchSplitBypassTrySplits_sound {S A : Type} [DecidableEq S] [DecidableEq A]
-    (law : SplitBypassLaw S A) (sys : CheckedSystem S A) (stepFn : S → List (A × S))
-    (tr : AttackTrace S A) :
-    ∀ (splits : List (A × List A)) (w : SplitBypassWitness S A),
-      searchSplitBypassTrySplits law sys stepFn tr splits = some w →
-      verifySplitBypass law sys (forwardActionBlocked stepFn) w = true
-  | [], _, h => by cases h
-  | (big, splitActs) :: rest, w, h => by
-      unfold searchSplitBypassTrySplits at h
-      cases hExec : execActionSeq stepFn tr.finalState splitActs with
-      | none =>
-          rw [hExec] at h
-          exact searchSplitBypassTrySplits_sound law sys stepFn tr rest w h
-      | some steps =>
-          rw [hExec] at h
-          dsimp only at h
-          split at h
-          · rename_i hVer
-            injection h with hEq
-            subst hEq
-            exact hVer
-          · exact searchSplitBypassTrySplits_sound law sys stepFn tr rest w h
-
-private theorem searchSplitBypassTrySeeds_sound {S A : Type} [DecidableEq S] [DecidableEq A]
-    (law : SplitBypassLaw S A) (sys : CheckedSystem S A) (stepFn : S → List (A × S))
-    (candidateSplits : List (A × List A)) :
-    ∀ (seeds : List (AttackTrace S A)) (w : SplitBypassWitness S A),
-      searchSplitBypassTrySeeds law sys stepFn candidateSplits seeds = some w →
-      verifySplitBypass law sys (forwardActionBlocked stepFn) w = true
-  | [], _, h => by cases h
-  | tr :: rest, w, h => by
-      unfold searchSplitBypassTrySeeds at h
-      cases hTry : searchSplitBypassTrySplits law sys stepFn tr candidateSplits with
-      | some w0 =>
-          rw [hTry] at h
-          injection h with hEq
-          subst hEq
-          exact searchSplitBypassTrySplits_sound law sys stepFn tr candidateSplits w0 hTry
-      | none =>
-          rw [hTry] at h
-          exact searchSplitBypassTrySeeds_sound law sys stepFn candidateSplits rest w h
+  findAcrossSeeds
+    (fun tr (big, splitActs) =>
+      (execActionSeq stepFn tr.finalState splitActs).map fun steps =>
+        { prefixTrace := tr, blockedAction := big, splitSteps := steps })
+    (verifySplitBypass law (CheckedSystem.ofForwardStep name isInit stepFn)
+      (forwardActionBlocked stepFn))
+    candidateSplits seedTraces
 
 /-- **Automated Split-Bypass Oracle Soundness**: every witness synthesized by
 `searchSplitBypass` constructively passes `verifySplitBypass` inside the Lean 4
@@ -345,8 +331,7 @@ theorem searchSplitBypass_sound {S A : Type} [DecidableEq S] [DecidableEq A]
     (hSome : searchSplitBypass law name isInit stepFn seedTraces candidateSplits = some w) :
     verifySplitBypass law (CheckedSystem.ofForwardStep name isInit stepFn)
       (forwardActionBlocked stepFn) w = true :=
-  searchSplitBypassTrySeeds_sound law (CheckedSystem.ofForwardStep name isInit stepFn)
-    stepFn candidateSplits seedTraces w hSome
+  findAcrossSeeds_sound _ _ candidateSplits seedTraces w hSome
 
 /-- Concrete 2-sequence order-dependence / replay arbitrage witness from a
 common reachable base state `prefixTrace.finalState`. -/
@@ -413,30 +398,6 @@ def commutationAndReplayPairs {A : Type} [DecidableEq A] (actions : List A) :
       if a == b then none else some ([a, b], [b, a])
   replays ++ commutes
 
-private def searchArbitrageTryPairs {S A : Type} [DecidableEq S] [DecidableEq A]
-    (law : SequenceArbitrageLaw S A) (sys : CheckedSystem S A) (stepFn : S → List (A × S))
-    (tr : AttackTrace S A) :
-    List (List A × List A) → Option (SequenceArbitrageWitness S A)
-  | [] => none
-  | (actsA, actsB) :: rest =>
-      match execActionSeq stepFn tr.finalState actsA, execActionSeq stepFn tr.finalState actsB with
-      | some sA, some sB =>
-          let w : SequenceArbitrageWitness S A :=
-            { prefixTrace := tr, branchA := sA, branchB := sB }
-          if verifySequenceArbitrage law sys w then some w
-          else searchArbitrageTryPairs law sys stepFn tr rest
-      | _, _ => searchArbitrageTryPairs law sys stepFn tr rest
-
-private def searchArbitrageTrySeeds {S A : Type} [DecidableEq S] [DecidableEq A]
-    (law : SequenceArbitrageLaw S A) (sys : CheckedSystem S A) (stepFn : S → List (A × S))
-    (candidatePairs : List (List A × List A)) :
-    List (AttackTrace S A) → Option (SequenceArbitrageWitness S A)
-  | [] => none
-  | tr :: rest =>
-      match searchArbitrageTryPairs law sys stepFn tr candidatePairs with
-      | some w => some w
-      | none => searchArbitrageTrySeeds law sys stepFn candidatePairs rest
-
 /-- Automated discovery oracle probing 2-sequence action pairs across reachable
 `seedTraces`. -/
 def searchSequenceArbitrage {S A : Type} [DecidableEq S] [DecidableEq A]
@@ -444,56 +405,13 @@ def searchSequenceArbitrage {S A : Type} [DecidableEq S] [DecidableEq A]
     (isInit : S → Bool) (stepFn : S → List (A × S))
     (seedTraces : List (AttackTrace S A))
     (candidatePairs : List (List A × List A)) : Option (SequenceArbitrageWitness S A) :=
-  searchArbitrageTrySeeds law (CheckedSystem.ofForwardStep name isInit stepFn)
-    stepFn candidatePairs seedTraces
-
-private theorem searchArbitrageTryPairs_sound {S A : Type} [DecidableEq S] [DecidableEq A]
-    (law : SequenceArbitrageLaw S A) (sys : CheckedSystem S A) (stepFn : S → List (A × S))
-    (tr : AttackTrace S A) :
-    ∀ (pairs : List (List A × List A)) (w : SequenceArbitrageWitness S A),
-      searchArbitrageTryPairs law sys stepFn tr pairs = some w →
-      verifySequenceArbitrage law sys w = true
-  | [], _, h => by cases h
-  | (actsA, actsB) :: rest, w, h => by
-      unfold searchArbitrageTryPairs at h
-      cases hA : execActionSeq stepFn tr.finalState actsA with
-      | none =>
-          rw [hA] at h
-          exact searchArbitrageTryPairs_sound law sys stepFn tr rest w h
-      | some sA =>
-          rw [hA] at h
-          cases hB : execActionSeq stepFn tr.finalState actsB with
-          | none =>
-              rw [hB] at h
-              exact searchArbitrageTryPairs_sound law sys stepFn tr rest w h
-          | some sB =>
-              rw [hB] at h
-              dsimp only at h
-              split at h
-              · rename_i hVer
-                injection h with hEq
-                subst hEq
-                exact hVer
-              · exact searchArbitrageTryPairs_sound law sys stepFn tr rest w h
-
-private theorem searchArbitrageTrySeeds_sound {S A : Type} [DecidableEq S] [DecidableEq A]
-    (law : SequenceArbitrageLaw S A) (sys : CheckedSystem S A) (stepFn : S → List (A × S))
-    (candidatePairs : List (List A × List A)) :
-    ∀ (seeds : List (AttackTrace S A)) (w : SequenceArbitrageWitness S A),
-      searchArbitrageTrySeeds law sys stepFn candidatePairs seeds = some w →
-      verifySequenceArbitrage law sys w = true
-  | [], _, h => by cases h
-  | tr :: rest, w, h => by
-      unfold searchArbitrageTrySeeds at h
-      cases hTry : searchArbitrageTryPairs law sys stepFn tr candidatePairs with
-      | some w0 =>
-          rw [hTry] at h
-          injection h with hEq
-          subst hEq
-          exact searchArbitrageTryPairs_sound law sys stepFn tr candidatePairs w0 hTry
-      | none =>
-          rw [hTry] at h
-          exact searchArbitrageTrySeeds_sound law sys stepFn candidatePairs rest w h
+  findAcrossSeeds
+    (fun tr (actsA, actsB) =>
+      match execActionSeq stepFn tr.finalState actsA, execActionSeq stepFn tr.finalState actsB with
+      | some sA, some sB => some { prefixTrace := tr, branchA := sA, branchB := sB }
+      | _, _ => none)
+    (verifySequenceArbitrage law (CheckedSystem.ofForwardStep name isInit stepFn))
+    candidatePairs seedTraces
 
 /-- **Automated Sequence-Arbitrage Oracle Soundness**: every witness returned
 by `searchSequenceArbitrage` constructively passes `verifySequenceArbitrage`
@@ -506,8 +424,7 @@ theorem searchSequenceArbitrage_sound {S A : Type} [DecidableEq S] [DecidableEq 
     (w : SequenceArbitrageWitness S A)
     (hSome : searchSequenceArbitrage law name isInit stepFn seedTraces candidatePairs = some w) :
     verifySequenceArbitrage law (CheckedSystem.ofForwardStep name isInit stepFn) w = true :=
-  searchArbitrageTrySeeds_sound law (CheckedSystem.ofForwardStep name isInit stepFn)
-    stepFn candidatePairs seedTraces w hSome
+  findAcrossSeeds_sound _ _ candidatePairs seedTraces w hSome
 
 /-- Decidable kernel verifier certifying that a mandatory business workflow
 `goal` is reachable in `sys` via `tr` without triggering any `spec` threat. -/
@@ -595,5 +512,148 @@ theorem searchWorkflowWitness_sound {S A : Type} [DecidableEq S] [DecidableEq A]
     verifyWorkflowWitness spec (CheckedSystem.ofForwardStep name isInit stepFn) goal tr = true :=
   searchWorkflowBfs_sound spec (CheckedSystem.ofForwardStep name isInit stepFn)
     stepFn goal maxDepth ((initStates.filter isInit).map fun s => { initial := s, steps := [] }) tr hSome
+
+/-! ## 4. Rounding-Dust Arbitrage & Reentrant-Callback Interaction Oracles -/
+
+/-- Concrete rounding / fee-dust arbitrage witness comparing an atomic transition
+`(atomicAction, atomicNext)` against a split sequence `splitSteps` launched from
+the same reachable state `prefixTrace.finalState`. -/
+structure RoundingArbitrageWitness (S A : Type) where
+  prefixTrace : AttackTrace S A
+  atomicAction : A
+  atomicNext : S
+  splitSteps : List (A × S)
+  deriving DecidableEq, Repr
+
+def RoundingArbitrageWitness.splitFinalState {S A : Type}
+    (w : RoundingArbitrageWitness S A) : S :=
+  traceFinalState w.prefixTrace.finalState w.splitSteps
+
+/-- Decidable kernel verifier certifying a rounding / fee-dust arbitrage witness. -/
+def verifyRoundingArbitrage {S A : Type}
+    (law : RoundingArbitrageLaw S A) (sys : CheckedSystem S A)
+    (w : RoundingArbitrageWitness S A) : Bool :=
+  !w.splitSteps.isEmpty &&
+    verifyTrace sys w.prefixTrace &&
+    sys.stepCheck w.prefixTrace.finalState w.atomicAction w.atomicNext &&
+    checkTraceSteps sys.stepCheck w.prefixTrace.finalState w.splitSteps &&
+    law.isExploit w.atomicNext w.splitFinalState
+
+/-- **Rounding-Arbitrage Disproof Theorem**: any witness accepted by
+`verifyRoundingArbitrage` constructively proves inside Lean's kernel that an
+atomic transition and a valid split sequence from the same reachable state
+exhibit strict `valueMetric` arbitrage (zero SMT in the proof TCB). -/
+theorem verifyRoundingArbitrage_disproves_roundingSafety {S A : Type}
+    (law : RoundingArbitrageLaw S A) (sys : CheckedSystem S A)
+    (w : RoundingArbitrageWitness S A)
+    (hOk : verifyRoundingArbitrage law sys w = true) :
+    ¬ (∀ s0 sAtomic sSplit,
+        Reachable sys.isInit sys.stepRel s0 →
+        sys.stepRel s0 w.atomicAction sAtomic →
+        traceStepsValid sys.stepRel s0 w.splitSteps →
+        sSplit = traceFinalState s0 w.splitSteps →
+        law.isExploit sAtomic sSplit = false) := by
+  intro hSafe
+  unfold verifyRoundingArbitrage at hOk
+  simp only [Bool.and_eq_true] at hOk
+  rcases hOk with ⟨⟨⟨⟨_, hPrefix⟩, hAtom⟩, hSplit⟩, hExp⟩
+  have hFalse := hSafe w.prefixTrace.finalState w.atomicNext w.splitFinalState
+    (verifyTrace_reachable sys w.prefixTrace hPrefix)
+    (sys.stepCheck_sound _ _ _ hAtom)
+    (checkTraceSteps_sound sys.stepRel sys.stepCheck sys.stepCheck_sound
+      w.splitSteps w.prefixTrace.finalState hSplit)
+    rfl
+  rw [hExp] at hFalse; cases hFalse
+
+/-- Automated rounding/fee-dust arbitrage discovery oracle across `seedTraces`. -/
+def searchRoundingArbitrage {S A : Type} [DecidableEq S] [DecidableEq A]
+    (law : RoundingArbitrageLaw S A) (name : String)
+    (isInit : S → Bool) (stepFn : S → List (A × S))
+    (seedTraces : List (AttackTrace S A))
+    (candidates : List (A × List A)) : Option (RoundingArbitrageWitness S A) :=
+  findAcrossSeeds
+    (fun tr (atomicAct, splitActs) =>
+      match (stepFn tr.finalState).find? (fun p => p.1 == atomicAct),
+            execActionSeq stepFn tr.finalState splitActs with
+      | some (_, sAtom), some sSplit =>
+          some { prefixTrace := tr, atomicAction := atomicAct, atomicNext := sAtom, splitSteps := sSplit }
+      | _, _ => none)
+    (verifyRoundingArbitrage law (CheckedSystem.ofForwardStep name isInit stepFn))
+    candidates seedTraces
+
+theorem searchRoundingArbitrage_sound {S A : Type} [DecidableEq S] [DecidableEq A]
+    (law : RoundingArbitrageLaw S A) (name : String)
+    (isInit : S → Bool) (stepFn : S → List (A × S))
+    (seedTraces : List (AttackTrace S A)) (candidates : List (A × List A))
+    (w : RoundingArbitrageWitness S A)
+    (hSome : searchRoundingArbitrage law name isInit stepFn seedTraces candidates = some w) :
+    verifyRoundingArbitrage law (CheckedSystem.ofForwardStep name isInit stepFn) w = true :=
+  findAcrossSeeds_sound _ _ candidates seedTraces w hSome
+
+/-- Concrete reentrant-callback / cross-workflow interaction witness. -/
+structure ReentrancyWitness (S A : Type) where
+  prefixTrace : AttackTrace S A
+  interleavedSteps : List (A × S)
+  deriving DecidableEq, Repr
+
+def ReentrancyWitness.finalState {S A : Type} (w : ReentrancyWitness S A) : S :=
+  traceFinalState w.prefixTrace.finalState w.interleavedSteps
+
+/-- Decidable kernel verifier certifying a reentrant-callback invariant break. -/
+def verifyReentrancyBypass {S A : Type}
+    (law : ReentrancyInteractionLaw S A) (sys : CheckedSystem S A)
+    (w : ReentrancyWitness S A) : Bool :=
+  !w.interleavedSteps.isEmpty &&
+    verifyTrace sys w.prefixTrace &&
+    checkTraceSteps sys.stepCheck w.prefixTrace.finalState w.interleavedSteps &&
+    (w.interleavedSteps.any fun p => law.isCallbackAction p.1) &&
+    law.isInvariantBroken w.prefixTrace.finalState w.finalState
+
+/-- **Reentrancy-Bypass Disproof Theorem**: any witness accepted by
+`verifyReentrancyBypass` constructively proves inside Lean's kernel that an
+interleaved sequence containing a callback action breaks `law` from a reachable
+state. -/
+theorem verifyReentrancyBypass_disproves_isolation {S A : Type}
+    (law : ReentrancyInteractionLaw S A) (sys : CheckedSystem S A)
+    (w : ReentrancyWitness S A)
+    (hOk : verifyReentrancyBypass law sys w = true) :
+    ¬ (∀ s0 s1,
+        Reachable sys.isInit sys.stepRel s0 →
+        traceStepsValid sys.stepRel s0 w.interleavedSteps →
+        s1 = traceFinalState s0 w.interleavedSteps →
+        (∃ p ∈ w.interleavedSteps, law.isCallbackAction p.1 = true) →
+        law.isInvariantBroken s0 s1 = false) := by
+  intro hSafe
+  unfold verifyReentrancyBypass at hOk
+  simp only [Bool.and_eq_true] at hOk
+  rcases hOk with ⟨⟨⟨⟨_, hPrefix⟩, hSteps⟩, hCb⟩, hBroken⟩
+  have hFalse := hSafe w.prefixTrace.finalState w.finalState
+    (verifyTrace_reachable sys w.prefixTrace hPrefix)
+    (checkTraceSteps_sound sys.stepRel sys.stepCheck sys.stepCheck_sound
+      w.interleavedSteps w.prefixTrace.finalState hSteps)
+    rfl (List.any_eq_true.mp hCb)
+  rw [hBroken] at hFalse; cases hFalse
+
+/-- Automated reentrant-callback / cross-workflow discovery oracle. -/
+def searchReentrancyBypass {S A : Type} [DecidableEq S] [DecidableEq A]
+    (law : ReentrancyInteractionLaw S A) (name : String)
+    (isInit : S → Bool) (stepFn : S → List (A × S))
+    (seedTraces : List (AttackTrace S A))
+    (candidateSeqs : List (List A)) : Option (ReentrancyWitness S A) :=
+  findAcrossSeeds
+    (fun tr acts =>
+      (execActionSeq stepFn tr.finalState acts).map fun steps =>
+        { prefixTrace := tr, interleavedSteps := steps })
+    (verifyReentrancyBypass law (CheckedSystem.ofForwardStep name isInit stepFn))
+    candidateSeqs seedTraces
+
+theorem searchReentrancyBypass_sound {S A : Type} [DecidableEq S] [DecidableEq A]
+    (law : ReentrancyInteractionLaw S A) (name : String)
+    (isInit : S → Bool) (stepFn : S → List (A × S))
+    (seedTraces : List (AttackTrace S A)) (candidateSeqs : List (List A))
+    (w : ReentrancyWitness S A)
+    (hSome : searchReentrancyBypass law name isInit stepFn seedTraces candidateSeqs = some w) :
+    verifyReentrancyBypass law (CheckedSystem.ofForwardStep name isInit stepFn) w = true :=
+  findAcrossSeeds_sound _ _ candidateSeqs seedTraces w hSome
 
 end LeanPoo.Challenge.Oracle

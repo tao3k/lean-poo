@@ -555,6 +555,141 @@ theorem DesignChallengeProbe.ofWorkflowLiveness_survived_certifies {S A : Type} 
         (CheckedSystem.ofForwardStep sysName isInit stepFn) goal tr
         (Oracle.searchWorkflowWitness_sound spec sysName isInit stepFn initStates goal b.maxDepth tr hSearch)
 
+/-- Construct a kernel-backed rounding / fee-dust arbitrage probe powered by
+`Oracle.searchRoundingArbitrage` (zero SMT in the proof TCB). -/
+def DesignChallengeProbe.ofRoundingArbitrage {S A : Type} [DecidableEq S] [DecidableEq A]
+    (label : String)
+    (law : RoundingArbitrageLaw S A)
+    (sysName : String)
+    (isInit : S → Bool) (stepFn : S → List (A × S))
+    (seedTraces : List (AttackTrace S A))
+    (candidates : List (A × List A))
+    (encodeWitness : Oracle.RoundingArbitrageWitness S A → Json) : DesignChallengeProbe :=
+  { name := label
+    loopholeClass := "rounding-dust-arbitrage"
+    run := fun b =>
+      match Oracle.searchRoundingArbitrage law sysName isInit stepFn seedTraces candidates with
+      | some w =>
+          .refuted "rounding-dust-arbitrage"
+            (Json.mkObj
+              [ ("law", .str law.name),
+                ("severity", .str law.severity),
+                ("atomicMetric", Lean.toJson (law.valueMetric w.atomicNext)),
+                ("splitMetric", Lean.toJson (law.valueMetric w.splitFinalState)),
+                ("witness", encodeWitness w) ])
+            s!"Design flaw refuted: '{law.name}' exploited via integer truncation/rounding ({law.valueMetric w.atomicNext} vs {law.valueMetric w.splitFinalState}); switch to conservative ceiling/floor rounding or explicit remainder-bucket conservation."
+      | none =>
+          .survived (seedTraces.length * candidates.length)
+            [ s!"escalate:{label}:probe-prime-and-coprime-micro-splits",
+              s!"escalate:{label}:increase-seed-depth-to-{b.maxDepth + 2}" ] }
+
+/-- Construct a kernel-backed reentrant-callback / cross-workflow interaction
+probe powered by `Oracle.searchReentrancyBypass`. -/
+def DesignChallengeProbe.ofReentrancyBypass {S A : Type} [DecidableEq S] [DecidableEq A]
+    (label : String)
+    (law : ReentrancyInteractionLaw S A)
+    (sysName : String)
+    (isInit : S → Bool) (stepFn : S → List (A × S))
+    (seedTraces : List (AttackTrace S A))
+    (candidateSeqs : List (List A))
+    (encodeWitness : Oracle.ReentrancyWitness S A → Json) : DesignChallengeProbe :=
+  { name := label
+    loopholeClass := "reentrancy-callback-bypass"
+    run := fun b =>
+      match Oracle.searchReentrancyBypass law sysName isInit stepFn seedTraces candidateSeqs with
+      | some w =>
+          .refuted "reentrancy-callback-bypass"
+            (Json.mkObj
+              [ ("law", .str law.name),
+                ("severity", .str law.severity),
+                ("interleavedLength", Lean.toJson w.interleavedSteps.length),
+                ("witness", encodeWitness w) ])
+            s!"Design flaw refuted: '{law.name}' broken by reentrant callback sequence ({w.interleavedSteps.length} step(s)); enforce checks-effects-interactions state commit or reentrancy mutex before external dispatch."
+      | none =>
+          .survived (seedTraces.length * candidateSeqs.length)
+            [ s!"escalate:{label}:probe-nested-callback-depth-{b.maxDepth + 2}",
+              s!"escalate:{label}:cross-workflow-interleaving-via-quint-tlc" ] }
+
+/-- Zero-trust bridge lifting external Quint (`sim`, `tlc`, `apalache`) ITF
+counterexample traces directly into `DesignChallengeProbe`, replaying every step
+against `spec` and `sys` inside Lean's kernel via `Oracle.verifyItf`. -/
+def DesignChallengeProbe.ofItfRefutation {S A : Type}
+    (label : String)
+    (spec : BusinessSpec S A)
+    (sys : CheckedSystem S A)
+    (decodeState : LeanPoo.Quint.Itf.ItfState → Option S)
+    (decodeAction : Option String → Option A)
+    (candidateTraces : List LeanPoo.Quint.Itf.ItfTrace) : DesignChallengeProbe :=
+  { name := label
+    loopholeClass := "external-itf-refutation"
+    run := fun b =>
+      match candidateTraces.find? fun itf => Oracle.verifyItf spec sys decodeState decodeAction itf with
+      | some itf =>
+          .refuted "external-itf-refutation"
+            (Json.mkObj
+              [ ("spec", .str spec.name),
+                ("system", .str sys.name),
+                ("itfStates", Lean.toJson itf.states.length) ])
+            s!"External Quint/TLC ITF trace ({itf.states.length} states) kernel-verified as concrete safety refutation against '{spec.name}'."
+      | none =>
+          .survived candidateTraces.length
+            [ s!"escalate:{label}:run-quint-tlc-depth-{b.maxDepth + 4}-and-replay-itf" ] }
+
+/-- **Kernel Soundness (Rounding-Arbitrage Probe)**: `.refuted` constructively
+proves a kernel-verified `RoundingArbitrageWitness`. -/
+theorem DesignChallengeProbe.ofRoundingArbitrage_refuted_disproves {S A : Type}
+    [DecidableEq S] [DecidableEq A]
+    (label : String) (law : RoundingArbitrageLaw S A) (sysName : String)
+    (isInit : S → Bool) (stepFn : S → List (A × S))
+    (seedTraces : List (AttackTrace S A)) (candidates : List (A × List A))
+    (encodeWitness : Oracle.RoundingArbitrageWitness S A → Json) (b : Budget)
+    (cls : String) (wit : Json) (hint : String)
+    (hRef : (DesignChallengeProbe.ofRoundingArbitrage label law sysName isInit stepFn
+      seedTraces candidates encodeWitness).run b = .refuted cls wit hint) :
+    ∃ w : Oracle.RoundingArbitrageWitness S A,
+      Oracle.verifyRoundingArbitrage law (CheckedSystem.ofForwardStep sysName isInit stepFn) w = true := by
+  unfold DesignChallengeProbe.ofRoundingArbitrage at hRef; dsimp only at hRef
+  cases hSearch : Oracle.searchRoundingArbitrage law sysName isInit stepFn seedTraces candidates with
+  | none => rw [hSearch] at hRef; cases hRef
+  | some w => exact ⟨w, Oracle.searchRoundingArbitrage_sound law sysName isInit stepFn seedTraces candidates w hSearch⟩
+
+/-- **Kernel Soundness (Reentrancy-Bypass Probe)**: `.refuted` constructively
+proves a kernel-verified `ReentrancyWitness`. -/
+theorem DesignChallengeProbe.ofReentrancyBypass_refuted_disproves {S A : Type}
+    [DecidableEq S] [DecidableEq A]
+    (label : String) (law : ReentrancyInteractionLaw S A) (sysName : String)
+    (isInit : S → Bool) (stepFn : S → List (A × S))
+    (seedTraces : List (AttackTrace S A)) (candidateSeqs : List (List A))
+    (encodeWitness : Oracle.ReentrancyWitness S A → Json) (b : Budget)
+    (cls : String) (wit : Json) (hint : String)
+    (hRef : (DesignChallengeProbe.ofReentrancyBypass label law sysName isInit stepFn
+      seedTraces candidateSeqs encodeWitness).run b = .refuted cls wit hint) :
+    ∃ w : Oracle.ReentrancyWitness S A,
+      Oracle.verifyReentrancyBypass law (CheckedSystem.ofForwardStep sysName isInit stepFn) w = true := by
+  unfold DesignChallengeProbe.ofReentrancyBypass at hRef; dsimp only at hRef
+  cases hSearch : Oracle.searchReentrancyBypass law sysName isInit stepFn seedTraces candidateSeqs with
+  | none => rw [hSearch] at hRef; cases hRef
+  | some w => exact ⟨w, Oracle.searchReentrancyBypass_sound law sysName isInit stepFn seedTraces candidateSeqs w hSearch⟩
+
+/-- **Kernel Soundness (Zero-Trust External ITF Probe)**: `.refuted`
+constructively disproves safety of `sys` against `spec` inside Lean's kernel
+with zero trust in the external model checker. -/
+theorem DesignChallengeProbe.ofItfRefutation_refuted_disproves {S A : Type}
+    (label : String) (spec : BusinessSpec S A) (sys : CheckedSystem S A)
+    (decodeState : LeanPoo.Quint.Itf.ItfState → Option S)
+    (decodeAction : Option String → Option A)
+    (candidateTraces : List LeanPoo.Quint.Itf.ItfTrace) (b : Budget)
+    (cls : String) (wit : Json) (hint : String)
+    (hRef : (DesignChallengeProbe.ofItfRefutation label spec sys decodeState decodeAction
+      candidateTraces).run b = .refuted cls wit hint) :
+    ¬ (∀ s, Reachable sys.isInit sys.stepRel s → spec.anyThreatActive s = false) := by
+  unfold DesignChallengeProbe.ofItfRefutation at hRef; dsimp only at hRef
+  cases hFind : candidateTraces.find? (fun itf => Oracle.verifyItf spec sys decodeState decodeAction itf) with
+  | none => rw [hFind] at hRef; cases hRef
+  | some itf =>
+      exact Oracle.verifyItf_disproves_safety spec sys decodeState decodeAction itf
+        (List.find?_some hFind)
+
 /-- Evaluate a list of `DesignChallengeProbe`s against `b`, failing closed on
 empty probe lists, concrete business-logic design refutations, and broken
 mandatory workflow liveness, while emitting structured AI escalation frontier

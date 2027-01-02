@@ -186,6 +186,37 @@ structure SequenceArbitrageLaw (State Effect : Type) where
   kind : String := "order-arbitrage"
   severity : String := "critical"
 
+/-- Nonlinear-arithmetic / integer-rounding / fee-dust arbitrage law:
+detects when an atomic action produces state `sAtomic`, yet splitting or
+repeating micro-actions from the same reachable state produces `sSplit` with
+strictly advantageous `valueMetric` (`preferHigher = true`: payout/extraction
+amplified; `preferHigher = false`: fee/tax underpaid via truncation dust). -/
+structure RoundingArbitrageLaw (State Effect : Type) where
+  name : String
+  valueMetric : State → Int
+  preferHigher : Bool := true
+  severity : String := "critical"
+
+/-- Evaluates whether `sSplit` strictly exploits `valueMetric` relative to
+`sAtomic` under `law.preferHigher`. -/
+def RoundingArbitrageLaw.isExploit {State Effect : Type}
+    (law : RoundingArbitrageLaw State Effect) (sAtomic sSplit : State) : Bool :=
+  if law.preferHigher then
+    decide (law.valueMetric sSplit > law.valueMetric sAtomic)
+  else
+    decide (law.valueMetric sSplit < law.valueMetric sAtomic)
+
+/-- Cross-workflow / reentrant-callback interaction law: detects when an
+interleaved execution containing at least one callback/external-reentry action
+(`isCallbackAction a = true`) transitions from a valid entry state `sBefore` to
+`sAfter` satisfying `isInvariantBroken sBefore sAfter = true` (e.g. reentrant
+double-release or cross-module stale-balance read). -/
+structure ReentrancyInteractionLaw (State Effect : Type) where
+  name : String
+  isCallbackAction : Effect → Bool
+  isInvariantBroken : State → State → Bool
+  severity : String := "critical"
+
 /-! ## 2. First-Class `BusinessSpec` Prototype & Mixin Type -/
 
 /-- Conjunction of every `SealedGuard` registered on a `BusinessSpec`. -/
