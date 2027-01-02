@@ -53,6 +53,8 @@ check-business:
         LeanPoo.Business.Concurrency \
         LeanPoo.Business.LockFreeSlot \
         LeanPoo.Business.ProtocolConcurrency \
+        LeanPoo.Business.TieredDispatch \
+        LeanPoo.Business.SpinlockSafepoint \
         LeanPoo.Challenge.Contract \
         LeanPoo.Challenge.Refutation \
         LeanPoo.Challenge.Audit \
@@ -62,6 +64,7 @@ check-business:
         LeanPoo.Challenge.Quantitative \
         LeanPoo.Challenge.Concurrency \
         LeanPoo.Challenge.ProtocolConcurrency \
+        LeanPoo.Challenge.DispatchAndSafepoint \
         LeanPoo.Challenge.SurfaceModel \
         LeanPoo.Challenge.JsonSchedule \
         Tests.BusinessSyntax \
@@ -71,6 +74,7 @@ check-business:
         Tests.ChallengeQuantitative \
         Tests.ChallengeConcurrencyAndPareto \
         Tests.ChallengeProtocolConcurrency \
+        Tests.ChallengeDispatchAndSafepoint \
         Tests.ChallengeSurfaceAndJson
     just check-business-examples
 

@@ -521,6 +521,8 @@ import LeanPoo.Business.Quantitative
 import LeanPoo.Business.Concurrency
 import LeanPoo.Business.LockFreeSlot
 import LeanPoo.Business.ProtocolConcurrency
+import LeanPoo.Business.TieredDispatch
+import LeanPoo.Business.SpinlockSafepoint
 import LeanPoo.Challenge.Contract
 import LeanPoo.Challenge.SurfaceModel
 import LeanPoo.Challenge.Refutation
@@ -528,6 +530,7 @@ import LeanPoo.Challenge.Audit
 import LeanPoo.Challenge.Quantitative
 import LeanPoo.Challenge.Concurrency
 import LeanPoo.Challenge.ProtocolConcurrency
+import LeanPoo.Challenge.DispatchAndSafepoint
 import LeanPoo.Challenge.JsonSchedule
 import LeanPoo.Challenge.Synthesis
 import LeanPoo.Challenge.Strengthening
