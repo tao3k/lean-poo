@@ -109,9 +109,8 @@ structure CapabilityGuide where
   whenToUse : String
   entrypoints : List String
   missingObligations : List String
-  minimalTemplate : String
+  minimalTemplate : Json
   hardChecksEnforced : List String
-  deriving DecidableEq, Repr
 
 def CapabilityGuide.toJson (g : CapabilityGuide) : Json :=
   Json.mkObj
@@ -119,7 +118,7 @@ def CapabilityGuide.toJson (g : CapabilityGuide) : Json :=
       ("whenToUse", .str g.whenToUse),
       ("entrypoints", .arr (g.entrypoints.map Json.str).toArray),
       ("missingObligations", .arr (g.missingObligations.map Json.str).toArray),
-      ("minimalTemplate", .str g.minimalTemplate),
+      ("minimalTemplate", g.minimalTemplate),
       ("hardChecksEnforced", .arr (g.hardChecksEnforced.map Json.str).toArray) ]
 
 /-- Scenario-extensible specification of one capability slot (populated from
@@ -130,9 +129,8 @@ structure CapabilitySlotSpec where
   mandatoryTriggers : List String
   requiredObligations : List String
   entrypoints : List String
-  minimalTemplate : String
+  minimalTemplate : Json
   hardChecksEnforced : List String
-  deriving DecidableEq, Repr
 
 def CapabilitySlotSpec.toJson (s : CapabilitySlotSpec) : Json :=
   Json.mkObj
@@ -141,7 +139,7 @@ def CapabilitySlotSpec.toJson (s : CapabilitySlotSpec) : Json :=
       ("mandatoryTriggers", .arr (s.mandatoryTriggers.map Json.str).toArray),
       ("requiredObligations", .arr (s.requiredObligations.map Json.str).toArray),
       ("entrypoints", .arr (s.entrypoints.map Json.str).toArray),
-      ("minimalTemplate", .str s.minimalTemplate),
+      ("minimalTemplate", s.minimalTemplate),
       ("hardChecksEnforced", .arr (s.hardChecksEnforced.map Json.str).toArray) ]
 
 /-- Closed sum type for a slot decision: bare booleans are impossible by
@@ -199,7 +197,6 @@ structure SlotVerdict where
   triggeredBy : List String
   missingObligations : List String
   guide? : Option CapabilityGuide
-  deriving DecidableEq, Repr
 
 def SlotVerdict.isAdmitted (v : SlotVerdict) : Bool :=
   v.status.isAdmitted
@@ -217,7 +214,6 @@ structure GateVerdict where
   admitted : Bool
   minRationaleChars : Nat
   verdicts : List SlotVerdict
-  deriving DecidableEq, Repr
 
 def GateVerdict.toJson (g : GateVerdict) : Json :=
   Json.mkObj
@@ -384,7 +380,11 @@ def decodeCapabilitySlotSpecE (slotName : String) (j : Json) (ctx : String) :
   let triggers ← optStrListE j "mandatoryTriggers" ctx
   let obligations ← optStrListE j "requiredObligations" ctx
   let entrypoints ← optStrListE j "entrypoints" ctx
-  let tmpl ← reqStrE j "minimalTemplate" ctx
+  let tmpl ←
+    match j.getObjVal? "minimalTemplate" with
+    | .ok t@(.obj _) => .ok t
+    | .ok _ => .error s!"{ctx}: 'minimalTemplate' must be a structured JSON object (no escaped JSON strings)"
+    | .error _ => .error s!"{ctx}: missing required 'minimalTemplate' JSON object"
   let checks ← optStrListE j "hardChecksEnforced" ctx
   .ok { slotName := slotName
         whenToUse := whenToUse

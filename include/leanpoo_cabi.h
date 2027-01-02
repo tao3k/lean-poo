@@ -123,6 +123,12 @@ char *leanpoo_cabi_evolution_reconcile_and_gate(const char *req_json);
 /* Declarative, Functional Capability Gate (`LeanPoo.Verification.CapabilityGate`). */
 char *leanpoo_cabi_capability_evaluate_gate(const char *req_json);
 
+/* Constructive Non-Vacuity & Specification Soundness (`LeanPoo.Verification.SpecSoundness`). */
+char *leanpoo_cabi_spec_evaluate_soundness(const char *req_json);
+
+/* Declarative POO Mixin Composition & Slot Reasoning (`LeanPoo.Verification.PrototypeMixin`). */
+char *leanpoo_cabi_mixin_compose_and_evaluate(const char *req_json);
+
 #ifdef __cplusplus
 }
 #endif

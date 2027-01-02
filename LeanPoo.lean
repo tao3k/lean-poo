@@ -505,6 +505,8 @@ import LeanPoo.Verification.ContractClosureModel
 import LeanPoo.Verification.RefinementPremisesModel
 import LeanPoo.Verification.RefinementPremises
 import LeanPoo.Verification.CapabilityGate
+import LeanPoo.Verification.SpecSoundness
+import LeanPoo.Verification.PrototypeMixin
 import LeanPoo.Business.Interface
 import LeanPoo.Business.Combinators
 import LeanPoo.Business.Projection
@@ -564,6 +566,8 @@ import LeanPoo.FFI.BitmaskInvalidation
 import LeanPoo.FFI.QuintExports
 import LeanPoo.FFI.BusinessExports
 import LeanPoo.FFI.CapabilityGateExports
+import LeanPoo.FFI.SpecSoundnessExports
+import LeanPoo.FFI.PrototypeMixinExports
 import LeanPoo.FFI.EvolutionExports
 import LeanPoo.FFI.EvolutionCheckpointExports
 import LeanPoo.FFI.Exports

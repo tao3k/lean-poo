@@ -18,7 +18,11 @@ private def sampleEngineExtension : Json :=
               ("mandatoryTriggers", .arr #[.str "adaptive-overlay", .str "multi-generation-lineage", .str "cross-branch-reconciliation"]),
               ("requiredObligations", .arr #[.str "kernelDigest", .str "baseC4Prototype", .str "evolutionGraphLineage", .str "releaseGatePolicy"]),
               ("entrypoints", .arr #[.str "LeanPoo.Evolution.ReasoningProtocol", .str "LeanPoo.Evolution.ReleaseGate", .str "leanpoo_cabi_evolution_step"]),
-              ("minimalTemplate", .str "{\"mode\":\"enabled\",\"rationale\":\"<why>\",\"targetHazards\":[\"<hazard>\"],\"providedObligations\":[\"kernelDigest\",\"baseC4Prototype\",\"evolutionGraphLineage\",\"releaseGatePolicy\"]}"),
+              ("minimalTemplate", Json.mkObj
+                [ ("mode", .str "enabled"),
+                  ("rationale", .str "<why>"),
+                  ("targetHazards", .arr #[.str "<hazard>"]),
+                  ("providedObligations", .arr #[.str "kernelDigest", .str "baseC4Prototype", .str "evolutionGraphLineage", .str "releaseGatePolicy"]) ]),
               ("hardChecksEnforced", .arr #[.str "kernelDigest-immutable", .str "c4-sealed-non-weakening", .str "release-gate-policy-attested"]) ]) ]) ]
 
 /-! 1. Omitted slot fails closed AND emits concise guide -/

@@ -78,6 +78,8 @@ extern lean_object *leanpoo_ffi_evolution_reconcile_checkpoints(lean_object *req
 extern lean_object *leanpoo_ffi_evolution_evaluate_release_gate(lean_object *req_json);
 extern lean_object *leanpoo_ffi_evolution_reconcile_and_gate(lean_object *req_json);
 extern lean_object *leanpoo_ffi_capability_evaluate_gate(lean_object *req_json);
+extern lean_object *leanpoo_ffi_spec_evaluate_soundness(lean_object *req_json);
+extern lean_object *leanpoo_ffi_mixin_compose_and_evaluate(lean_object *req_json);
 
 static pthread_once_t g_leanpoo_cabi_once = PTHREAD_ONCE_INIT;
 static int g_leanpoo_cabi_ready = 0;
@@ -457,4 +459,20 @@ char *leanpoo_cabi_capability_evaluate_gate(const char *req_json) {
     }
     return leanpoo_cabi_take_lean_str(
         leanpoo_ffi_capability_evaluate_gate(leanpoo_cabi_mk_str(req_json)));
+}
+
+char *leanpoo_cabi_spec_evaluate_soundness(const char *req_json) {
+    if (!leanpoo_cabi_init()) {
+        return leanpoo_cabi_err_json("leanpoo runtime initialization failed");
+    }
+    return leanpoo_cabi_take_lean_str(
+        leanpoo_ffi_spec_evaluate_soundness(leanpoo_cabi_mk_str(req_json)));
+}
+
+char *leanpoo_cabi_mixin_compose_and_evaluate(const char *req_json) {
+    if (!leanpoo_cabi_init()) {
+        return leanpoo_cabi_err_json("leanpoo runtime initialization failed");
+    }
+    return leanpoo_cabi_take_lean_str(
+        leanpoo_ffi_mixin_compose_and_evaluate(leanpoo_cabi_mk_str(req_json)));
 }

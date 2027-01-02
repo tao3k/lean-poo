@@ -853,7 +853,12 @@ try {
         mandatoryTriggers: ["adaptive-overlay", "multi-generation-lineage"],
         requiredObligations: ["kernelDigest", "baseC4Prototype", "releaseGatePolicy"],
         entrypoints: ["LeanPoo.Evolution.ReasoningProtocol", "leanpoo_cabi_evolution_evaluate_release_gate"],
-        minimalTemplate: "{\"mode\":\"enabled\",\"rationale\":\"...\",\"targetHazards\":[\"...\"],\"providedObligations\":[\"kernelDigest\",\"baseC4Prototype\",\"releaseGatePolicy\"]}",
+        minimalTemplate: {
+          mode: "enabled",
+          rationale: "<why KONT reasoning evolution is needed>",
+          targetHazards: ["<hazard>"],
+          providedObligations: ["kernelDigest", "baseC4Prototype", "releaseGatePolicy"],
+        },
         hardChecksEnforced: ["no-bare-boolean-escape", "c4-sealed-non-weakening"],
       },
     },
@@ -915,6 +920,154 @@ try {
   assert.equal(cgPass.admitted, true);
   assert.equal(cgPass.verdict.verdicts[0].status, "admitted-enabled");
   assert.equal(cgPass.verdict.verdicts[0].guide, null);
+
+  // 27th export: Constructive Non-Vacuity & Specification Soundness Gate
+  const ssExt = {
+    minPremiseWitnesses: 2,
+    minMutantRefutations: 2,
+    "requiredWitnessClasses+": ["multi-segment-init", "guard-page-wraparound"],
+  };
+  const ssWeak = ffi.specEvaluateSoundness({
+    extensions: [{ requirePremiseWitness: false }],
+    claim: {
+      targetId: "wasm-sandbox",
+      premiseWitnessCount: 2,
+      uninhabitedPremises: [],
+      mutantRefutationCount: 2,
+      hostDifferentialMismatches: 0,
+      providedWitnessClasses: [],
+    },
+  });
+  assert.equal(ssWeak.ok, false);
+  const ssVac = ffi.specEvaluateSoundness({
+    extensions: [ssExt],
+    claim: {
+      targetId: "wasm-sandbox",
+      premiseWitnessCount: 2,
+      uninhabitedPremises: ["seg-id-cardinality-one-only"],
+      mutantRefutationCount: 3,
+      hostDifferentialMismatches: 0,
+      providedWitnessClasses: ["multi-segment-init", "guard-page-wraparound"],
+    },
+  });
+  assert.equal(ssVac.ok, true);
+  assert.equal(ssVac.admitted, false);
+  assert.equal(ssVac.verdict.status, "rejected-vacuous-premise");
+  const ssTaut = ffi.specEvaluateSoundness({
+    extensions: [ssExt],
+    claim: {
+      targetId: "wasm-sandbox",
+      premiseWitnessCount: 2,
+      uninhabitedPremises: [],
+      mutantRefutationCount: 1,
+      hostDifferentialMismatches: 0,
+      providedWitnessClasses: ["multi-segment-init", "guard-page-wraparound"],
+    },
+  });
+  assert.equal(ssTaut.ok, true);
+  assert.equal(ssTaut.admitted, false);
+  assert.equal(ssTaut.verdict.status, "rejected-tautological-postcondition");
+  const ssPass = ffi.specEvaluateSoundness({
+    extensions: [ssExt],
+    claim: {
+      targetId: "wasm-sandbox",
+      premiseWitnessCount: 3,
+      uninhabitedPremises: [],
+      mutantRefutationCount: 4,
+      hostDifferentialMismatches: 0,
+      providedWitnessClasses: ["multi-segment-init", "guard-page-wraparound"],
+    },
+  });
+  assert.equal(ssPass.ok, true);
+  assert.equal(ssPass.admitted, true);
+  assert.equal(ssPass.verdict.status, "admitted-non-vacuous");
+
+  // 28th export: Declarative POO Mixin Composition (60-70% Base + Optional Mixins + 30-40% Specialization)
+  const pmBaseA = {
+    baseId: "base-concurrency",
+    description: "60-70% language-agnostic concurrency backbone.",
+    prototype: {
+      $sealed: ["atomicFailClosed"],
+      $min: { minScalePoints: 2 },
+      atomicFailClosed: true,
+      minScalePoints: 2,
+      "activeInvariants+": ["atomic-fault-framing"],
+    },
+  };
+  const pmMixinNi = {
+    mixinId: "mixin-non-interference",
+    description: "2-safety cross-principal isolation.",
+    whenToAdopt: "Adopt for shared multi-principal state.",
+    reasoningPrompts: ["Which state is principal-scoped vs shared?"],
+    mandatoryTriggers: ["multi-principal-state"],
+    requiredSlots: ["lowEquivalence", "isolationTheorem"],
+    guideTemplate: {
+      mode: "adopted",
+      reasoning: "<why 2-safety isolation applies>",
+      boundSlots: { lowEquivalence: "<public projection>", isolationTheorem: "<NI proof>" },
+    },
+    prototype: { "activeInvariants+": ["two-safety-ni"] },
+  };
+  const pmMixinMig = {
+    mixinId: "mixin-state-migration",
+    description: "Persistent schema upgrade preservation.",
+    whenToAdopt: "Adopt when persistent state migrates across versions.",
+    reasoningPrompts: ["Does state cross schema versions?"],
+    mandatoryTriggers: ["versioned-schema"],
+    requiredSlots: ["migrationMap"],
+    guideTemplate: {
+      mode: "adopted",
+      reasoning: "<why state migration applies>",
+      boundSlots: { migrationMap: "<upgrade fn>" },
+    },
+    prototype: { "activeInvariants+": ["migration-soundness"] },
+  };
+  const pmBare = ffi.mixinComposeAndEvaluate({
+    projectId: "demo-bare",
+    baseCatalog: [pmBaseA],
+    mixinCatalog: [pmMixinNi],
+    selectedBases: ["base-concurrency"],
+    observedTriggers: ["multi-principal-state"],
+    mixinDecisions: { "mixin-non-interference": false },
+  });
+  assert.equal(pmBare.ok, false);
+  const pmMiss = ffi.mixinComposeAndEvaluate({
+    projectId: "demo-miss",
+    baseCatalog: [pmBaseA],
+    mixinCatalog: [pmMixinNi],
+    selectedBases: ["base-concurrency"],
+    observedTriggers: ["multi-principal-state"],
+    mixinDecisions: {
+      "mixin-non-interference": {
+        mode: "adopted",
+        reasoning: "Multi-tenant cache requires strict cross-principal isolation.",
+        boundSlots: { lowEquivalence: "tenantIdEq" },
+      },
+    },
+  });
+  assert.equal(pmMiss.ok, true);
+  assert.equal(pmMiss.admitted, false);
+  assert.equal(pmMiss.verdict.mixinVerdicts[0].status, "rejected-unbound-slots");
+  assert.deepEqual(pmMiss.verdict.mixinVerdicts[0].missingSlots, ["isolationTheorem"]);
+  const pmPass = ffi.mixinComposeAndEvaluate({
+    projectId: "demo-ok",
+    baseCatalog: [pmBaseA],
+    mixinCatalog: [pmMixinNi, pmMixinMig],
+    selectedBases: ["base-concurrency"],
+    observedTriggers: ["multi-principal-state"],
+    mixinDecisions: {
+      "mixin-non-interference": {
+        mode: "adopted",
+        reasoning: "Multi-tenant cache requires strict cross-principal isolation.",
+        boundSlots: { lowEquivalence: "tenantIdEq", isolationTheorem: "tenant_ni_theorem" },
+      },
+    },
+    specialization: { minScalePoints: 4, "activeInvariants+": ["project-specific-lease"] },
+  });
+  assert.equal(pmPass.ok, true);
+  assert.equal(pmPass.admitted, true);
+  assert.deepEqual(pmPass.verdict.adoptedMixins, ["mixin-non-interference"]);
+  assert.deepEqual(pmPass.verdict.deferredMixins, ["mixin-state-migration"]);
 
   console.log("BUN_FFI_EVOLUTION_CABI_OK");
 } finally {

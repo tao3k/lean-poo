@@ -117,6 +117,8 @@ check-business:
         Tests.EvolutionReconciliation \
         Tests.EvolutionReleaseGate \
         Tests.CapabilityGate \
+        Tests.SpecSoundness \
+        Tests.PrototypeMixin \
         Tests.ChallengeReplay \
         Tests.ChallengeJsonFieldDiscipline \
         Tests.ChallengeJsonHyperReplay \

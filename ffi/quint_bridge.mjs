@@ -527,6 +527,14 @@ export async function openLeanPooFfi(libPath = defaultCAbiLibPath()) {
       args: [FFIType.cstring],
       returns: FFIType.ptr,
     },
+    leanpoo_cabi_spec_evaluate_soundness: {
+      args: [FFIType.cstring],
+      returns: FFIType.ptr,
+    },
+    leanpoo_cabi_mixin_compose_and_evaluate: {
+      args: [FFIType.cstring],
+      returns: FFIType.ptr,
+    },
   });
 
   const enc = (s) => Buffer.from(`${s ?? ""}\0`, "utf8");
@@ -691,6 +699,14 @@ export async function openLeanPooFfi(libPath = defaultCAbiLibPath()) {
     capabilityEvaluateGate: (req) => {
       const s = typeof req === "string" ? req : JSON.stringify(req);
       return takeJson(lib.symbols.leanpoo_cabi_capability_evaluate_gate(enc(s)));
+    },
+    specEvaluateSoundness: (req) => {
+      const s = typeof req === "string" ? req : JSON.stringify(req);
+      return takeJson(lib.symbols.leanpoo_cabi_spec_evaluate_soundness(enc(s)));
+    },
+    mixinComposeAndEvaluate: (req) => {
+      const s = typeof req === "string" ? req : JSON.stringify(req);
+      return takeJson(lib.symbols.leanpoo_cabi_mixin_compose_and_evaluate(enc(s)));
     },
     close: () => lib.close(),
   };
