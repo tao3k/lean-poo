@@ -50,6 +50,9 @@ check-business:
         LeanPoo.Business.Projection \
         LeanPoo.Business.Metatheory \
         LeanPoo.Business.Quantitative \
+        LeanPoo.Business.Concurrency \
+        LeanPoo.Business.LockFreeSlot \
+        LeanPoo.Business.ProtocolConcurrency \
         LeanPoo.Challenge.Contract \
         LeanPoo.Challenge.Refutation \
         LeanPoo.Challenge.Audit \
@@ -57,6 +60,8 @@ check-business:
         LeanPoo.Challenge.Oracle \
         LeanPoo.Challenge.Strengthening \
         LeanPoo.Challenge.Quantitative \
+        LeanPoo.Challenge.Concurrency \
+        LeanPoo.Challenge.ProtocolConcurrency \
         LeanPoo.Challenge.SurfaceModel \
         LeanPoo.Challenge.JsonSchedule \
         Tests.BusinessSyntax \
@@ -64,6 +69,8 @@ check-business:
         Tests.ChallengeSynthesis \
         Tests.ChallengeStrengthening \
         Tests.ChallengeQuantitative \
+        Tests.ChallengeConcurrencyAndPareto \
+        Tests.ChallengeProtocolConcurrency \
         Tests.ChallengeSurfaceAndJson
     just check-business-examples
 

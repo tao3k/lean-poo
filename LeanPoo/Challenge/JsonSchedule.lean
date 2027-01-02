@@ -30,6 +30,7 @@
 
 import LeanPoo.Challenge.Audit
 import LeanPoo.Challenge.Concurrency
+import LeanPoo.Challenge.ProtocolConcurrency
 
 namespace LeanPoo.Challenge
 
@@ -523,7 +524,7 @@ private def extractOptStrListE (j : Json) (k ctx : String) : Except String (List
 `builtinRegistry` with `concurrencyRegistry` and fine-grained
 `"aggressive-portable-profile"` validation (extensible via list prepend). -/
 def defaultScheduleRegistry : PrototypeRegistry Target :=
-  builtinRegistry ++ concurrencyRegistry ++
+  builtinRegistry ++ concurrencyRegistry ++ protocolConcurrencyRegistry ++
     [ ("design-challenge", designChallenge),
       ("aggressive-portable-profile",
         addStage
