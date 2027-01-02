@@ -32,6 +32,10 @@
     `evaluateRegistryOverlayTransition`, `admitRegistryExtensionEdge`) with
     sealed-prototype immutability, C4 refinement soundness, and ancestry
     non-bypassability theorems.
+  - `LeanPoo.Evolution.VariantAlgebra`: ancestry-locked parametric `$variants`
+    sweep expansion (`expandRegistryVariantsE`) and dual-parent C3/C4 registry
+    diamond crossover (`evaluateRegistryCrossover`,
+    `admitRegistryCrossoverEdge`).
 -/
 
 import LeanPoo.Evolution.Ratchet
@@ -41,3 +45,4 @@ import LeanPoo.Evolution.JsonCodec
 import LeanPoo.Evolution.Frontier
 import LeanPoo.Evolution.PrototypeExtension
 import LeanPoo.Evolution.AdaptiveRegistry
+import LeanPoo.Evolution.VariantAlgebra

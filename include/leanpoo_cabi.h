@@ -84,10 +84,13 @@ char *leanpoo_cabi_evolution_admit_crossover(const char *req_json);
 char *leanpoo_cabi_evolution_admit_overlay_crossover(const char *req_json);
 char *leanpoo_cabi_evolution_verify_graph(const char *graph_json);
 
-/* Dynamic C3/C4 Prototype Registry C11 FFI (`LeanPoo.Evolution.AdaptiveRegistry`). */
+/* Dynamic C3/C4 Prototype Registry & Variant Algebra C11 FFI
+ * (`LeanPoo.Evolution.AdaptiveRegistry`, `LeanPoo.Evolution.VariantAlgebra`). */
 char *leanpoo_cabi_evolution_register_prototype(const char *req_json);
 char *leanpoo_cabi_evolution_materialize_prototype(const char *req_json);
 char *leanpoo_cabi_evolution_admit_registry_edge(const char *req_json);
+char *leanpoo_cabi_evolution_expand_variants(const char *req_json);
+char *leanpoo_cabi_evolution_admit_registry_crossover(const char *req_json);
 
 #ifdef __cplusplus
 }

@@ -219,6 +219,118 @@ try {
   assert.equal(verified.edgeCount, 4);
   assert.deepEqual(verified.paretoFrontierIds, ["xover-ok"]);
 
+  // 3. VariantAlgebra: parametric `$variants` sweep + dual-parent registry diamond crossover
+  const sweepOk = ffi.evolutionExpandVariants({
+    registry: admitA.registry,
+    basePrototype: "base-policy",
+    familySpec: {
+      extends: "branch-a-proto",
+      $variants: [
+        { maxDepth: 14, maxExpanded: 128, minHeldOut: 5, "prototypes+": ["sweep-v1"] },
+        { maxDepth: 18, maxExpanded: 256, minHeldOut: 6, "prototypes+": ["sweep-v2"] },
+      ],
+    },
+  });
+  assert.equal(sweepOk.ok, true);
+  assert.equal(sweepOk.variantCount, 2);
+  assert.equal(sweepOk.sweep.variants[0].floor.minDepth, 14);
+  assert.equal(sweepOk.sweep.variants[1].floor.minExpanded, 256);
+
+  // Reject `$variants` sweep that omits basePrototype from extends
+  const sweepNoAnc = ffi.evolutionExpandVariants({
+    registry: admitA.registry,
+    basePrototype: "base-policy",
+    familySpec: {
+      $variants: [{ maxDepth: 99, maxExpanded: 999, minHeldOut: 9, prototypes: ["rogue"] }],
+    },
+  });
+  assert.equal(sweepNoAnc.ok, false);
+
+  // Reject `$variants` sweep where one variant weakens maxDepth below base floor
+  const sweepWeak = ffi.evolutionExpandVariants({
+    registry: admitA.registry,
+    basePrototype: "base-policy",
+    familySpec: {
+      extends: "branch-a-proto",
+      $variants: [
+        { maxDepth: 14, maxExpanded: 128, minHeldOut: 5 },
+        { maxDepth: 2, maxExpanded: 128, minHeldOut: 5 },
+      ],
+    },
+  });
+  assert.equal(sweepWeak.ok, false);
+
+  // Register branch-b-proto in registry and perform dual-parent C3/C4 registry crossover
+  const regWithB = ffi.evolutionRegisterPrototype({
+    registry: admitA.registry,
+    name: "branch-b-proto",
+    prototype: {
+      extends: "base-policy",
+      maxDepth: 6,
+      maxExpanded: 256,
+      minHeldOut: 3,
+      "prototypes+": ["branch-b-check"],
+    },
+    sealAfter: true,
+  });
+  assert.equal(regWithB.ok, true);
+
+  // Reject single-parent bypass in dual-parent registry crossover
+  const regXoverBypass = ffi.evolutionAdmitRegistryCrossover({
+    graph: admitB.graph,
+    registry: regWithB.registry,
+    parentAId: "branch-a",
+    parentBId: "branch-b",
+    childId: "reg-xover-bypass",
+    parentPrototypeA: "branch-a-proto",
+    parentPrototypeB: "branch-b-proto",
+    childPrototype: "diamond-bypass",
+    childDefinition: {
+      extends: "branch-a-proto",
+      maxDepth: 20,
+      maxExpanded: 512,
+      minHeldOut: 8,
+    },
+  });
+  assert.equal(regXoverBypass.ok, true);
+  assert.equal(regXoverBypass.admitted, false);
+  assert.equal(regXoverBypass.verdict, "kernel-tampered");
+
+  // Admit valid dual-parent C3/C4 registry diamond crossover
+  const regXoverOk = ffi.evolutionAdmitRegistryCrossover({
+    graph: admitB.graph,
+    registry: regWithB.registry,
+    parentAId: "branch-a",
+    parentBId: "branch-b",
+    childId: "reg-xover-ok",
+    reasoningTraceId: "trace-reg-xover",
+    rationale: "recombine branch-a-proto and branch-b-proto via C3 diamond",
+    parentPrototypeA: "branch-a-proto",
+    parentPrototypeB: "branch-b-proto",
+    childPrototype: "diamond-certified",
+    childDefinition: {
+      extends: ["branch-a-proto", "branch-b-proto"],
+      maxDepth: 20,
+      maxExpanded: 512,
+      minHeldOut: 8,
+      "prototypes+": ["diamond-check"],
+    },
+    overlayPatch: { maxDepth: 24 },
+    sealChild: true,
+    newlyDiscovered: [
+      { defectId: "w-diamond", kernelCertified: true, eliminatedAfter: true },
+    ],
+  });
+  assert.equal(regXoverOk.ok, true);
+  assert.equal(regXoverOk.admitted, true);
+  assert.equal(regXoverOk.verdict, "improved");
+
+  const verifiedDiamond = ffi.evolutionVerifyGraph(regXoverOk.graph);
+  assert.equal(verifiedDiamond.ok, true);
+  assert.equal(verifiedDiamond.allEdgesCertified, true);
+  assert.equal(verifiedDiamond.nodeCount, 4);
+  assert.equal(verifiedDiamond.edgeCount, 4);
+
   console.log("BUN_FFI_EVOLUTION_CABI_OK");
 } finally {
   ffi.close();

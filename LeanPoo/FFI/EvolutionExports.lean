@@ -25,6 +25,7 @@ import LeanPoo.Evolution.JsonCodec
 import LeanPoo.Evolution.Frontier
 import LeanPoo.Evolution.PrototypeExtension
 import LeanPoo.Evolution.AdaptiveRegistry
+import LeanPoo.Evolution.VariantAlgebra
 
 namespace LeanPoo.FFI
 
@@ -327,6 +328,73 @@ def evolutionAdmitRegistryEdgeJson (req : Json) : Json :=
           ("verdict", .str v.label),
           ("reason", .str reason) ]
 
+/-- Expand a declarative JSON-POO `$variants` family specification against a
+`PrototypeRegistry`, enforcing C3 ancestry non-bypassability from `basePrototype`
+and `baseFloor.monotoneLe vFloor = true` across every materialized variant. -/
+@[export leanpoo_ffi_evolution_expand_variants_json]
+def evolutionExpandVariantsJson (req : Json) : Json :=
+  let parsed : Except String VariantSweepResult := do
+    let regJson ← reqFieldE req "registry" "evolution.expand_variants"
+    let reg ← decodePrototypeRegistryE regJson "evolution.expand_variants.registry"
+    let baseProto ← reqStrFieldE req "basePrototype" "evolution.expand_variants"
+    let familySpec ← reqFieldE req "familySpec" "evolution.expand_variants"
+    let ctx ← optStrFieldE req "context" "evolution.expand_variants" "evolution-variants"
+    expandRegistryVariantsE reg baseProto familySpec ctx
+  match parsed with
+  | .error e => evoFfiErrJson e
+  | .ok res =>
+      evoFfiOkJson
+        [ ("sweep", res.toJson),
+          ("variantCount", Lean.toJson res.variants.length) ]
+
+/-- Dynamically register a dual-parent diamond child prototype inheriting from
+BOTH `parentPrototypeA` and `parentPrototypeB`, verify dual C3 ancestry and C4
+materialization with optional `overlayPatch`, and admit directly into an
+`EvolutionGraph`. -/
+@[export leanpoo_ffi_evolution_admit_registry_crossover_json]
+def evolutionAdmitRegistryCrossoverJson (req : Json) : Json :=
+  let parsed : Except String (AdmissionResult × Option PrototypeRegistry) := do
+    let graphJson ← reqFieldE req "graph" "evolution.admit_registry_crossover"
+    let g ← decodeEvolutionGraphE graphJson "evolution.admit_registry_crossover.graph"
+    let regJson ← reqFieldE req "registry" "evolution.admit_registry_crossover"
+    let reg ← decodePrototypeRegistryE regJson "evolution.admit_registry_crossover.registry"
+    let parentIdA ← reqStrFieldE req "parentAId" "evolution.admit_registry_crossover"
+    let parentIdB ← reqStrFieldE req "parentBId" "evolution.admit_registry_crossover"
+    let childId ← reqStrFieldE req "childId" "evolution.admit_registry_crossover"
+    let traceId ← optStrFieldE req "reasoningTraceId" "evolution.admit_registry_crossover" ""
+    let rationale ← optStrFieldE req "rationale" "evolution.admit_registry_crossover" ""
+    let parentProtoA ← reqStrFieldE req "parentPrototypeA" "evolution.admit_registry_crossover"
+    let parentProtoB ← reqStrFieldE req "parentPrototypeB" "evolution.admit_registry_crossover"
+    let childProto ← reqStrFieldE req "childPrototype" "evolution.admit_registry_crossover"
+    let childDef ← reqFieldE req "childDefinition" "evolution.admit_registry_crossover"
+    let overlayPatch :=
+      match req.getObjVal? "overlayPatch" with
+      | .ok ov => ov
+      | .error _ => Json.mkObj []
+    let sealChild :=
+      match req.getObjVal? "sealChild" with
+      | .ok (.bool b) => b
+      | _ => false
+    let newlyDiscovered ← optArchiveFieldE req "newlyDiscovered" "evolution.admit_registry_crossover"
+    let newlyRepairedCount ← optNatFieldE req "newlyRepairedCount" "evolution.admit_registry_crossover" 0
+    let ctx ← optStrFieldE req "context" "evolution.admit_registry_crossover" "evolution-registry-crossover"
+    pure (g.admitRegistryCrossoverEdge reg parentIdA parentIdB childId traceId rationale
+      parentProtoA parentProtoB childProto childDef overlayPatch sealChild
+      newlyDiscovered newlyRepairedCount ctx)
+  match parsed with
+  | .error e => evoFfiErrJson e
+  | .ok (.admitted g', reg'?) =>
+      evoFfiOkJson
+        [ ("admitted", .bool true),
+          ("verdict", .str EvolutionVerdict.improved.label),
+          ("graph", g'.toJson),
+          ("registry", match reg'? with | some r => r.toJson | none => .null) ]
+  | .ok (.rejected v reason, _) =>
+      evoFfiOkJson
+        [ ("admitted", .bool false),
+          ("verdict", .str v.label),
+          ("reason", .str reason) ]
+
 /-! ## 2. Thin UTF-8 Boundary Adapters for C11 String-ABI Callers -/
 
 @[export leanpoo_ffi_evolution_eval_overlay]
@@ -382,5 +450,17 @@ def exportEvolutionAdmitRegistryEdge (reqJson : String) : String :=
   match Json.parse reqJson with
   | .error e => (evoFfiErrJson e).compress
   | .ok req => (evolutionAdmitRegistryEdgeJson req).compress
+
+@[export leanpoo_ffi_evolution_expand_variants]
+def exportEvolutionExpandVariants (reqJson : String) : String :=
+  match Json.parse reqJson with
+  | .error e => (evoFfiErrJson e).compress
+  | .ok req => (evolutionExpandVariantsJson req).compress
+
+@[export leanpoo_ffi_evolution_admit_registry_crossover]
+def exportEvolutionAdmitRegistryCrossover (reqJson : String) : String :=
+  match Json.parse reqJson with
+  | .error e => (evoFfiErrJson e).compress
+  | .ok req => (evolutionAdmitRegistryCrossoverJson req).compress
 
 end LeanPoo.FFI

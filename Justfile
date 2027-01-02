@@ -66,6 +66,7 @@ check-business:
         LeanPoo.Evolution.Frontier \
         LeanPoo.Evolution.PrototypeExtension \
         LeanPoo.Evolution.AdaptiveRegistry \
+        LeanPoo.Evolution.VariantAlgebra \
         LeanPoo.Evolution \
         LeanPoo.Challenge.Contract \
         LeanPoo.Challenge.Hyperproperty \
@@ -99,6 +100,7 @@ check-business:
         Tests.EvolutionFrontierAndFFI \
         Tests.EvolutionPrototypeExtension \
         Tests.EvolutionAdaptiveRegistry \
+        Tests.EvolutionVariantAlgebra \
         Tests.ChallengeReplay \
         Tests.ChallengeJsonHyperReplay \
         Tests.ChallengeSurfaceAndJson

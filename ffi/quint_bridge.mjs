@@ -459,6 +459,14 @@ export async function openLeanPooFfi(libPath = defaultCAbiLibPath()) {
       args: [FFIType.cstring],
       returns: FFIType.ptr,
     },
+    leanpoo_cabi_evolution_expand_variants: {
+      args: [FFIType.cstring],
+      returns: FFIType.ptr,
+    },
+    leanpoo_cabi_evolution_admit_registry_crossover: {
+      args: [FFIType.cstring],
+      returns: FFIType.ptr,
+    },
   });
 
   const enc = (s) => Buffer.from(`${s ?? ""}\0`, "utf8");
@@ -555,6 +563,14 @@ export async function openLeanPooFfi(libPath = defaultCAbiLibPath()) {
     evolutionAdmitRegistryEdge: (req) => {
       const s = typeof req === "string" ? req : JSON.stringify(req);
       return takeJson(lib.symbols.leanpoo_cabi_evolution_admit_registry_edge(enc(s)));
+    },
+    evolutionExpandVariants: (req) => {
+      const s = typeof req === "string" ? req : JSON.stringify(req);
+      return takeJson(lib.symbols.leanpoo_cabi_evolution_expand_variants(enc(s)));
+    },
+    evolutionAdmitRegistryCrossover: (req) => {
+      const s = typeof req === "string" ? req : JSON.stringify(req);
+      return takeJson(lib.symbols.leanpoo_cabi_evolution_admit_registry_crossover(enc(s)));
     },
     close: () => lib.close(),
   };
