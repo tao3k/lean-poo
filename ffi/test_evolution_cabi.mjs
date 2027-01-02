@@ -1116,6 +1116,104 @@ try {
   assert.equal(geDropMixin.committed, false);
   assert.equal(geDropMixin.verdict.status, "rejected-mixin-drop");
 
+  // 30th & 31st exports: Declarative Reasoning Agenda Reflection + Parallel-Branch Mixin Reconciliation
+  // (enforcing unified BaseContract capability anti-escape + PrototypeMixin + SpecSoundness)
+  const capExt = {
+    "requiredSlots+": ["engine"],
+    slotSpecs: {
+      engine: {
+        whenToUse: "Enable external reasoning engine for multi-branch evolution.",
+        mandatoryTriggers: ["adaptive-evolution"],
+        requiredObligations: ["kernelDigest"],
+        entrypoints: ["LeanPoo.Evolution.MixinReconciliation"],
+        minimalTemplate: {
+          mode: "enabled",
+          rationale: "<why engine is needed>",
+          targetHazards: ["<hazard>"],
+          providedObligations: ["kernelDigest"],
+        },
+        hardChecksEnforced: ["no-omitted-slot", "no-bare-boolean-escape"],
+      },
+    },
+  };
+  const agendaResp = ffi.evolutionReflectAgenda({
+    capabilityExtensions: [capExt],
+    baseCatalog: [pmBaseA],
+    mixinCatalog: [pmMixinNi, pmMixinMig],
+    observedTriggers: ["adaptive-evolution", "multi-principal-state"],
+  });
+  assert.equal(agendaResp.ok, true);
+  assert.equal(agendaResp.agenda.requiredCapabilitySlots.length, 1);
+  assert.equal(agendaResp.agenda.requiredCapabilitySlots[0].mandatoryNow, true);
+  assert.equal(agendaResp.agenda.triggeredMixins.length, 1);
+  assert.equal(agendaResp.agenda.optionalMixins.length, 1);
+
+  // Capability escape inside evolution step fails closed with capabilityGuides
+  const geCapEscape = ffi.evolutionStepGuidedMixin({
+    prior: { generation: 0, inheritedBases: [], adoptedMixins: [] },
+    baseCatalog: [pmBaseA],
+    mixinCatalog: [pmMixinNi, pmMixinMig],
+    proposal: {
+      projectId: "demo-cap-escape",
+      capabilityExtensions: [capExt],
+      capabilityDecisions: {},
+      selectedBases: ["base-concurrency"],
+      observedTriggers: ["adaptive-evolution", "multi-principal-state"],
+      mixinDecisions: {
+        "mixin-non-interference": {
+          mode: "adopted",
+          reasoning: "Multi-tenant cache requires strict cross-principal isolation.",
+          boundSlots: { lowEquivalence: "tenantIdEq", isolationTheorem: "tenant_ni_theorem" },
+        },
+      },
+      soundnessClaim: geSoundOk,
+    },
+  });
+  assert.equal(geCapEscape.ok, true);
+  assert.equal(geCapEscape.committed, false);
+  assert.equal(geCapEscape.verdict.status, "rejected-capability-escape");
+  assert.equal(geCapEscape.verdict.capabilityGuides.length, 1);
+
+  const recOk = ffi.evolutionReconcileMixins({
+    left: geStep1.nextState,
+    right: {
+      generation: 1,
+      inheritedBases: ["base-concurrency"],
+      adoptedMixins: [],
+      mergedPrototype: geStep1.nextState.mergedPrototype,
+    },
+    baseCatalog: [pmBaseA],
+    mixinCatalog: [pmMixinNi, pmMixinMig],
+    proposal: {
+      projectId: "demo-guided",
+      capabilityExtensions: [capExt],
+      leftCapabilityDecisions: {
+        engine: {
+          mode: "enabled",
+          rationale: "Parallel branch reconciliation requires external reasoning engine supervision.",
+          targetHazards: ["branch-regression"],
+          providedObligations: ["kernelDigest"],
+        },
+      },
+      rightCapabilityDecisions: {},
+      observedTriggers: ["adaptive-evolution", "multi-principal-state"],
+      leftMixinDecisions: {
+        "mixin-non-interference": {
+          mode: "adopted",
+          reasoning: "Multi-tenant cache requires strict cross-principal isolation.",
+          boundSlots: { lowEquivalence: "tenantIdEq", isolationTheorem: "tenant_ni_theorem" },
+        },
+      },
+      rightMixinDecisions: {},
+      mergedSpecialization: {},
+      soundnessExtensions: [],
+      soundnessClaim: geSoundOk,
+    },
+  });
+  assert.equal(recOk.ok, true);
+  assert.equal(recOk.committed, true);
+  assert.equal(recOk.mergedState.generation, 2);
+
   console.log("BUN_FFI_EVOLUTION_CABI_OK");
 } finally {
   ffi.close();

@@ -2,31 +2,31 @@
 --
 -- SPDX-License-Identifier: LGPL-2.1-or-later
 
-import LeanPoo.Verification.PrototypeMixin
-import LeanPoo.Verification.SpecSoundness
+import LeanPoo.Verification.BaseContract
 
 /-!
   # Slot-Guided Monotonic Mixin Evolution (`LeanPoo.Evolution.MixinEvolution`)
 
-  Bridges three domain-agnostic kernel layers into a single atomic, pure
+  Bridges four domain-agnostic kernel layers into a single atomic, pure
   functional evolution-step interface for external reasoning engines (e.g.,
   KONT, AI Agentic Lab, AMRR):
 
-  1. **Monotonic Base & Mixin Retention**: once a 60-70% domain base backbone
+  1. **Hard Base-Contract Capability Anti-Escape (`LeanPoo.Verification.BaseContract`)**:
+     Every required capability slot declared in the base contract's JSON
+     extensions (e.g., external reasoning engines or bounded model checkers)
+     MUST be explicitly declared without silent omission, bare booleans, or
+     unjustified trigger bypasses — emitting structured Data JSON
+     `capabilityGuides` on any violation.
+  2. **Monotonic Base & Mixin Retention**: once a 60-70% domain base backbone
      is inherited or an optional POO mixin is adopted in generation `n`,
      generation `n + 1` can NEVER drop it (preventing task substitution and
      silent invariant regression).
-  2. **Declarative POO Mixin Composition (`LeanPoo.Verification.PrototypeMixin`)**:
+  3. **Declarative POO Mixin Composition (`LeanPoo.Verification.PrototypeMixin`)**:
      evaluates the proposed generation's base backbones, optional POO mixin
      slot bindings, and 30-40% specialization under C4 non-weakening.
-  3. **Constructive Non-Vacuity Gate (`LeanPoo.Verification.SpecSoundness`)**:
+  4. **Constructive Non-Vacuity Gate (`LeanPoo.Verification.SpecSoundness`)**:
      blocks promotion whenever premises are uninhabited, mutants are not
      discriminated, or host differential drift is non-zero.
-  4. **Structured Data-JSON Reasoning Feedback**:
-     on ANY rejection, emits exact `droppedBases`, `droppedMixins`,
-     `nextGuides` (`MixinReasoningGuide[]`), and `soundnessVerdict` so the
-     external reasoning loop iterates deeper on the exact unfilled slots —
-     keeping search/RL/halting policy strictly outside `LeanPoo`.
 
   Zero `sorryAx`, zero `native_decide`, zero `Lean.ofReduceBool`.
 -/
@@ -48,6 +48,8 @@ structure MixinGenerationState where
 /-- Proposed next generation submitted by an LLM or external reasoning engine. -/
 structure MixinEvolutionProposal where
   projectId : String
+  capabilityExtensions : List Json := []
+  capabilityDecisions : Json := Json.mkObj []
   selectedBases : List String
   observedTriggers : List String
   verifiedTheorems : List String
@@ -58,6 +60,7 @@ structure MixinEvolutionProposal where
 
 inductive MixinEvolutionStatus where
   | committed
+  | rejectedCapabilityEscape
   | rejectedBaseDrop
   | rejectedMixinDrop
   | rejectedMixinGaps
@@ -66,6 +69,7 @@ inductive MixinEvolutionStatus where
 
 def MixinEvolutionStatus.tag : MixinEvolutionStatus → String
   | .committed => "committed"
+  | .rejectedCapabilityEscape => "rejected-capability-escape"
   | .rejectedBaseDrop => "rejected-base-drop"
   | .rejectedMixinDrop => "rejected-mixin-drop"
   | .rejectedMixinGaps => "rejected-mixin-gaps"
@@ -84,7 +88,9 @@ structure GuidedEvolutionVerdict where
   droppedMixins : List String
   newlyAddedBases : List String
   newlyAdoptedMixins : List String
+  capabilityGuides : List CapabilityGuide
   nextGuides : List MixinReasoningGuide
+  capabilityVerdict : GateVerdict
   compositionVerdict : MixinCompositionVerdict
   soundnessVerdict : SpecSoundnessVerdict
 
@@ -103,7 +109,9 @@ def GuidedEvolutionVerdict.toJson (v : GuidedEvolutionVerdict) : Json :=
       ("droppedMixins", .arr (v.droppedMixins.map Json.str).toArray),
       ("newlyAddedBases", .arr (v.newlyAddedBases.map Json.str).toArray),
       ("newlyAdoptedMixins", .arr (v.newlyAdoptedMixins.map Json.str).toArray),
+      ("capabilityGuides", .arr (v.capabilityGuides.map CapabilityGuide.toJson).toArray),
       ("nextGuides", .arr (v.nextGuides.map MixinReasoningGuide.toJson).toArray),
+      ("capabilityVerdict", v.capabilityVerdict.toJson),
       ("compositionVerdict", v.compositionVerdict.toJson),
       ("soundnessVerdict", v.soundnessVerdict.toJson) ]
 
@@ -117,20 +125,24 @@ def extractReasoningGuides (verdicts : List MixinEvalVerdict) :
     List MixinReasoningGuide :=
   verdicts.filterMap fun v => v.guide?
 
-/-- Pure classification gate combining monotonic base/mixin retention,
-declarative POO mixin completeness, and `SpecSoundness` non-vacuity. -/
-def classifyGuidedEvolution
+/-- Pure classification gate combining Base-Contract capability anti-escape,
+monotonic base/mixin retention, declarative POO mixin completeness, and
+`SpecSoundness` non-vacuity. -/
+def classifyGuidedEvolutionWithCap
     (priorBases priorAdopted : List String)
     (fromGen : Nat)
+    (cap : GateVerdict)
     (comp : MixinCompositionVerdict)
     (sound : SpecSoundnessVerdict) : GuidedEvolutionVerdict :=
   let dropB := droppedItems priorBases comp.inheritedBases
   let dropM := droppedItems priorAdopted comp.adoptedMixins
   let addB := addedItems priorBases comp.inheritedBases
   let addM := addedItems priorAdopted comp.adoptedMixins
+  let capGuides := extractCapabilityGuides cap.verdicts
   let guides := extractReasoningGuides comp.mixinVerdicts
   let status : MixinEvolutionStatus :=
-    if !dropB.isEmpty then .rejectedBaseDrop
+    if !cap.admitted then .rejectedCapabilityEscape
+    else if !dropB.isEmpty then .rejectedBaseDrop
     else if !dropM.isEmpty then .rejectedMixinDrop
     else if !comp.admitted then .rejectedMixinGaps
     else if !sound.isAdmitted then .rejectedSpecSoundness
@@ -143,9 +155,23 @@ def classifyGuidedEvolution
     droppedMixins := dropM
     newlyAddedBases := addB
     newlyAdoptedMixins := addM
+    capabilityGuides := capGuides
     nextGuides := guides
+    capabilityVerdict := cap
     compositionVerdict := comp
     soundnessVerdict := sound }
+
+/-- Convenience wrapper when no extra capability slots are declared (trivially
+admitted empty `GateVerdict`). -/
+def emptyAdmittedGateVerdict : GateVerdict :=
+  { admitted := true, minRationaleChars := 12, verdicts := [] }
+
+def classifyGuidedEvolution
+    (priorBases priorAdopted : List String)
+    (fromGen : Nat)
+    (comp : MixinCompositionVerdict)
+    (sound : SpecSoundnessVerdict) : GuidedEvolutionVerdict :=
+  classifyGuidedEvolutionWithCap priorBases priorAdopted fromGen emptyAdmittedGateVerdict comp sound
 
 /-- Verify that a newly materialized prototype `next` monotonically refines a
 previously materialized prototype `prior` on every `$sealed`, `$min`, and
@@ -212,25 +238,48 @@ def stepGuidedMixinEvolutionE
     (proposal : MixinEvolutionProposal)
     (ctx : String := "mixin-evolution") :
     Except String (GuidedEvolutionVerdict × MixinGenerationState) := do
-  let comp ← composeAndEvaluateMixinsE
-    proposal.projectId baseCatalog mixinCatalog proposal.selectedBases
-    proposal.observedTriggers proposal.verifiedTheorems
-    proposal.mixinDecisions proposal.specialization s!"{ctx}.compose"
-  let sound ← evaluateSpecSoundnessE proposal.soundnessExtensions proposal.soundnessClaim s!"{ctx}.soundness"
-  let verdict := classifyGuidedEvolution prior.inheritedBases prior.adoptedMixins prior.generation comp sound
+  let bc ← evaluateBaseContractE baseCatalog mixinCatalog
+    { projectId := proposal.projectId
+      capabilityExtensions := proposal.capabilityExtensions
+      capabilityDecisions := proposal.capabilityDecisions
+      selectedBases := proposal.selectedBases
+      observedTriggers := proposal.observedTriggers
+      verifiedTheorems := proposal.verifiedTheorems
+      mixinDecisions := proposal.mixinDecisions
+      specialization := proposal.specialization
+      soundnessExtensions := proposal.soundnessExtensions
+      soundnessClaim := proposal.soundnessClaim }
+    s!"{ctx}.baseContract"
+  let verdict := classifyGuidedEvolutionWithCap
+    prior.inheritedBases prior.adoptedMixins prior.generation
+    bc.capabilityVerdict bc.compositionVerdict bc.soundnessVerdict
   if verdict.isCommitted then
-    verifyMaterializedMonotonicE prior.mergedPrototype comp.mergedPrototype s!"{ctx}.monotonic"
+    verifyMaterializedMonotonicE prior.mergedPrototype bc.compositionVerdict.mergedPrototype s!"{ctx}.monotonic"
   let nextState : MixinGenerationState :=
     if verdict.isCommitted then
       { generation := prior.generation + 1
-        inheritedBases := comp.inheritedBases
-        adoptedMixins := comp.adoptedMixins
-        mergedPrototype := comp.mergedPrototype }
+        inheritedBases := bc.compositionVerdict.inheritedBases
+        adoptedMixins := bc.compositionVerdict.adoptedMixins
+        mergedPrototype := bc.compositionVerdict.mergedPrototype }
     else
       prior
   .ok (verdict, nextState)
 
 /-! ## Constructive Kernel Soundness Theorems -/
+
+/-- **Theorem 0 (Hard Base-Contract Capability Anti-Escape)**: escaping ANY
+required base-contract capability slot (`cap.admitted = false`) ALWAYS blocks
+evolution commit as `.rejectedCapabilityEscape` without advancing generation. -/
+theorem classifyGuidedEvolutionWithCap_rejects_capability_escape
+    (priorB priorM : List String) (gen : Nat)
+    (cap : GateVerdict) (comp : MixinCompositionVerdict) (sound : SpecSoundnessVerdict)
+    (hCap : cap.admitted = false) :
+    let v := classifyGuidedEvolutionWithCap priorB priorM gen cap comp sound
+    v.status = .rejectedCapabilityEscape ∧ v.isCommitted = false ∧ v.toGeneration = gen := by
+  dsimp only [classifyGuidedEvolutionWithCap]
+  simp only [hCap, Bool.not_false, ↓reduceIte,
+             GuidedEvolutionVerdict.isCommitted, MixinEvolutionStatus.isCommitted,
+             Bool.false_eq_true, and_self]
 
 /-- **Theorem 1 (Monotonic Base Backbone Retention)**: dropping ANY previously
 inherited 60-70% base backbone ALWAYS fails closed as `.rejectedBaseDrop`. -/
@@ -240,10 +289,9 @@ theorem classifyGuidedEvolution_rejects_base_drop
     (hDrop : (droppedItems priorB comp.inheritedBases).isEmpty = false) :
     let v := classifyGuidedEvolution priorB priorM gen comp sound
     v.status = .rejectedBaseDrop ∧ v.isCommitted = false ∧ v.toGeneration = gen := by
-  dsimp only [classifyGuidedEvolution]
-  simp only [hDrop, Bool.not_false, ↓reduceIte,
-             GuidedEvolutionVerdict.isCommitted, MixinEvolutionStatus.isCommitted,
-             Bool.false_eq_true, and_self]
+  dsimp only [classifyGuidedEvolution, classifyGuidedEvolutionWithCap, emptyAdmittedGateVerdict]
+  simp only [hDrop, Bool.not_true, Bool.not_false, Bool.false_eq_true, ↓reduceIte,
+             GuidedEvolutionVerdict.isCommitted, MixinEvolutionStatus.isCommitted, and_self]
 
 /-- **Theorem 2 (Monotonic Adopted-Mixin Retention)**: dropping ANY previously
 adopted optional POO mixin ALWAYS fails closed as `.rejectedMixinDrop` once
@@ -255,7 +303,7 @@ theorem classifyGuidedEvolution_rejects_mixin_drop
     (hDropM : (droppedItems priorM comp.adoptedMixins).isEmpty = false) :
     let v := classifyGuidedEvolution priorB priorM gen comp sound
     v.status = .rejectedMixinDrop ∧ v.isCommitted = false ∧ v.toGeneration = gen := by
-  dsimp only [classifyGuidedEvolution]
+  dsimp only [classifyGuidedEvolution, classifyGuidedEvolutionWithCap, emptyAdmittedGateVerdict]
   simp only [hBaseOk, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
              hDropM, Bool.not_false,
              GuidedEvolutionVerdict.isCommitted, MixinEvolutionStatus.isCommitted, and_self]
@@ -272,15 +320,81 @@ theorem classifyGuidedEvolution_rejects_vacuous_promotion
     (hVac : sound.isAdmitted = false) :
     let v := classifyGuidedEvolution priorB priorM gen comp sound
     v.status = .rejectedSpecSoundness ∧ v.isCommitted = false ∧ v.toGeneration = gen := by
-  dsimp only [classifyGuidedEvolution]
+  dsimp only [classifyGuidedEvolution, classifyGuidedEvolutionWithCap, emptyAdmittedGateVerdict]
   simp only [hBaseOk, hMixinOk, hCompOk, hVac, Bool.not_true, Bool.not_false,
              Bool.false_eq_true, ↓reduceIte,
              GuidedEvolutionVerdict.isCommitted, MixinEvolutionStatus.isCommitted, and_self]
 
 /-- **Theorem 4 (Committed Evolution Soundness)**: every `.committed` guided
-evolution step provably preserves ALL prior bases, preserves ALL prior adopted
-mixins, satisfies `comp.admitted = true`, satisfies `sound.isAdmitted = true`,
-and advances `toGeneration = gen + 1`. -/
+evolution step provably satisfies the hard Base Contract (`cap.admitted = true`),
+preserves ALL prior bases, preserves ALL prior adopted mixins, satisfies
+`comp.admitted = true`, satisfies `sound.isAdmitted = true`, and advances
+`toGeneration = gen + 1`. -/
+theorem classifyGuidedEvolutionWithCap_committed_sound
+    (priorB priorM : List String) (gen : Nat)
+    (cap : GateVerdict) (comp : MixinCompositionVerdict) (sound : SpecSoundnessVerdict)
+    (hComm : (classifyGuidedEvolutionWithCap priorB priorM gen cap comp sound).status = .committed) :
+    cap.admitted = true ∧
+    (∀ b ∈ priorB, comp.inheritedBases.contains b = true) ∧
+    (∀ m ∈ priorM, comp.adoptedMixins.contains m = true) ∧
+    comp.admitted = true ∧
+    sound.isAdmitted = true ∧
+    (classifyGuidedEvolutionWithCap priorB priorM gen cap comp sound).toGeneration = gen + 1 := by
+  dsimp only [classifyGuidedEvolutionWithCap] at hComm ⊢
+  split at hComm
+  · cases hComm
+  · next hCap =>
+    split at hComm
+    · cases hComm
+    · next hNoDropB =>
+      split at hComm
+      · cases hComm
+      · next hNoDropM =>
+        split at hComm
+        · cases hComm
+        · next hComp =>
+          split at hComm
+          · cases hComm
+          · next hSound =>
+            have hCapT : cap.admitted = true := by
+              cases hA : cap.admitted
+              · exfalso; apply hCap; simp [hA]
+              · rfl
+            have hCompT : comp.admitted = true := by
+              cases hC : comp.admitted
+              · exfalso; apply hComp; simp [hC]
+              · rfl
+            have hSoundT : sound.isAdmitted = true := by
+              cases hS : sound.isAdmitted
+              · exfalso; apply hSound; simp [hS]
+              · rfl
+            have hDropBNil : droppedItems priorB comp.inheritedBases = [] := by
+              apply List.isEmpty_iff.mp
+              cases hE : (droppedItems priorB comp.inheritedBases).isEmpty
+              · exfalso; apply hNoDropB; simp [hE]
+              · rfl
+            have hDropMNil : droppedItems priorM comp.adoptedMixins = [] := by
+              apply List.isEmpty_iff.mp
+              cases hE : (droppedItems priorM comp.adoptedMixins).isEmpty
+              · exfalso; apply hNoDropM; simp [hE]
+              · rfl
+            refine ⟨hCapT, ?_, ?_, hCompT, hSoundT, ?_⟩
+            · intro b hMem
+              cases hC : comp.inheritedBases.contains b
+              · exfalso
+                have hIn : b ∈ droppedItems priorB comp.inheritedBases :=
+                  List.mem_filter.mpr ⟨hMem, by rw [hC]; rfl⟩
+                rw [hDropBNil] at hIn; cases hIn
+              · rfl
+            · intro m hMem
+              cases hC : comp.adoptedMixins.contains m
+              · exfalso
+                have hIn : m ∈ droppedItems priorM comp.adoptedMixins :=
+                  List.mem_filter.mpr ⟨hMem, by rw [hC]; rfl⟩
+                rw [hDropMNil] at hIn; cases hIn
+              · rfl
+            · simp [hCap, hNoDropB, hNoDropM, hComp, hSound, MixinEvolutionStatus.isCommitted]
+
 theorem classifyGuidedEvolution_committed_sound
     (priorB priorM : List String) (gen : Nat)
     (comp : MixinCompositionVerdict) (sound : SpecSoundnessVerdict)
@@ -290,52 +404,8 @@ theorem classifyGuidedEvolution_committed_sound
     comp.admitted = true ∧
     sound.isAdmitted = true ∧
     (classifyGuidedEvolution priorB priorM gen comp sound).toGeneration = gen + 1 := by
-  dsimp only [classifyGuidedEvolution] at hComm ⊢
-  split at hComm
-  · cases hComm
-  · next hNoDropB =>
-    split at hComm
-    · cases hComm
-    · next hNoDropM =>
-      split at hComm
-      · cases hComm
-      · next hComp =>
-        split at hComm
-        · cases hComm
-        · next hSound =>
-          have hCompT : comp.admitted = true := by
-            cases hC : comp.admitted
-            · exfalso; apply hComp; simp [hC]
-            · rfl
-          have hSoundT : sound.isAdmitted = true := by
-            cases hS : sound.isAdmitted
-            · exfalso; apply hSound; simp [hS]
-            · rfl
-          have hDropBNil : droppedItems priorB comp.inheritedBases = [] := by
-            apply List.isEmpty_iff.mp
-            cases hE : (droppedItems priorB comp.inheritedBases).isEmpty
-            · exfalso; apply hNoDropB; simp [hE]
-            · rfl
-          have hDropMNil : droppedItems priorM comp.adoptedMixins = [] := by
-            apply List.isEmpty_iff.mp
-            cases hE : (droppedItems priorM comp.adoptedMixins).isEmpty
-            · exfalso; apply hNoDropM; simp [hE]
-            · rfl
-          refine ⟨?_, ?_, hCompT, hSoundT, ?_⟩
-          · intro b hMem
-            cases hC : comp.inheritedBases.contains b
-            · exfalso
-              have hIn : b ∈ droppedItems priorB comp.inheritedBases :=
-                List.mem_filter.mpr ⟨hMem, by rw [hC]; rfl⟩
-              rw [hDropBNil] at hIn; cases hIn
-            · rfl
-          · intro m hMem
-            cases hC : comp.adoptedMixins.contains m
-            · exfalso
-              have hIn : m ∈ droppedItems priorM comp.adoptedMixins :=
-                List.mem_filter.mpr ⟨hMem, by rw [hC]; rfl⟩
-              rw [hDropMNil] at hIn; cases hIn
-            · rfl
-          · simp [hNoDropB, hNoDropM, hComp, hSound, MixinEvolutionStatus.isCommitted]
+  have h := classifyGuidedEvolutionWithCap_committed_sound priorB priorM gen
+    emptyAdmittedGateVerdict comp sound hComm
+  exact ⟨h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2⟩
 
 end LeanPoo.Evolution

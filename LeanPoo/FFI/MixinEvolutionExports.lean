@@ -71,6 +71,8 @@ def evolutionStepGuidedMixinJson (req : Json) : Json :=
       match propJson.getObjValAs? String "projectId" with
       | .ok s => .ok s
       | .error e => .error s!"evolution.step_guided_mixin: missing 'proposal.projectId': {e}"
+    let capabilityExtensions ← meOptJsonListE propJson "capabilityExtensions"
+    let capabilityDecisions := (propJson.getObjVal? "capabilityDecisions").toOption.getD (Json.mkObj [])
     let selectedBases ← meOptStrListE propJson "selectedBases"
     let observedTriggers ← meOptStrListE propJson "observedTriggers"
     let verifiedTheorems ← meOptStrListE propJson "verifiedTheorems"
@@ -82,7 +84,8 @@ def evolutionStepGuidedMixinJson (req : Json) : Json :=
       | .ok j => .ok j
       | .error _ => .error "evolution.step_guided_mixin: missing 'proposal.soundnessClaim' object"
     let prop : MixinEvolutionProposal :=
-      { projectId, selectedBases, observedTriggers, verifiedTheorems,
+      { projectId, capabilityExtensions, capabilityDecisions,
+        selectedBases, observedTriggers, verifiedTheorems,
         mixinDecisions, specialization, soundnessExtensions, soundnessClaim }
     stepGuidedMixinEvolutionE prior baseCatalog mixinCatalog prop "evolution-guided-ffi"
   match parsed with

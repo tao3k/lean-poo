@@ -120,6 +120,7 @@ check-business:
         Tests.SpecSoundness \
         Tests.PrototypeMixin \
         Tests.MixinEvolution \
+        Tests.MixinReconciliation \
         Tests.ChallengeReplay \
         Tests.ChallengeJsonFieldDiscipline \
         Tests.ChallengeJsonHyperReplay \

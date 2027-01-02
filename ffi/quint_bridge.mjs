@@ -539,6 +539,14 @@ export async function openLeanPooFfi(libPath = defaultCAbiLibPath()) {
       args: [FFIType.cstring],
       returns: FFIType.ptr,
     },
+    leanpoo_cabi_evolution_reflect_agenda: {
+      args: [FFIType.cstring],
+      returns: FFIType.ptr,
+    },
+    leanpoo_cabi_evolution_reconcile_mixins: {
+      args: [FFIType.cstring],
+      returns: FFIType.ptr,
+    },
   });
 
   const enc = (s) => Buffer.from(`${s ?? ""}\0`, "utf8");
@@ -715,6 +723,14 @@ export async function openLeanPooFfi(libPath = defaultCAbiLibPath()) {
     evolutionStepGuidedMixin: (req) => {
       const s = typeof req === "string" ? req : JSON.stringify(req);
       return takeJson(lib.symbols.leanpoo_cabi_evolution_step_guided_mixin(enc(s)));
+    },
+    evolutionReflectAgenda: (req) => {
+      const s = typeof req === "string" ? req : JSON.stringify(req);
+      return takeJson(lib.symbols.leanpoo_cabi_evolution_reflect_agenda(enc(s)));
+    },
+    evolutionReconcileMixins: (req) => {
+      const s = typeof req === "string" ? req : JSON.stringify(req);
+      return takeJson(lib.symbols.leanpoo_cabi_evolution_reconcile_mixins(enc(s)));
     },
     close: () => lib.close(),
   };

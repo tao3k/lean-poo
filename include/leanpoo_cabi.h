@@ -132,6 +132,11 @@ char *leanpoo_cabi_mixin_compose_and_evaluate(const char *req_json);
 /* Slot-Guided Monotonic Mixin Evolution (`LeanPoo.Evolution.MixinEvolution`). */
 char *leanpoo_cabi_evolution_step_guided_mixin(const char *req_json);
 
+/* Declarative Reasoning Agenda Reflection & Parallel-Branch Mixin Reconciliation
+   (`LeanPoo.Evolution.MixinReconciliation`). */
+char *leanpoo_cabi_evolution_reflect_agenda(const char *req_json);
+char *leanpoo_cabi_evolution_reconcile_mixins(const char *req_json);
+
 #ifdef __cplusplus
 }
 #endif
