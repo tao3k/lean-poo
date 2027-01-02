@@ -1277,6 +1277,106 @@ try {
   assert.equal(asCovered.verdict.inheritedBaseCount, 0);
   assert.equal(asCovered.verdict.specializedBindingCount, 1);
 
+  // 33rd FFI: Kernel-Certified Proof-Certificate Transfer & Selective Re-Verification Gate
+  const ctPriorLedger = [
+    {
+      obligationId: "base-alpha",
+      kind: "base",
+      bindingDigest: "sha256:base-alpha-v1",
+      theoremRef: "Proj.BaseAlpha.sound",
+      kernelHash: "lean4-kernel:abc111",
+    },
+    {
+      obligationId: "mixin-ni",
+      kind: "mixin",
+      bindingDigest: "sha256:mix-ni-v1",
+      theoremRef: "Proj.MixinNi.sound",
+      kernelHash: "lean4-kernel:abc222",
+    },
+  ];
+  const ctDiff = {
+    fromGeneration: 1,
+    toGeneration: 2,
+    preservedBases: ["base-alpha"],
+    invalidatedBases: [],
+    newlyRequiredBases: [],
+    preservedMixins: ["mixin-ni"],
+    invalidatedMixins: ["mixin-mig"],
+    newlyRequiredMixins: [],
+  };
+  const ctStale = ffi.evolutionEvaluateCertificateTransfer({
+    projectId: "cert-transfer-test",
+    fromGeneration: 1,
+    toGeneration: 2,
+    priorLedger: ctPriorLedger,
+    obligationDiff: ctDiff,
+    bindingDigests: {
+      "base-alpha": "sha256:base-alpha-v1",
+      "mixin-ni": "sha256:mix-ni-FORGED",
+      "mixin-mig": "sha256:mix-mig-v2",
+    },
+    reproofReceipts: [],
+  });
+  assert.equal(ctStale.ok, true);
+  assert.equal(ctStale.admitted, false);
+  assert.equal(ctStale.verdict.status, "rejected-stale-certificate");
+  assert.equal(ctStale.verdict.nextLedger.length, 0);
+
+  const ctMissing = ffi.evolutionEvaluateCertificateTransfer({
+    projectId: "cert-transfer-test",
+    fromGeneration: 1,
+    toGeneration: 2,
+    priorLedger: ctPriorLedger,
+    obligationDiff: ctDiff,
+    bindingDigests: {
+      "base-alpha": "sha256:base-alpha-v1",
+      "mixin-ni": "sha256:mix-ni-v1",
+      "mixin-mig": "sha256:mix-mig-v2",
+    },
+    reproofReceipts: [
+      {
+        obligationId: "mixin-mig",
+        kind: "mixin",
+        bindingDigest: "sha256:mix-mig-v2",
+        theoremRef: "Proj.MixinMig.vacuous",
+        kernelHash: "lean4-kernel:def333",
+        soundnessAdmitted: false,
+      },
+    ],
+  });
+  assert.equal(ctMissing.ok, true);
+  assert.equal(ctMissing.admitted, false);
+  assert.equal(ctMissing.verdict.status, "rejected-missing-reproof");
+
+  const ctOk = ffi.evolutionEvaluateCertificateTransfer({
+    projectId: "cert-transfer-test",
+    fromGeneration: 1,
+    toGeneration: 2,
+    priorLedger: ctPriorLedger,
+    obligationDiff: ctDiff,
+    bindingDigests: {
+      "base-alpha": "sha256:base-alpha-v1",
+      "mixin-ni": "sha256:mix-ni-v1",
+      "mixin-mig": "sha256:mix-mig-v2",
+    },
+    reproofReceipts: [
+      {
+        obligationId: "mixin-mig",
+        kind: "mixin",
+        bindingDigest: "sha256:mix-mig-v2",
+        theoremRef: "Proj.MixinMig.sound_v2",
+        kernelHash: "lean4-kernel:def333",
+        soundnessAdmitted: true,
+      },
+    ],
+  });
+  assert.equal(ctOk.ok, true);
+  assert.equal(ctOk.admitted, true);
+  assert.equal(ctOk.verdict.status, "admitted");
+  assert.deepEqual(ctOk.verdict.transferredObligations, ["base-alpha", "mixin-ni"]);
+  assert.deepEqual(ctOk.verdict.reprovedObligations, ["mixin-mig"]);
+  assert.equal(ctOk.verdict.nextLedger.length, 3);
+
   console.log("BUN_FFI_EVOLUTION_CABI_OK");
 } finally {
   ffi.close();

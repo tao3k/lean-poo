@@ -141,6 +141,10 @@ char *leanpoo_cabi_evolution_reconcile_mixins(const char *req_json);
    Impact Analysis (`LeanPoo.Evolution.AdaptiveSpecialization`). */
 char *leanpoo_cabi_evolution_evaluate_adaptive_scope(const char *req_json);
 
+/* Kernel-Certified Proof-Certificate Transfer & Selective Re-Verification Gate
+   (`LeanPoo.Evolution.CertificateTransfer`). */
+char *leanpoo_cabi_evolution_evaluate_certificate_transfer(const char *req_json);
+
 #ifdef __cplusplus
 }
 #endif

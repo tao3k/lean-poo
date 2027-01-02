@@ -126,6 +126,7 @@ check-business:
         Tests.MixinEvolution \
         Tests.MixinReconciliation \
         Tests.AdaptiveSpecialization \
+        Tests.CertificateTransfer \
         Tests.ChallengeReplay \
         Tests.ChallengeJsonFieldDiscipline \
         Tests.ChallengeJsonHyperReplay \
