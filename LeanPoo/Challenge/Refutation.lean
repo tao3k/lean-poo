@@ -26,6 +26,7 @@
 -/
 
 import LeanPoo.Challenge.Contract
+import LeanPoo.Challenge.Synthesis
 import LeanPoo.Challenge.SurfaceModel
 import LeanPoo.Challenge.Strengthening
 import LeanPoo.Business.Projection
@@ -295,6 +296,9 @@ structure Target where
   crossTableProbes : List CrossTableProbe := []
   matrixProbes : List MatrixParityProbe := []
   designChallenges : List Strengthening.DesignChallengeProbe := []
+  ctiProbes : List CtiProbe := []
+  griefingProbes : List GriefingProbe := []
+  assumptionStressProbes : List AssumptionStressProbe := []
   metadata : Json := Json.mkObj []
 
 /-! ## 2. Refutation & Self-Challenge Evaluators -/

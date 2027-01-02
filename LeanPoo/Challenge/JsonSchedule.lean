@@ -524,7 +524,7 @@ private def extractOptStrListE (j : Json) (k ctx : String) : Except String (List
 `builtinRegistry` with `concurrencyRegistry` and fine-grained
 `"aggressive-portable-profile"` validation (extensible via list prepend). -/
 def defaultScheduleRegistry : PrototypeRegistry Target :=
-  builtinRegistry ++ concurrencyRegistry ++ protocolConcurrencyRegistry ++
+  builtinRegistry ++ concurrencyRegistry ++ protocolConcurrencyRegistry ++ higherDimRegistry ++
     [ ("design-challenge", designChallenge),
       ("overlay-backward", overlayBackward),
       ("aggressive-portable-profile",

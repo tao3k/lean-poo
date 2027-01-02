@@ -21,6 +21,7 @@
 
 import LeanPoo.Challenge.Synthesis
 import LeanPoo.Challenge.Audit
+import LeanPoo.Challenge.JsonSchedule
 
 namespace Tests.ChallengeSynthesis
 
@@ -344,8 +345,115 @@ private def safeFrontierOutcome : OverlayLadderOutcome VaultState VaultAction :=
       (bundle.getObjValAs? String "schema").toOption == some "leanpoo.reproducer-bundle.v1"
   | .exhausted _ => false
 
-/-! ## 5. Kernel Axiom Hygiene Audit (`0 sorryAx`, `0 Lean.ofReduceBool`) -/
+/-! ## 5. Higher-Dimension `prototypes+` Mechanisms (`inductive-gap`, `griefing-liveness`, `assumption-stress`) -/
 
+private def weakVaultInv (s : VaultState) : Bool := !s.drainedWhileLocked
+
+private def weakVaultCti? : Option (CtiWitness VaultState VaultAction) :=
+  searchCti lockBypassMutant weakVaultInv allVaultStates lockBypassMutantFn
+
+#guard weakVaultCti?.isSome
+
+/-- Kernel disproof of weak invariant inductiveness via `searchCti_sound` and
+`verifyCti_disproves_inductiveness`. -/
+theorem weakVaultInv_cti_disproved_in_kernel :
+    ¬ (∀ s a s', weakVaultInv s = true → lockBypassMutant.stepRel s a s' → weakVaultInv s' = true) := by
+  cases h : weakVaultCti? with
+  | some w =>
+      exact verifyCti_disproves_inductiveness lockBypassMutant weakVaultInv w
+        (searchCti_sound lockBypassMutant weakVaultInv allVaultStates lockBypassMutantFn w h)
+  | none =>
+      have hSome : weakVaultCti?.isSome = true := by decide
+      rw [h] at hSome; cases hSome
+
+private def honestVaultStepFn (s : VaultState) : List (VaultAction × VaultState) :=
+  [ (.authenticate, { s with authenticated := true }) ] ++
+  (if s.authenticated && !s.locked then [(.safeWithdraw, s)] else [])
+
+private def vaultWithdrawGoal (s : VaultState) : Bool :=
+  s.authenticated && !s.locked
+
+private def vaultGriefingTrap? : Option (GriefingTrapWitness VaultState VaultAction) :=
+  searchGriefingTrap safeVaultSys safeStepFn honestVaultStepFn [initVault] vaultWithdrawGoal 2 2 16
+
+#guard vaultGriefingTrap?.isSome
+
+/-- Kernel certification of adversarial griefing starvation trap via
+`verifyGriefingTrap_reaches_trap`. -/
+theorem vault_lock_griefing_certified_in_kernel :
+    ∃ s, Reachable safeVaultSys.isInit safeVaultSys.stepRel s ∧
+      honestCanReachGoal honestVaultStepFn vaultWithdrawGoal s 2 16 = false := by
+  let w : GriefingTrapWitness VaultState VaultAction :=
+    { attackPrefix := { initial := initVault, steps := [(.lockVault, { initVault with locked := true })] } }
+  have hOk : verifyGriefingTrap safeVaultSys honestVaultStepFn vaultWithdrawGoal 2 16 w = true := by decide
+  exact ⟨w.attackPrefix.finalState, verifyGriefingTrap_reaches_trap safeVaultSys honestVaultStepFn vaultWithdrawGoal 2 16 w hOk⟩
+
+private def lockBypassTrace3 : AttackTrace VaultState VaultAction :=
+  { initial := initVault
+    steps :=
+      [ (.authenticate, { initVault with authenticated := true }),
+        (.lockVault, { initVault with authenticated := true, locked := true }),
+        (.buggyUnlockBypass, { initVault with authenticated := true, locked := true, drainedWhileLocked := true }) ] }
+
+private def droppedLockAssumptionProbe : AssumptionStressProbe :=
+  AssumptionStressProbe.ofCheckedDrop "vault-lock-assumption" "lock-enforced-before-withdraw" false
+    vaultSpec lockBypassMutant lockBypassTrace3 encodeVaultState encodeVaultAction
+
+private def guardedLockAssumptionProbe : AssumptionStressProbe :=
+  AssumptionStressProbe.ofCheckedDrop "vault-lock-guarded" "lock-enforced-before-withdraw" true
+    vaultSpec safeVaultSys lockBypassTrace3 encodeVaultState encodeVaultAction
+
+/-- Kernel disproof of dropped-assumption safety collapse. -/
+theorem lockBypass_assumption_collapse_in_kernel :
+    ¬ (∀ s, Reachable lockBypassMutant.isInit lockBypassMutant.stepRel s → vaultSpec.anyThreatActive s = false) :=
+  assumptionStress_ofCheckedDrop_disproves_dropped_safety
+    "vault-lock-assumption" "lock-enforced-before-withdraw" false
+    vaultSpec lockBypassMutant lockBypassTrace3 encodeVaultState encodeVaultAction (by decide)
+
+private def higherDimOverlayJson : Json :=
+  Json.mkObj
+    [ ("prototypes+", .arr #[.str "inductive-gap", .str "griefing-liveness", .str "assumption-stress"]) ]
+
+private def higherDimBuggyTarget : Target :=
+  { name := "vault-higher-dim-buggy"
+    positiveWitnesses := [("safe-auth", true)]
+    backwardProbes := [BackwardProbe.ofOptionSearch "base-ok" fun _ _ => none]
+    mutants := [{ name := "m1", mandatory := true, killed := true }]
+    ctiProbes := [CtiProbe.ofForwardStep "weak-inv-cti" vaultInit weakVaultInv allVaultStates
+      lockBypassMutantFn encodeVaultState encodeVaultAction]
+    griefingProbes := [GriefingProbe.ofForwardStep "lock-griefing" vaultInit safeStepFn
+      honestVaultStepFn [initVault] vaultWithdrawGoal encodeVaultState encodeVaultAction]
+    assumptionStressProbes := [droppedLockAssumptionProbe] }
+
+private def higherDimHardenedTarget : Target :=
+  { higherDimBuggyTarget with
+    name := "vault-higher-dim-hardened"
+    ctiProbes := [CtiProbe.ofForwardStep "safe-inv-cti" vaultInit weakVaultInv allVaultStates
+      safeStepFn encodeVaultState encodeVaultAction]
+    griefingProbes := [GriefingProbe.ofForwardStep "honest-only-liveness" vaultInit honestVaultStepFn
+      honestVaultStepFn [initVault] vaultWithdrawGoal encodeVaultState encodeVaultAction]
+    assumptionStressProbes := [guardedLockAssumptionProbe] }
+
+#guard match applyJsonPrototypeChain defaultPipeline [higherDimOverlayJson] defaultScheduleRegistry "hd-test" with
+  | .ok (pipe, _) =>
+      let rBad := pipe.run higherDimBuggyTarget
+      let rGood := pipe.run higherDimHardenedTarget
+      let badCount := (rBad.results.filter fun s => !s.verdict.isPassed).length
+      !rBad.overallPassed && badCount == 3 && rGood.overallPassed
+  | .error _ => false
+
+/-! ## 6. Kernel Axiom Hygiene Audit (`0 sorryAx`, `0 Lean.ofReduceBool`) -/
+
+#print axioms LeanPoo.Challenge.verifyCti_disproves_inductiveness
+#print axioms LeanPoo.Challenge.searchCti_sound
+#print axioms LeanPoo.Challenge.verifyGriefingTrap_reaches_trap
+#print axioms LeanPoo.Challenge.assumptionStress_ofCheckedDrop_disproves_dropped_safety
+#print axioms LeanPoo.Challenge.inductiveGapStage_rejects_cti
+#print axioms LeanPoo.Challenge.griefingLivenessStage_rejects_trap
+#print axioms LeanPoo.Challenge.assumptionStressStage_rejects_collapse
+#print axioms Tests.ChallengeSynthesis.weakVaultInv_cti_disproved_in_kernel
+#print axioms Tests.ChallengeSynthesis.vault_lock_griefing_certified_in_kernel
+#print axioms Tests.ChallengeSynthesis.lockBypass_assumption_collapse_in_kernel
 #print axioms LeanPoo.Challenge.OverlayBackwardPolicy.join_monotone
 #print axioms LeanPoo.Challenge.extendSpecWithOverlayThreats_join_preserves
 #print axioms LeanPoo.Challenge.runOverlayBackwardLadder_refuted_disproves
