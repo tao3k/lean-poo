@@ -70,7 +70,39 @@ open LeanPoo.Proof.Gerbil.RuntimeCacheAlignment
   s3.activeSet "reqA" && !s3.activeSet "reqB" &&
   s3.activeList == ["reqA"]
 
--- 6. Axiom hygiene audit (0 sorryAx, 0 native_decide)
+-- 6. Sealed property iterators, delay-allowance relay, and deletion count parity
+#guard
+  (relayPull (some 0) (some 1) none == (some 0, ⟨none⟩)) &&
+  (relayPull (some 2) (some 1) (some 5) == (some 1, ⟨none⟩)) &&
+  (chainDrain ⟨[1, 2], [3, 4], true⟩ == [1, 2, 3, 4]) &&
+  (chainStep (⟨[1], [], false⟩ : ChainState Nat) == (none, ⟨[1], [], false⟩)) &&
+  (deletionIterYielded 5 5 == listDeletionCount 5 0) &&
+  (deletionIterYielded 7 5 == listDeletionCount 7 2)
+
+-- 7. Single-lookup override sentinel non-aliasing (absent table vs stored #f)
+#guard
+  (singleLookupOverrideMatch (K := String) (V := Bool) none "x" false == false) &&
+  (singleLookupOverrideMatch (some fun k => if k == "x" then some false else none) "x" false == true) &&
+  (singleLookupOverrideMatch (some fun k => if k == "x" then some false else none) "y" false == false)
+
+-- 8. Packed-graph direction bitmask contract (< 4 & bit monotonicity)
+#guard
+  (foldDirectionMask [(3, 2), (2, 1), (1, 1)] == 1) &&
+  (foldDirectionMask [(1, 2), (2, 3)] == 2) &&
+  (foldDirectionMask [(1, 2), (2, 1)] == 0) &&
+  (foldDirectionMask [(2, 2)] == 3)
+
+-- 9. Parametric template nominal class preservation & defspecializer agreement
+#guard
+  let d : NominalDict String Nat Nat := { tag := "PriceDict", entries := [(1, 50)] }
+  let d1 := nominalDictPut (· == ·) d 2 150
+  let d2 := nominalDictRemove (· == ·) d1 1
+  d1.tag == "PriceDict" && d2.tag == "PriceDict" && d2.tag != "rationaldict" &&
+  genericOptionRef (OptionCarrier.some "IntOpt" 41) == specializedOptionRef 41 &&
+  genericMapOption "Some" (· + 1) (OptionCarrier.some "IntOpt" 41) ==
+    specializedMapOption "Some" (· + 1) 41
+
+-- 10. Axiom hygiene audit (0 sorryAx, 0 native_decide)
 #print axioms prepareSlotPopulationRoots_mem_iff
 #print axioms prepareSlotPopulationRoots_skips_stale
 #print axioms applySlotPopulation_clears_slot
@@ -90,5 +122,23 @@ open LeanPoo.Proof.Gerbil.RuntimeCacheAlignment
 #print axioms ActiveSetState.empty_parity
 #print axioms enterActive_preserves_parity
 #print axioms exitActive_after_enter_restores
+#print axioms relayPull_enforces_incoming_budget
+#print axioms relayPull_clears_after_return
+#print axioms chainDrain_eq_append
+#print axioms chainStep_eof_idempotent
+#print axioms deletionIter_yielded_eq_count
+#print axioms singleLookupOverrideMatch_eq_twoStep
+#print axioms singleLookupOverrideMatch_none_false
+#print axioms singleLookupOverrideMatch_present_false
+#print axioms foldDirectionMask_lt_four
+#print axioms foldDirectionMask_bit0_decreasing
+#print axioms foldDirectionMask_bit1_increasing
+#print axioms nominalDictPut_preserves_tag
+#print axioms nominalDictRemove_preserves_tag
+#print axioms nominalDictTag_distinct_refuses_foreign
+#print axioms optionRef_specializer_agrees
+#print axioms mapOption_specializer_agrees
+#print axioms specializer_agrees_on_admitted
+#print axioms specializer_compose_chain
 
 end Tests.RuntimeCacheAlignment
