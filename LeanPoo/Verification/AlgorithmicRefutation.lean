@@ -225,6 +225,9 @@ def exportAlgebraicCounterexample {α : Type}
 
 /-! ## 6. Lean ↔ Quint Joint Algorithmic Verification Linkage -/
 
+set_option genSizeOf false
+set_option genInjectivity false
+
 /-- Declarative bridge linking a Lean algorithmic/optimization/theoretical proof
 and its concrete `CounterexampleWitness` directly to an on-disk Quint `.qnt`
 specification (`specPath`, loaded by `LeanPoo.Quint.Loader` without rewriting)
@@ -237,7 +240,7 @@ structure QuintAlgorithmicLink where
   witnessFile : String
   quintGoals : List AdversarialGoalSpec := []
   expectRejected : Bool := true
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- Well-formedness of a `QuintAlgorithmicLink`: requires non-empty identity,
 on-disk `.qnt` path, module name, counterexample witness file, and valid Quint

@@ -16,6 +16,9 @@ import LeanPoo.Verification.AdaptiveProfile
 
 namespace LeanPoo.Verification
 
+set_option genSizeOf false
+set_option genInjectivity false
+
 /-- Verdict of replaying one generated trace against a real implementation. -/
 structure TraceReplayVerdict where
   traceIndex : Nat
@@ -23,7 +26,7 @@ structure TraceReplayVerdict where
   implExitZero : Bool
   timedOut : Bool := false
   oomKilled : Bool := false
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- A trace replay conforms iff the trace generated cleanly, the real
 implementation accepted every state transition, and neither watchdog tripped. -/
@@ -82,7 +85,7 @@ structure FaultCaseVerdict where
   oracleRejectedFault : Bool
   timedOut : Bool := false
   oomKilled : Bool := false
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- A fault case is killed iff the fault anchor matched uniquely, the oracle
 actively rejected the mutated model, and neither resource guard tripped. -/
@@ -123,7 +126,7 @@ structure ConformanceCacheIdentity where
   seedStart : Nat
   implCmd : String
   implArgs : List String
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- Serialize a `ConformanceCacheIdentity` into a canonical receipt key string. -/
 def ConformanceCacheIdentity.canonicalString (id : ConformanceCacheIdentity) : String :=
@@ -253,7 +256,7 @@ structure AdversarialGoalSpec where
   maxSteps : Nat := 30
   tier : VerificationTier := .blocking
   step : Option String := none
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- True iff an `AdversarialGoalSpec` is structurally well-formed. -/
 def AdversarialGoalSpec.valid (g : AdversarialGoalSpec) : Bool :=
@@ -280,7 +283,7 @@ structure AdversarialGoalVerdict where
   implExitZero : Bool
   timedOut : Bool := false
   oomKilled : Bool := false
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- Fail-closed verdict predicate for goal-directed adversarial search:
 - `.reach` passes iff no resource guard tripped, Quint violated `not(P)` and
@@ -355,7 +358,7 @@ structure OverlayAdapter where
   envPrepend : List (String × String) := []
   envSet : List (String × String) := []
   oraclePrefixArgs : List String := []
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- Default language-agnostic overlay adapter: executes the user's test command
 directly inside `{overlay}` where the mutated shadow file replaces the original. -/
@@ -465,7 +468,7 @@ structure AttackReplaySpec where
   args : List String := []
   expectRejected : Bool := true
   tier : VerificationTier := .blocking
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- Well-formedness of an `AttackReplaySpec`: non-empty name, non-empty trace
 path, and (when provided) non-empty override command. -/
@@ -490,7 +493,7 @@ structure AttackReplayVerdict where
   observedRejected : Bool
   timedOut : Bool := false
   oomKilled : Bool := false
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- An attack replay passes iff the trace JSON parsed cleanly, the real code's
 rejection behavior matched `expectRejected`, and neither resource guard tripped. -/

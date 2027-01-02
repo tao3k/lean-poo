@@ -30,6 +30,8 @@ import LeanPoo.Functional.EvidenceBinding
 
 namespace LeanPoo.Functional.EmpiricalRefutation
 
+set_option genSizeOf false
+
 open LeanPoo.Functional.DeclarativeMetadata
 
 /-! ## 1. Real-Code Subject & Adversarial Probe Vocabulary -/
@@ -79,6 +81,8 @@ structure AdversarialProbe where
   kind : AdversarialProbeKind
   expectedRejection : Bool
   deriving DecidableEq, Repr
+
+set_option genInjectivity false
 
 /-- Recorded outcome of executing one `AdversarialProbe` against real code. -/
 structure ProbeObservation where

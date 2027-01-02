@@ -21,6 +21,9 @@ import LeanPoo.Quint.Policy
 
 namespace LeanPoo.Quint.Bridge
 
+set_option genSizeOf false
+set_option genInjectivity false
+
 open LeanPoo.Quint
 open LeanPoo.Quint.Ir
 open LeanPoo.Quint.Itf
@@ -79,7 +82,7 @@ structure BridgeSimRequest where
   maxSteps : Nat := 10
   seed : Nat := 42
   backend : BridgeSimBackend := .ts
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- Structured typecheck + IR extraction result decoded directly from `Lean.Json`. -/
 structure BridgeTypecheckResult where
@@ -176,7 +179,7 @@ structure BridgeCapabilities where
   quintPackageDir : String
   rustEvaluatorAvailable : Bool := false
   rustEvaluatorVersion : String := "unknown"
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 instance : Lean.ToJson BridgeCapabilities where
   toJson c :=

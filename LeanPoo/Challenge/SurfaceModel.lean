@@ -28,6 +28,9 @@ import LeanPoo.Challenge.Contract
 
 namespace LeanPoo.Challenge
 
+set_option genSizeOf false
+set_option genInjectivity false
+
 open Lean (Json)
 open LeanPoo.Verification
 
@@ -47,7 +50,7 @@ structure SurfaceCoverageProbe where
   keepPrefix : Bool := false
   modeledSites : List String
   requireNonEmptyDiscovery : Bool := true
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 private def dedupList (xs : List String) : List String :=
   xs.foldl (fun acc x => if acc.contains x then acc else acc ++ [x]) []
@@ -159,7 +162,7 @@ structure CrossTableProbe where
   rightEntries : List (String × String)
   allowedPairs : List (String × String)
   requireRightPresence : Bool := true
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- Lookup the first tag associated with `key` in a `(key, tag)` table. -/
 def lookupTag? (entries : List (String × String)) (key : String) : Option String :=
@@ -250,7 +253,7 @@ structure MatrixCell where
   assignment : List (String × String)
   passed : Bool
   detail : String := ""
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- Exhaustive Cartesian-product check across named finite axes (e.g., GC hash
 table flag bits `{WEAK_KEYS, MEM_ALLOC_KEYS, SCHEME_INDEX}` or native backend
@@ -259,7 +262,7 @@ structure MatrixParityProbe where
   label : String
   axes : List (String × List String)
   cells : List MatrixCell
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- Compute the exact Cartesian product of named finite axes. -/
 def cartesianAssignments : List (String × List String) → List (List (String × String))

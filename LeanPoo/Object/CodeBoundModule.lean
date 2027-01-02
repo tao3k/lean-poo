@@ -32,6 +32,9 @@ open LeanPoo.Proof
 
 /-! ## 1. Canonical Real-Code POO Carrier (`CodeBoundEntry`) -/
 
+set_option genSizeOf false
+set_option genInjectivity false
+
 /-- Canonical prototype carrier binding a named contract layer to a live
 real-code `CodeSubject`, required `AdversarialProbe`s, content digest, and
 empirical `RefutationReceipt`. -/
@@ -43,7 +46,7 @@ structure CodeBoundEntry where
   digest : String
   receipt : RefutationReceipt
   extraProbes : List AdversarialProbe := []
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 namespace CodeBoundEntry
 

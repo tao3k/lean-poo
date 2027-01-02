@@ -19,6 +19,9 @@ import LeanPoo.Quint.Spec
 
 namespace LeanPoo.Quint
 
+set_option genSizeOf false
+set_option genInjectivity false
+
 open LeanPoo.Functional.ConstructionCache
 open LeanPoo.Functional.Transformation
 open LeanPoo.Proof
@@ -73,13 +76,13 @@ structure QuintCheckJob where
   invariant : String := "invAll"
   maxSteps? : Option Nat := none
   expect : QuintExpectation := .pass
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- Toolchain identity captured once per verification run. -/
 structure QuintToolchainIdentity where
   quintVersion : String
   apalacheVersion : String
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- Exact source-, import-, parameter-, and toolchain-bound identity of one atomic
 Quint verification job. -/
@@ -93,7 +96,7 @@ structure QuintCheckIdentity where
   invariant : String
   maxSteps? : Option Nat
   expect : QuintExpectation
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- Serialize a `QuintCheckIdentity` deterministically into a canonical key string. -/
 def QuintCheckIdentity.canonicalString (id : QuintCheckIdentity) : String :=
@@ -198,7 +201,7 @@ structure ServerPoolState where
   activeSlots : Nat
   leasedSlots : Nat
   orphaned : Nat
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 inductive ServerPoolEffect where
   | acquireSlot
@@ -262,7 +265,7 @@ structure JobGuardState where
   reapedTimeout : Nat
   reapedOom : Nat
   orphanGroups : Nat
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 inductive JobGuardEffect where
   | spawn
