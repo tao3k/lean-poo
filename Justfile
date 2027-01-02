@@ -70,6 +70,9 @@ check-business:
         LeanPoo.Evolution.SweepAdmission \
         LeanPoo.Evolution.LineageAudit \
         LeanPoo.Evolution.ReasoningProtocol \
+        LeanPoo.Evolution.Transaction \
+        LeanPoo.Evolution.Checkpoint \
+        LeanPoo.Evolution.Reconciliation \
         LeanPoo.Evolution \
         LeanPoo.Challenge.Contract \
         LeanPoo.Challenge.Hyperproperty \
@@ -109,6 +112,7 @@ check-business:
         Tests.EvolutionReasoningProtocol \
         Tests.EvolutionTransaction \
         Tests.EvolutionCheckpoint \
+        Tests.EvolutionReconciliation \
         Tests.ChallengeReplay \
         Tests.ChallengeJsonHyperReplay \
         Tests.ChallengeSurfaceAndJson

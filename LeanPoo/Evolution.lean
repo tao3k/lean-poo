@@ -56,6 +56,11 @@
     (`"leanpoo.evolution-checkpoint.v1"`, `createCheckpointE`,
     `verifyCheckpointE`, `replayFromCheckpointE`) for offline-verifiable
     cross-session continuity across external AI agentic labs, KONT, and AMRR.
+  - `LeanPoo.Evolution.Reconciliation`: kernel-certified checkpoint diffing
+    (`"leanpoo.checkpoint-diff.v1"`, `diffCheckpointsE`) and conflict-free
+    multi-branch federated reconciliation (`reconcileRegistriesE`,
+    `reconcileGraphsE`, `reconcileCheckpointsE`) with constructive joint
+    refinement theorems.
 -/
 
 import LeanPoo.Evolution.Ratchet
@@ -71,3 +76,4 @@ import LeanPoo.Evolution.LineageAudit
 import LeanPoo.Evolution.ReasoningProtocol
 import LeanPoo.Evolution.Transaction
 import LeanPoo.Evolution.Checkpoint
+import LeanPoo.Evolution.Reconciliation

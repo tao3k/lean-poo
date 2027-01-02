@@ -536,6 +536,7 @@ import LeanPoo.Evolution.LineageAudit
 import LeanPoo.Evolution.ReasoningProtocol
 import LeanPoo.Evolution.Transaction
 import LeanPoo.Evolution.Checkpoint
+import LeanPoo.Evolution.Reconciliation
 import LeanPoo.Evolution
 import LeanPoo.Challenge.Contract
 import LeanPoo.Challenge.Hyperproperty

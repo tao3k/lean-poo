@@ -713,6 +713,81 @@ try {
   assert.equal(cpReplayVerify.ok, true);
   assert.equal(cpReplayVerify.valid, true);
 
+  // 9. Checkpoint diff & multi-branch federated reconciliation (22nd & 23rd C11 exports)
+  const cpDiff = ffi.evolutionDiffCheckpoints({
+    before: cpCreate.checkpoint,
+    after: cpReplay.checkpoint,
+  });
+  assert.equal(cpDiff.ok, true);
+  assert.equal(cpDiff.sameKernel, true);
+  assert.equal(cpDiff.refines, true);
+  assert.equal(cpDiff.diff.schema, "leanpoo.checkpoint-diff.v1");
+  assert.deepEqual(cpDiff.diff.addedPrototypes, ["cp-replayed-proto"]);
+  assert.deepEqual(cpDiff.diff.newlySealedPrototypes, ["cp-replayed-proto"]);
+  assert.deepEqual(cpDiff.diff.brokenSeals, []);
+
+  // Parallel sibling branch B from the same verified source checkpoint
+  const cpBranchB = ffi.evolutionCheckpoint({
+    action: "replay",
+    checkpoint: cpCreate.checkpoint,
+    nextCheckpointId: "bun-cp-branch-b",
+    nextSessionId: "bun-sess-branch-b",
+    proposals: [
+      {
+        schema: "leanpoo.reasoning-proposal.v1",
+        reasoningTraceId: "trace-branch-b-1",
+        kind: "register-prototype",
+        name: "cp-sibling-proto",
+        prototype: { extends: "base-policy", maxDepth: 34 },
+        sealAfter: true,
+      },
+    ],
+  });
+  assert.equal(cpBranchB.ok, true);
+
+  const cpReconciled = ffi.evolutionReconcileCheckpoints({
+    left: cpReplay.checkpoint,
+    right: cpBranchB.checkpoint,
+    mergedCheckpointId: "bun-cp-merged",
+    mergedSessionId: "bun-sess-merged",
+  });
+  assert.equal(cpReconciled.ok, true);
+  assert.equal(cpReconciled.kernelDigest, cpCreate.kernelDigest);
+  assert.equal(cpReconciled.checkpoint.schema, "leanpoo.evolution-checkpoint.v1");
+
+  const cpReconciledVerify = ffi.evolutionCheckpoint({
+    action: "verify",
+    checkpoint: cpReconciled.checkpoint,
+  });
+  assert.equal(cpReconciledVerify.ok, true);
+  assert.equal(cpReconciledVerify.valid, true);
+
+  // Conflict detection: divergent definition for the same prototype name must fail closed
+  const cpConflictBranch = ffi.evolutionCheckpoint({
+    action: "replay",
+    checkpoint: cpCreate.checkpoint,
+    nextCheckpointId: "bun-cp-conflict",
+    nextSessionId: "bun-sess-conflict",
+    proposals: [
+      {
+        schema: "leanpoo.reasoning-proposal.v1",
+        reasoningTraceId: "trace-conflict-1",
+        kind: "register-prototype",
+        name: "cp-replayed-proto",
+        prototype: { extends: "base-policy", maxDepth: 99 },
+        sealAfter: true,
+      },
+    ],
+  });
+  assert.equal(cpConflictBranch.ok, true);
+  const cpReconcileConflict = ffi.evolutionReconcileCheckpoints({
+    left: cpReplay.checkpoint,
+    right: cpConflictBranch.checkpoint,
+    mergedCheckpointId: "bun-cp-conflict-merged",
+    mergedSessionId: "bun-sess-conflict-merged",
+  });
+  assert.equal(cpReconcileConflict.ok, false);
+
   console.log("BUN_FFI_EVOLUTION_CABI_OK");
 } finally {
   ffi.close();

@@ -10,9 +10,11 @@
   - `leanpoo_ffi_evolution_verify_trajectory_replay` (20th evolution C11 symbol)
   - `leanpoo_ffi_evolution_checkpoint` (21st evolution C11 symbol: `"create"`,
     `"verify"`, and `"replay"` actions over `"leanpoo.evolution-checkpoint.v1"`).
+  - `leanpoo_ffi_evolution_diff_checkpoints` (22nd evolution C11 symbol)
+  - `leanpoo_ffi_evolution_reconcile_checkpoints` (23rd evolution C11 symbol).
 -/
 
-import LeanPoo.Evolution.Checkpoint
+import LeanPoo.Evolution.Reconciliation
 
 namespace LeanPoo.FFI
 
@@ -134,6 +136,47 @@ def evolutionCheckpointJson (req : Json) : Json :=
   | .error e => cpFfiErrJson e
   | .ok fields => cpFfiOkJson fields
 
+/-- Kernel-certified structural diff between two verified checkpoints
+(`"leanpoo.checkpoint-diff.v1"`). -/
+@[export leanpoo_ffi_evolution_diff_checkpoints_json]
+def evolutionDiffCheckpointsJson (req : Json) : Json :=
+  let parsed : Except String CheckpointDiff := do
+    let beforeJson ← cpReqFieldE req "before" "evolution.diff_checkpoints"
+    let afterJson ← cpReqFieldE req "after" "evolution.diff_checkpoints"
+    let ctx ← cpOptStrE req "context" "evolution.diff_checkpoints" "evolution-checkpoint-diff"
+    let cpBefore ← decodeEvolutionCheckpointE beforeJson "evolution.diff_checkpoints.before"
+    let cpAfter ← decodeEvolutionCheckpointE afterJson "evolution.diff_checkpoints.after"
+    diffCheckpointsE cpBefore cpAfter ctx
+  match parsed with
+  | .error e => cpFfiErrJson e
+  | .ok d =>
+      cpFfiOkJson
+        [ ("sameKernel", .bool d.sameKernel),
+          ("refines", .bool d.refines),
+          ("kernelDigest", .str d.kernelDigest),
+          ("diff", d.toJson) ]
+
+/-- Fail-closed multi-branch reconciliation merging two independently verified
+`EvolutionCheckpoint` branches into a newly certified successor checkpoint. -/
+@[export leanpoo_ffi_evolution_reconcile_checkpoints_json]
+def evolutionReconcileCheckpointsJson (req : Json) : Json :=
+  let parsed : Except String EvolutionCheckpoint := do
+    let leftJson ← cpReqFieldE req "left" "evolution.reconcile_checkpoints"
+    let rightJson ← cpReqFieldE req "right" "evolution.reconcile_checkpoints"
+    let mergedId ← cpReqStrE req "mergedCheckpointId" "evolution.reconcile_checkpoints"
+    let mergedSess ← cpReqStrE req "mergedSessionId" "evolution.reconcile_checkpoints"
+    let ctx ← cpOptStrE req "context" "evolution.reconcile_checkpoints" "evolution-reconcile-checkpoint"
+    let cpA ← decodeEvolutionCheckpointE leftJson "evolution.reconcile_checkpoints.left"
+    let cpB ← decodeEvolutionCheckpointE rightJson "evolution.reconcile_checkpoints.right"
+    reconcileCheckpointsE cpA cpB mergedId mergedSess ctx
+  match parsed with
+  | .error e => cpFfiErrJson e
+  | .ok cpMerged =>
+      cpFfiOkJson
+        [ ("checkpointDigest", .str cpMerged.checkpointDigest),
+          ("kernelDigest", .str cpMerged.kernelDigest),
+          ("checkpoint", cpMerged.toJson) ]
+
 /-! ## UTF-8 Boundary Adapters for C11 String-ABI Callers -/
 
 @[export leanpoo_ffi_evolution_verify_trajectory_replay]
@@ -147,5 +190,17 @@ def exportEvolutionCheckpoint (reqJson : String) : String :=
   match Json.parse reqJson with
   | .error e => (cpFfiErrJson e).compress
   | .ok req => (evolutionCheckpointJson req).compress
+
+@[export leanpoo_ffi_evolution_diff_checkpoints]
+def exportEvolutionDiffCheckpoints (reqJson : String) : String :=
+  match Json.parse reqJson with
+  | .error e => (cpFfiErrJson e).compress
+  | .ok req => (evolutionDiffCheckpointsJson req).compress
+
+@[export leanpoo_ffi_evolution_reconcile_checkpoints]
+def exportEvolutionReconcileCheckpoints (reqJson : String) : String :=
+  match Json.parse reqJson with
+  | .error e => (cpFfiErrJson e).compress
+  | .ok req => (evolutionReconcileCheckpointsJson req).compress
 
 end LeanPoo.FFI
