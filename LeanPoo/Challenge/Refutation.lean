@@ -27,6 +27,9 @@
 
 import LeanPoo.Challenge.Contract
 import LeanPoo.Challenge.Hyperproperty
+import LeanPoo.Challenge.Inductive
+import LeanPoo.Challenge.Relational
+import LeanPoo.Challenge.Replay
 import LeanPoo.Challenge.Synthesis
 import LeanPoo.Challenge.SurfaceModel
 import LeanPoo.Challenge.Strengthening
@@ -297,13 +300,14 @@ structure Target where
   crossTableProbes : List CrossTableProbe := []
   matrixProbes : List MatrixParityProbe := []
   designChallenges : List Strengthening.DesignChallengeProbe := []
-  ctiProbes : List CtiProbe := []
-  griefingProbes : List GriefingProbe := []
-  assumptionStressProbes : List AssumptionStressProbe := []
-  interleavingProbes : List InterleavingProbe := []
-  migrationProbes : List StateMigrationProbe := []
-  isomorphicProbes : List IsomorphicProbe := []
+  ctiProbes : List Inductive.CtiProbe := []
+  griefingProbes : List Inductive.GriefingProbe := []
+  assumptionStressProbes : List Inductive.AssumptionStressProbe := []
+  interleavingProbes : List Relational.InterleavingProbe := []
+  migrationProbes : List Relational.StateMigrationProbe := []
+  isomorphicProbes : List Relational.IsomorphicProbe := []
   nonInterferenceProbes : List Hyperproperty.NonInterferenceProbe := []
+  replayProbes : List Replay.ReplayProbe := []
   metadata : Json := Json.mkObj []
 
 /-! ## 2. Refutation & Self-Challenge Evaluators -/

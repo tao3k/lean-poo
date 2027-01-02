@@ -345,23 +345,23 @@ private def safeFrontierOutcome : OverlayLadderOutcome VaultState VaultAction :=
       (bundle.getObjValAs? String "schema").toOption == some "leanpoo.reproducer-bundle.v1"
   | .exhausted _ => false
 
-/-! ## 5. Higher-Dimension `prototypes+` Mechanisms (`inductive-gap`, `griefing-liveness`, `assumption-stress`) -/
+/-! ## 5. Inductive, Liveness & Assumption Refutation (`inductive-gap`, `griefing-liveness`, `assumption-stress`) -/
 
 private def weakVaultInv (s : VaultState) : Bool := !s.drainedWhileLocked
 
-private def weakVaultCti? : Option (CtiWitness VaultState VaultAction) :=
-  searchCti lockBypassMutant weakVaultInv allVaultStates lockBypassMutantFn
+private def weakVaultCti? : Option (Inductive.CtiWitness VaultState VaultAction) :=
+  Inductive.searchCti lockBypassMutant weakVaultInv allVaultStates lockBypassMutantFn
 
 #guard weakVaultCti?.isSome
 
-/-- Kernel disproof of weak invariant inductiveness via `searchCti_sound` and
-`verifyCti_disproves_inductiveness`. -/
+/-- Kernel disproof of weak invariant inductiveness via `Inductive.searchCti_sound` and
+`Inductive.verifyCti_disproves_inductiveness`. -/
 theorem weakVaultInv_cti_disproved_in_kernel :
     ¬ (∀ s a s', weakVaultInv s = true → lockBypassMutant.stepRel s a s' → weakVaultInv s' = true) := by
   cases h : weakVaultCti? with
   | some w =>
-      exact verifyCti_disproves_inductiveness lockBypassMutant weakVaultInv w
-        (searchCti_sound lockBypassMutant weakVaultInv allVaultStates lockBypassMutantFn w h)
+      exact Inductive.verifyCti_disproves_inductiveness lockBypassMutant weakVaultInv w
+        (Inductive.searchCti_sound lockBypassMutant weakVaultInv allVaultStates lockBypassMutantFn w h)
   | none =>
       have hSome : weakVaultCti?.isSome = true := by decide
       rw [h] at hSome; cases hSome
@@ -373,20 +373,20 @@ private def honestVaultStepFn (s : VaultState) : List (VaultAction × VaultState
 private def vaultWithdrawGoal (s : VaultState) : Bool :=
   s.authenticated && !s.locked
 
-private def vaultGriefingTrap? : Option (GriefingTrapWitness VaultState VaultAction) :=
-  searchGriefingTrap safeVaultSys safeStepFn honestVaultStepFn [initVault] vaultWithdrawGoal 2 2 16
+private def vaultGriefingTrap? : Option (Inductive.GriefingTrapWitness VaultState VaultAction) :=
+  Inductive.searchGriefingTrap safeVaultSys safeStepFn honestVaultStepFn [initVault] vaultWithdrawGoal 2 2 16
 
 #guard vaultGriefingTrap?.isSome
 
 /-- Kernel certification of adversarial griefing starvation trap via
-`verifyGriefingTrap_reaches_trap`. -/
+`Inductive.verifyGriefingTrap_reaches_trap`. -/
 theorem vault_lock_griefing_certified_in_kernel :
     ∃ s, Reachable safeVaultSys.isInit safeVaultSys.stepRel s ∧
-      honestCanReachGoal honestVaultStepFn vaultWithdrawGoal s 2 16 = false := by
-  let w : GriefingTrapWitness VaultState VaultAction :=
+      Inductive.honestCanReachGoal honestVaultStepFn vaultWithdrawGoal s 2 16 = false := by
+  let w : Inductive.GriefingTrapWitness VaultState VaultAction :=
     { attackPrefix := { initial := initVault, steps := [(.lockVault, { initVault with locked := true })] } }
-  have hOk : verifyGriefingTrap safeVaultSys honestVaultStepFn vaultWithdrawGoal 2 16 w = true := by decide
-  exact ⟨w.attackPrefix.finalState, verifyGriefingTrap_reaches_trap safeVaultSys honestVaultStepFn vaultWithdrawGoal 2 16 w hOk⟩
+  have hOk : Inductive.verifyGriefingTrap safeVaultSys honestVaultStepFn vaultWithdrawGoal 2 16 w = true := by decide
+  exact ⟨w.attackPrefix.finalState, Inductive.verifyGriefingTrap_reaches_trap safeVaultSys honestVaultStepFn vaultWithdrawGoal 2 16 w hOk⟩
 
 private def lockBypassTrace3 : AttackTrace VaultState VaultAction :=
   { initial := initVault
@@ -395,49 +395,49 @@ private def lockBypassTrace3 : AttackTrace VaultState VaultAction :=
         (.lockVault, { initVault with authenticated := true, locked := true }),
         (.buggyUnlockBypass, { initVault with authenticated := true, locked := true, drainedWhileLocked := true }) ] }
 
-private def droppedLockAssumptionProbe : AssumptionStressProbe :=
-  AssumptionStressProbe.ofCheckedDrop "vault-lock-assumption" "lock-enforced-before-withdraw" false
+private def droppedLockAssumptionProbe : Inductive.AssumptionStressProbe :=
+  Inductive.AssumptionStressProbe.ofCheckedDrop "vault-lock-assumption" "lock-enforced-before-withdraw" false
     vaultSpec lockBypassMutant lockBypassTrace3 encodeVaultState encodeVaultAction
 
-private def guardedLockAssumptionProbe : AssumptionStressProbe :=
-  AssumptionStressProbe.ofCheckedDrop "vault-lock-guarded" "lock-enforced-before-withdraw" true
+private def guardedLockAssumptionProbe : Inductive.AssumptionStressProbe :=
+  Inductive.AssumptionStressProbe.ofCheckedDrop "vault-lock-guarded" "lock-enforced-before-withdraw" true
     vaultSpec safeVaultSys lockBypassTrace3 encodeVaultState encodeVaultAction
 
 /-- Kernel disproof of dropped-assumption safety collapse. -/
 theorem lockBypass_assumption_collapse_in_kernel :
     ¬ (∀ s, Reachable lockBypassMutant.isInit lockBypassMutant.stepRel s → vaultSpec.anyThreatActive s = false) :=
-  assumptionStress_ofCheckedDrop_disproves_dropped_safety
+  Inductive.assumptionStress_ofCheckedDrop_disproves_dropped_safety
     "vault-lock-assumption" "lock-enforced-before-withdraw" false
     vaultSpec lockBypassMutant lockBypassTrace3 encodeVaultState encodeVaultAction (by decide)
 
-private def higherDimOverlayJson : Json :=
+private def inductiveOverlayJson : Json :=
   Json.mkObj
     [ ("prototypes+", .arr #[.str "inductive-gap", .str "griefing-liveness", .str "assumption-stress"]) ]
 
-private def higherDimBuggyTarget : Target :=
-  { name := "vault-higher-dim-buggy"
+private def inductiveBuggyTarget : Target :=
+  { name := "vault-inductive-buggy"
     positiveWitnesses := [("safe-auth", true)]
     backwardProbes := [BackwardProbe.ofOptionSearch "base-ok" fun _ _ => none]
     mutants := [{ name := "m1", mandatory := true, killed := true }]
-    ctiProbes := [CtiProbe.ofForwardStep "weak-inv-cti" vaultInit weakVaultInv allVaultStates
+    ctiProbes := [Inductive.CtiProbe.ofForwardStep "weak-inv-cti" vaultInit weakVaultInv allVaultStates
       lockBypassMutantFn encodeVaultState encodeVaultAction]
-    griefingProbes := [GriefingProbe.ofForwardStep "lock-griefing" vaultInit safeStepFn
+    griefingProbes := [Inductive.GriefingProbe.ofForwardStep "lock-griefing" vaultInit safeStepFn
       honestVaultStepFn [initVault] vaultWithdrawGoal encodeVaultState encodeVaultAction]
     assumptionStressProbes := [droppedLockAssumptionProbe] }
 
-private def higherDimHardenedTarget : Target :=
-  { higherDimBuggyTarget with
-    name := "vault-higher-dim-hardened"
-    ctiProbes := [CtiProbe.ofForwardStep "safe-inv-cti" vaultInit weakVaultInv allVaultStates
+private def inductiveHardenedTarget : Target :=
+  { inductiveBuggyTarget with
+    name := "vault-inductive-hardened"
+    ctiProbes := [Inductive.CtiProbe.ofForwardStep "safe-inv-cti" vaultInit weakVaultInv allVaultStates
       safeStepFn encodeVaultState encodeVaultAction]
-    griefingProbes := [GriefingProbe.ofForwardStep "honest-only-liveness" vaultInit honestVaultStepFn
+    griefingProbes := [Inductive.GriefingProbe.ofForwardStep "honest-only-liveness" vaultInit honestVaultStepFn
       honestVaultStepFn [initVault] vaultWithdrawGoal encodeVaultState encodeVaultAction]
     assumptionStressProbes := [guardedLockAssumptionProbe] }
 
-#guard match applyJsonPrototypeChain defaultPipeline [higherDimOverlayJson] defaultScheduleRegistry "hd-test" with
+#guard match applyJsonPrototypeChain defaultPipeline [inductiveOverlayJson] defaultScheduleRegistry "inductive-test" with
   | .ok (pipe, _) =>
-      let rBad := pipe.run higherDimBuggyTarget
-      let rGood := pipe.run higherDimHardenedTarget
+      let rBad := pipe.run inductiveBuggyTarget
+      let rGood := pipe.run inductiveHardenedTarget
       let badCount := (rBad.results.filter fun s => !s.verdict.isPassed).length
       !rBad.overallPassed && badCount == 3 && rGood.overallPassed
   | .error _ => false
@@ -452,8 +452,8 @@ private def orderSensitiveStep (s : VaultState) : List (VaultAction × VaultStat
 private def orderSafePred (s1 s2 : VaultState) : Bool :=
   s1.drainedWhileLocked == s2.drainedWhileLocked
 
-private def interleavingHit? : Option (InterleavingWitness VaultState VaultAction) :=
-  searchInterleavingDivergence orderSensitiveStep orderSafePred
+private def interleavingHit? : Option (Relational.InterleavingWitness VaultState VaultAction) :=
+  Relational.searchInterleavingDivergence orderSensitiveStep orderSafePred
     [{ initVault with authenticated := true }] [(.lockVault, .buggyUnlockBypass)]
 
 #guard interleavingHit?.isSome
@@ -465,7 +465,7 @@ theorem vault_interleaving_divergence_disproved_in_kernel :
         orderSafePred e1 e2 = true) := by
   cases h : interleavingHit? with
   | some w =>
-      refine verifyInterleavingDivergence_disproves_commutativity
+      refine Relational.verifyInterleavingDivergence_disproves_commutativity
         (fun s a s' => (a, s') ∈ orderSensitiveStep s)
         (fun s a s' => (orderSensitiveStep s).any fun p => p.1 == a && p.2 == s')
         (fun s a s' hChk => by
@@ -473,7 +473,7 @@ theorem vault_interleaving_divergence_disproved_in_kernel :
           simp only [Bool.and_eq_true, beq_iff_eq] at hEq
           rcases hEq with ⟨rfl, rfl⟩; exact hMem)
         orderSafePred w
-        (searchInterleavingDivergence_sound orderSensitiveStep orderSafePred
+        (Relational.searchInterleavingDivergence_sound orderSensitiveStep orderSafePred
           [{ initVault with authenticated := true }] [(.lockVault, .buggyUnlockBypass)] w h)
   | none =>
       have hSome : interleavingHit?.isSome = true := by decide
@@ -485,8 +485,8 @@ private def buggyVaultMigrate (s : VaultState) : VaultState :=
 private def v2Inv (s : VaultState) : Bool :=
   !s.authenticated || s.locked
 
-private def migrationHit? : Option (StateMigrationWitness VaultState VaultState) :=
-  searchMigrationBreakage (fun s => !s.drainedWhileLocked) buggyVaultMigrate v2Inv
+private def migrationHit? : Option (Relational.StateMigrationWitness VaultState VaultState) :=
+  Relational.searchMigrationBreakage (fun s => !s.drainedWhileLocked) buggyVaultMigrate v2Inv
     [{ initVault with authenticated := true, locked := true }]
 
 #guard migrationHit?.isSome
@@ -495,15 +495,15 @@ theorem vault_migration_breakage_disproved_in_kernel :
     ¬ (∀ s : VaultState, (!s.drainedWhileLocked) = true → v2Inv (buggyVaultMigrate s) = true) := by
   cases h : migrationHit? with
   | some w =>
-      exact verifyMigrationBreakage_disproves_preservation
+      exact Relational.verifyMigrationBreakage_disproves_preservation
         (fun s : VaultState => !s.drainedWhileLocked) buggyVaultMigrate v2Inv w
-        (searchMigrationBreakage_sound (fun s : VaultState => !s.drainedWhileLocked) buggyVaultMigrate v2Inv
+        (Relational.searchMigrationBreakage_sound (fun s : VaultState => !s.drainedWhileLocked) buggyVaultMigrate v2Inv
           [{ initVault with authenticated := true, locked := true }] w h)
   | none =>
       have hSome : migrationHit?.isSome = true := by decide
       rw [h] at hSome; cases hSome
 
-private def fullFiveHigherDimOverlayJson : Json :=
+private def relationalOverlayJson : Json :=
   Json.mkObj
     [ ("prototypes+", .arr #[
         .str "inductive-gap",
@@ -512,39 +512,39 @@ private def fullFiveHigherDimOverlayJson : Json :=
         .str "interleaving-schedule",
         .str "state-migration" ]) ]
 
-private def fiveDimBuggyTarget : Target :=
-  { higherDimBuggyTarget with
+private def relationalBuggyTarget : Target :=
+  { inductiveBuggyTarget with
     interleavingProbes :=
-      [InterleavingProbe.ofForwardStep "vault-lock-reorder" orderSensitiveStep orderSafePred
+      [Relational.InterleavingProbe.ofForwardStep "vault-lock-reorder" orderSensitiveStep orderSafePred
         [{ initVault with authenticated := true }] [(.lockVault, .buggyUnlockBypass)]
         encodeVaultState encodeVaultAction]
     migrationProbes :=
-      [StateMigrationProbe.ofMigration "vault-v1-to-v2-unlock-bug"
+      [Relational.StateMigrationProbe.ofMigration "vault-v1-to-v2-unlock-bug"
         (fun s => !s.drainedWhileLocked) buggyVaultMigrate v2Inv
         [{ initVault with authenticated := true, locked := true }]
         encodeVaultState encodeVaultState] }
 
-private def fiveDimHardenedTarget : Target :=
-  { higherDimHardenedTarget with
+private def relationalHardenedTarget : Target :=
+  { inductiveHardenedTarget with
     interleavingProbes :=
-      [InterleavingProbe.ofForwardStep "vault-safe-commute" safeStepFn orderSafePred
+      [Relational.InterleavingProbe.ofForwardStep "vault-safe-commute" safeStepFn orderSafePred
         [initVault] [(.authenticate, .lockVault)] encodeVaultState encodeVaultAction]
     migrationProbes :=
-      [StateMigrationProbe.ofMigration "vault-v1-to-v2-safe"
+      [Relational.StateMigrationProbe.ofMigration "vault-v1-to-v2-safe"
         (fun s => !s.drainedWhileLocked && s.locked) id v2Inv
         [{ initVault with authenticated := true, locked := true }]
         encodeVaultState encodeVaultState] }
 
-#guard match applyJsonPrototypeChain defaultPipeline [fullFiveHigherDimOverlayJson] defaultScheduleRegistry "5d-test" with
+#guard match applyJsonPrototypeChain defaultPipeline [relationalOverlayJson] defaultScheduleRegistry "relational-test" with
   | .ok (pipe, _) =>
-      let rBad := pipe.run fiveDimBuggyTarget
-      let rGood := pipe.run fiveDimHardenedTarget
+      let rBad := pipe.run relationalBuggyTarget
+      let rGood := pipe.run relationalHardenedTarget
       !rBad.overallPassed &&
       (rBad.results.filter fun s => !s.verdict.isPassed).length == 5 &&
       rGood.overallPassed
   | .error _ => false
 
-/-! ## 5b. Isomorphic-Perturbation Refutation (`isomorphic-perturbation`) -/
+/-! ## 5c. Isomorphic-Perturbation Refutation (`isomorphic-perturbation`) -/
 
 private def buggyHardcodedLimit (p : Nat × Nat) : Bool :=
   p.1 ≤ 100 || p.1 * 2 ≤ p.2
@@ -563,8 +563,8 @@ private def encodeNatPair (p : Nat × Nat) : Json :=
 
 private def encodeBoolOut (b : Bool) : Json := .bool b
 
-private def buggyLimitIso? : Option (IsomorphicWitness (Nat × Nat) Bool) :=
-  searchIsomorphicBreakage validScaleInput buggyHardcodedLimit scalePair10 id (· == ·)
+private def buggyLimitIso? : Option (Relational.IsomorphicWitness (Nat × Nat) Bool) :=
+  Relational.searchIsomorphicBreakage validScaleInput buggyHardcodedLimit scalePair10 id (· == ·)
     [(50, 200), (100, 150), (120, 200)]
 
 theorem buggy_threshold_equivariance_disproved_in_kernel :
@@ -572,18 +572,18 @@ theorem buggy_threshold_equivariance_disproved_in_kernel :
         (buggyHardcodedLimit (scalePair10 x) == id (buggyHardcodedLimit x)) = true) := by
   cases h : buggyLimitIso? with
   | some w =>
-      exact verifyIsomorphicBreakage_disproves_equivariance
+      exact Relational.verifyIsomorphicBreakage_disproves_equivariance
         validScaleInput buggyHardcodedLimit scalePair10 id (· == ·) w
-        (searchIsomorphicBreakage_sound
+        (Relational.searchIsomorphicBreakage_sound
           validScaleInput buggyHardcodedLimit scalePair10 id (· == ·)
           [(50, 200), (100, 150), (120, 200)] w h)
   | none =>
       have hSome : buggyLimitIso?.isSome = true := by decide
       rw [h] at hSome; cases hSome
 
-private def fullSixHigherDimOverlayJson : Json :=
+private def equivarianceOverlayJson : Json :=
   Json.mkObj
-    [ ("pipelineName", .str "ai-six-dim-prototypes-plus"),
+    [ ("pipelineName", .str "adversarial-inductive-relational-suite"),
       ("maxDepth", .num 6),
       ("maxExpanded", .num 256),
       ("prototypes+", .arr #[
@@ -594,24 +594,24 @@ private def fullSixHigherDimOverlayJson : Json :=
         .str "state-migration",
         .str "isomorphic-perturbation" ]) ]
 
-private def sixDimBuggyTarget : Target :=
-  { fiveDimBuggyTarget with
+private def equivarianceBuggyTarget : Target :=
+  { relationalBuggyTarget with
     isomorphicProbes :=
-      [IsomorphicProbe.ofEquivariance "hardcoded-unit-threshold-bypass"
+      [Relational.IsomorphicProbe.ofEquivariance "hardcoded-unit-threshold-bypass"
         validScaleInput buggyHardcodedLimit scalePair10 id (· == ·)
         [(50, 200), (100, 150)] encodeNatPair encodeBoolOut] }
 
-private def sixDimHardenedTarget : Target :=
-  { fiveDimHardenedTarget with
+private def equivarianceHardenedTarget : Target :=
+  { relationalHardenedTarget with
     isomorphicProbes :=
-      [IsomorphicProbe.ofEquivariance "scale-equivariant-threshold"
+      [Relational.IsomorphicProbe.ofEquivariance "scale-equivariant-threshold"
         validScaleInput hardenedScaledLimit scalePair10 id (· == ·)
         [(50, 200), (100, 150), (120, 200)] encodeNatPair encodeBoolOut] }
 
-#guard match applyJsonPrototypeChain defaultPipeline [fullSixHigherDimOverlayJson] defaultScheduleRegistry "6d-test" with
+#guard match applyJsonPrototypeChain defaultPipeline [equivarianceOverlayJson] defaultScheduleRegistry "equivariance-test" with
   | .ok (pipe, _) =>
-      let rBad := pipe.run sixDimBuggyTarget
-      let rGood := pipe.run sixDimHardenedTarget
+      let rBad := pipe.run equivarianceBuggyTarget
+      let rGood := pipe.run equivarianceHardenedTarget
       !rBad.overallPassed &&
       (rBad.results.filter fun s => !s.verdict.isPassed).length == 6 &&
       rGood.overallPassed
@@ -619,22 +619,22 @@ private def sixDimHardenedTarget : Target :=
 
 /-! ## 6. Kernel Axiom Hygiene Audit (`0 sorryAx`, `0 Lean.ofReduceBool`) -/
 
-#print axioms LeanPoo.Challenge.verifyIsomorphicBreakage_disproves_equivariance
-#print axioms LeanPoo.Challenge.searchIsomorphicBreakage_sound
+#print axioms LeanPoo.Challenge.Relational.verifyIsomorphicBreakage_disproves_equivariance
+#print axioms LeanPoo.Challenge.Relational.searchIsomorphicBreakage_sound
 #print axioms LeanPoo.Challenge.isomorphicPerturbationStage_rejects_breakage
 #print axioms Tests.ChallengeSynthesis.buggy_threshold_equivariance_disproved_in_kernel
-#print axioms LeanPoo.Challenge.verifyInterleavingDivergence_disproves_commutativity
-#print axioms LeanPoo.Challenge.searchInterleavingDivergence_sound
-#print axioms LeanPoo.Challenge.verifyMigrationBreakage_disproves_preservation
-#print axioms LeanPoo.Challenge.searchMigrationBreakage_sound
+#print axioms LeanPoo.Challenge.Relational.verifyInterleavingDivergence_disproves_commutativity
+#print axioms LeanPoo.Challenge.Relational.searchInterleavingDivergence_sound
+#print axioms LeanPoo.Challenge.Relational.verifyMigrationBreakage_disproves_preservation
+#print axioms LeanPoo.Challenge.Relational.searchMigrationBreakage_sound
 #print axioms LeanPoo.Challenge.interleavingScheduleStage_rejects_divergence
 #print axioms LeanPoo.Challenge.stateMigrationStage_rejects_breakage
 #print axioms Tests.ChallengeSynthesis.vault_interleaving_divergence_disproved_in_kernel
 #print axioms Tests.ChallengeSynthesis.vault_migration_breakage_disproved_in_kernel
-#print axioms LeanPoo.Challenge.verifyCti_disproves_inductiveness
-#print axioms LeanPoo.Challenge.searchCti_sound
-#print axioms LeanPoo.Challenge.verifyGriefingTrap_reaches_trap
-#print axioms LeanPoo.Challenge.assumptionStress_ofCheckedDrop_disproves_dropped_safety
+#print axioms LeanPoo.Challenge.Inductive.verifyCti_disproves_inductiveness
+#print axioms LeanPoo.Challenge.Inductive.searchCti_sound
+#print axioms LeanPoo.Challenge.Inductive.verifyGriefingTrap_reaches_trap
+#print axioms LeanPoo.Challenge.Inductive.assumptionStress_ofCheckedDrop_disproves_dropped_safety
 #print axioms LeanPoo.Challenge.inductiveGapStage_rejects_cti
 #print axioms LeanPoo.Challenge.griefingLivenessStage_rejects_trap
 #print axioms LeanPoo.Challenge.assumptionStressStage_rejects_collapse

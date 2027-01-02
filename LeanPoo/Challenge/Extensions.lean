@@ -12,11 +12,12 @@
      - `griefing-liveness` (`category := "liveness-refutation"`): progress traps
      - `assumption-stress` (`category := "assumption-refutation"`): dropped assumptions
 
-  2. Relational & Hyperproperty Refutation (`relationalAndHyperpropertyRegistry`):
+  2. Relational, Hyperproperty & Replay Refutation (`relationalAndHyperpropertyRegistry`):
      - `interleaving-schedule` (`category := "concurrency-order-refutation"`)
      - `state-migration` (`category := "migration-refutation"`)
      - `isomorphic-perturbation` (`category := "equivariance-refutation"`)
      - `non-interference` (`category := "hyperproperty-refutation"`)
+     - `witness-replay` (`category := "differential-replay-refutation"`)
 
   Every stage theorem is proved inside the Lean 4 kernel (`0 sorryAx`,
   `0 native_decide`, `0 Lean.ofReduceBool`).
@@ -66,7 +67,7 @@ def inductiveGapStage : Stage Target where
 def inductiveGap : Mixin Target := addStage inductiveGapStage
 
 theorem inductiveGapStage_rejects_cti
-    (b : Budget) (target : Target) (p : CtiProbe) (w : Json)
+    (b : Budget) (target : Target) (p : Inductive.CtiProbe) (w : Json)
     (hMem : p ∈ target.ctiProbes) (hHit : p.search = some w) :
     (inductiveGapStage.run b target).isPassed = false := by
   unfold inductiveGapStage evalInductiveGap
@@ -77,7 +78,7 @@ theorem inductiveGapStage_rejects_cti
       rw [hNil] at hMem; cases hMem
   | false =>
       obtain ⟨⟨lbl, j⟩, hF⟩ := findSome?_some_of_mem_ext
-        (fun q : CtiProbe => q.search.map fun j => (q.label, j))
+        (fun q : Inductive.CtiProbe => q.search.map fun j => (q.label, j))
         target.ctiProbes p (p.label, w) hMem (by simp [hHit])
       rw [hF]; rfl
 
@@ -104,7 +105,7 @@ def griefingLivenessStage : Stage Target where
 def griefingLiveness : Mixin Target := addStage griefingLivenessStage
 
 theorem griefingLivenessStage_rejects_trap
-    (b : Budget) (target : Target) (p : GriefingProbe) (w : Json)
+    (b : Budget) (target : Target) (p : Inductive.GriefingProbe) (w : Json)
     (hMem : p ∈ target.griefingProbes) (hHit : p.search b = some w) :
     (griefingLivenessStage.run b target).isPassed = false := by
   unfold griefingLivenessStage evalGriefingLiveness
@@ -115,7 +116,7 @@ theorem griefingLivenessStage_rejects_trap
       rw [hNil] at hMem; cases hMem
   | false =>
       obtain ⟨⟨lbl, j⟩, hF⟩ := findSome?_some_of_mem_ext
-        (fun q : GriefingProbe => (q.search b).map fun j => (q.label, j))
+        (fun q : Inductive.GriefingProbe => (q.search b).map fun j => (q.label, j))
         target.griefingProbes p (p.label, w) hMem (by simp [hHit])
       rw [hF]; rfl
 
@@ -142,7 +143,7 @@ def assumptionStressStage : Stage Target where
 def assumptionStress : Mixin Target := addStage assumptionStressStage
 
 theorem assumptionStressStage_rejects_collapse
-    (b : Budget) (target : Target) (p : AssumptionStressProbe) (w : Json)
+    (b : Budget) (target : Target) (p : Inductive.AssumptionStressProbe) (w : Json)
     (hMem : p ∈ target.assumptionStressProbes) (hHit : p.collapsedWitness? = some w) :
     (assumptionStressStage.run b target).isPassed = false := by
   unfold assumptionStressStage evalAssumptionStress
@@ -153,7 +154,7 @@ theorem assumptionStressStage_rejects_collapse
       rw [hNil] at hMem; cases hMem
   | false =>
       obtain ⟨⟨lbl, asm, j⟩, hF⟩ := findSome?_some_of_mem_ext
-        (fun q : AssumptionStressProbe => q.collapsedWitness?.map fun j => (q.label, q.assumption, j))
+        (fun q : Inductive.AssumptionStressProbe => q.collapsedWitness?.map fun j => (q.label, q.assumption, j))
         target.assumptionStressProbes p (p.label, p.assumption, w) hMem (by simp [hHit])
       rw [hF]; rfl
 
@@ -182,7 +183,7 @@ def interleavingScheduleStage : Stage Target where
 def interleavingSchedule : Mixin Target := addStage interleavingScheduleStage
 
 theorem interleavingScheduleStage_rejects_divergence
-    (b : Budget) (target : Target) (p : InterleavingProbe) (w : Json)
+    (b : Budget) (target : Target) (p : Relational.InterleavingProbe) (w : Json)
     (hMem : p ∈ target.interleavingProbes) (hHit : p.search = some w) :
     (interleavingScheduleStage.run b target).isPassed = false := by
   unfold interleavingScheduleStage evalInterleavingSchedule
@@ -193,7 +194,7 @@ theorem interleavingScheduleStage_rejects_divergence
       rw [hNil] at hMem; cases hMem
   | false =>
       obtain ⟨⟨lbl, j⟩, hF⟩ := findSome?_some_of_mem_ext
-        (fun q : InterleavingProbe => q.search.map fun j => (q.label, j))
+        (fun q : Relational.InterleavingProbe => q.search.map fun j => (q.label, j))
         target.interleavingProbes p (p.label, w) hMem (by simp [hHit])
       rw [hF]; rfl
 
@@ -220,7 +221,7 @@ def stateMigrationStage : Stage Target where
 def stateMigration : Mixin Target := addStage stateMigrationStage
 
 theorem stateMigrationStage_rejects_breakage
-    (b : Budget) (target : Target) (p : StateMigrationProbe) (w : Json)
+    (b : Budget) (target : Target) (p : Relational.StateMigrationProbe) (w : Json)
     (hMem : p ∈ target.migrationProbes) (hHit : p.search = some w) :
     (stateMigrationStage.run b target).isPassed = false := by
   unfold stateMigrationStage evalStateMigration
@@ -231,7 +232,7 @@ theorem stateMigrationStage_rejects_breakage
       rw [hNil] at hMem; cases hMem
   | false =>
       obtain ⟨⟨lbl, j⟩, hF⟩ := findSome?_some_of_mem_ext
-        (fun q : StateMigrationProbe => q.search.map fun j => (q.label, j))
+        (fun q : Relational.StateMigrationProbe => q.search.map fun j => (q.label, j))
         target.migrationProbes p (p.label, w) hMem (by simp [hHit])
       rw [hF]; rfl
 
@@ -258,7 +259,7 @@ def isomorphicPerturbationStage : Stage Target where
 def isomorphicPerturbation : Mixin Target := addStage isomorphicPerturbationStage
 
 theorem isomorphicPerturbationStage_rejects_breakage
-    (b : Budget) (target : Target) (p : IsomorphicProbe) (w : Json)
+    (b : Budget) (target : Target) (p : Relational.IsomorphicProbe) (w : Json)
     (hMem : p ∈ target.isomorphicProbes) (hHit : p.search = some w) :
     (isomorphicPerturbationStage.run b target).isPassed = false := by
   unfold isomorphicPerturbationStage evalIsomorphicPerturbation
@@ -269,7 +270,7 @@ theorem isomorphicPerturbationStage_rejects_breakage
       rw [hNil] at hMem; cases hMem
   | false =>
       obtain ⟨⟨lbl, j⟩, hF⟩ := findSome?_some_of_mem_ext
-        (fun q : IsomorphicProbe => q.search.map fun j => (q.label, j))
+        (fun q : Relational.IsomorphicProbe => q.search.map fun j => (q.label, j))
         target.isomorphicProbes p (p.label, w) hMem (by simp [hHit])
       rw [hF]; rfl
 
@@ -311,6 +312,95 @@ theorem nonInterferenceStage_rejects_leak
         target.nonInterferenceProbes p (p.label, w) hMem (by simp [hHit])
       rw [hF]; rfl
 
+/-- `witness-replay` evaluator: enforces differential host-to-spec witness replay
+with 3-valued selective adjudication (`refuted`, `abstain`, `evidenceSupported`).
+Both concrete host divergences (`.refuted`) and insufficient held-out coverage
+(`.abstain`) fail closed so vacuous replay checks never masquerade as passing. -/
+def evalWitnessReplay (_b : Budget) (target : Target) : Verdict :=
+  if target.replayProbes.isEmpty then
+    .vacuous s!"target '{target.name}' has zero differential witness-replay probes"
+  else
+    match target.replayProbes.findSome? fun p =>
+        match p.verdict with
+        | .refuted => some (p.label, true, p.witness?.getD (Json.mkObj []))
+        | .abstain =>
+            some (p.label, false, Json.mkObj
+              [ ("schema", .str "leanpoo.witness-replay-abstain.v1"),
+                ("heldOutCount", Lean.toJson p.heldOutCount),
+                ("minHeldOut", Lean.toJson p.minHeldOut) ])
+        | .evidenceSupported => none with
+    | some (lbl, true, witness) => .refuted s!"witness-replay:{lbl}" witness
+    | some (lbl, false, _) =>
+        .vacuous s!"witness-replay:{lbl} abstained (insufficient held-out host coverage)"
+    | none =>
+        .passed (Json.mkObj
+          [ ("replayProbesChecked", Lean.toJson target.replayProbes.length),
+            ("hostDivergencesFound", Lean.toJson (0 : Nat)) ])
+
+def witnessReplayStage : Stage Target where
+  name := "witness-replay"
+  category := "differential-replay-refutation"
+  sealed := false
+  run := evalWitnessReplay
+
+def witnessReplay : Mixin Target := addStage witnessReplayStage
+
+theorem witnessReplayStage_rejects_divergence
+    (b : Budget) (target : Target) (p : Replay.ReplayProbe)
+    (hMem : p ∈ target.replayProbes) (hRef : p.verdict = .refuted) :
+    (witnessReplayStage.run b target).isPassed = false := by
+  unfold witnessReplayStage evalWitnessReplay
+  dsimp only
+  cases hEmp : target.replayProbes.isEmpty with
+  | true =>
+      have hNil : target.replayProbes = [] := List.isEmpty_iff.mp hEmp
+      rw [hNil] at hMem; cases hMem
+  | false =>
+      obtain ⟨⟨lbl, isRef, j⟩, hF⟩ := findSome?_some_of_mem_ext
+        (fun q : Replay.ReplayProbe =>
+          match q.verdict with
+          | .refuted => some (q.label, true, q.witness?.getD (Json.mkObj []))
+          | .abstain =>
+              some (q.label, false, Json.mkObj
+                [ ("schema", .str "leanpoo.witness-replay-abstain.v1"),
+                  ("heldOutCount", Lean.toJson q.heldOutCount),
+                  ("minHeldOut", Lean.toJson q.minHeldOut) ])
+          | .evidenceSupported => none)
+        target.replayProbes p (p.label, true, p.witness?.getD (Json.mkObj [])) hMem
+        (by simp [hRef])
+      rw [hF]
+      cases isRef <;> rfl
+
+theorem witnessReplayStage_rejects_abstain
+    (b : Budget) (target : Target) (p : Replay.ReplayProbe)
+    (hMem : p ∈ target.replayProbes) (hAbs : p.verdict = .abstain) :
+    (witnessReplayStage.run b target).isPassed = false := by
+  unfold witnessReplayStage evalWitnessReplay
+  dsimp only
+  cases hEmp : target.replayProbes.isEmpty with
+  | true =>
+      have hNil : target.replayProbes = [] := List.isEmpty_iff.mp hEmp
+      rw [hNil] at hMem; cases hMem
+  | false =>
+      obtain ⟨⟨lbl, isRef, j⟩, hF⟩ := findSome?_some_of_mem_ext
+        (fun q : Replay.ReplayProbe =>
+          match q.verdict with
+          | .refuted => some (q.label, true, q.witness?.getD (Json.mkObj []))
+          | .abstain =>
+              some (q.label, false, Json.mkObj
+                [ ("schema", .str "leanpoo.witness-replay-abstain.v1"),
+                  ("heldOutCount", Lean.toJson q.heldOutCount),
+                  ("minHeldOut", Lean.toJson q.minHeldOut) ])
+          | .evidenceSupported => none)
+        target.replayProbes p
+        (p.label, false, Json.mkObj
+          [ ("schema", .str "leanpoo.witness-replay-abstain.v1"),
+            ("heldOutCount", Lean.toJson p.heldOutCount),
+            ("minHeldOut", Lean.toJson p.minHeldOut) ])
+        hMem (by simp [hAbs])
+      rw [hF]
+      cases isRef <;> rfl
+
 /-! ## 3. Scientific Open Prototype Registries -/
 
 /-- Open registry for inductive, liveness, and assumption refutation stages. -/
@@ -319,12 +409,13 @@ def inductiveAndLivenessRegistry : PrototypeRegistry Target :=
     ("griefing-liveness", griefingLiveness),
     ("assumption-stress", assumptionStress) ]
 
-/-- Open registry for relational, equivariance, and 2-safety hyperproperty stages. -/
+/-- Open registry for relational, equivariance, hyperproperty, and host-replay stages. -/
 def relationalAndHyperpropertyRegistry : PrototypeRegistry Target :=
   [ ("interleaving-schedule", interleavingSchedule),
     ("state-migration", stateMigration),
     ("isomorphic-perturbation", isomorphicPerturbation),
-    ("non-interference", nonInterference) ]
+    ("non-interference", nonInterference),
+    ("witness-replay", witnessReplay) ]
 
 /-- Unified open `prototypes+` refutation extension registry composed into
 `defaultScheduleRegistry` for dynamic JSON-POO self-scheduling. -/

@@ -525,6 +525,9 @@ import LeanPoo.Business.TieredDispatch
 import LeanPoo.Business.SpinlockSafepoint
 import LeanPoo.Challenge.Contract
 import LeanPoo.Challenge.Hyperproperty
+import LeanPoo.Challenge.Inductive
+import LeanPoo.Challenge.Relational
+import LeanPoo.Challenge.Replay
 import LeanPoo.Challenge.SurfaceModel
 import LeanPoo.Challenge.Refutation
 import LeanPoo.Challenge.Extensions

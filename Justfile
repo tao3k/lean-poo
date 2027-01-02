@@ -78,6 +78,7 @@ check-business:
         Tests.ChallengeProtocolConcurrency \
         Tests.ChallengeDispatchAndSafepoint \
         Tests.ChallengeHyperproperty \
+        Tests.ChallengeReplay \
         Tests.ChallengeSurfaceAndJson
     just check-business-examples
 
