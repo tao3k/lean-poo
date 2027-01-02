@@ -1067,4 +1067,229 @@ theorem firstMatchIdx_none_iff_all_false {α : Type} (pred : α → Bool) (xs : 
     · simp [ih (offset + 1)]
     · simp
 
+/-!
+## 10. Sentinel table lookup, structural trie removal & continuation-free SCC scan
+
+Models the continuation-free lookup and removal invariants in `gerbil-poo`:
+- `table/protocol.ss` (`.key?` and `.ref/opt` backed by private `%absent-table-value`
+  sentinel and hoisted `%return-absent-table-value` thunk, preserving stored `#f`);
+- `trie/protocol.ss` (`.remove-from-subtrie` structural identity reuse via
+  `(if (eq? next child) t ...)` matching early-return continuation semantics);
+- `graph/scc.ss` (`sparse-ordinal-backward` boolean tail-recursive spill budget
+  check replacing `let/cc decline`).
+-/
+
+/-- Result carrier of calling `.ref t key %return-absent-table-value`: either a
+stored value `val v` (which may itself be `false`) or the private `absent` sentinel. -/
+inductive SentinelProbe (V : Type) where
+  | absent
+  | val (v : V)
+  deriving DecidableEq, Repr
+
+/-- Sentinel-based `.key?` in `table/protocol.ss`. -/
+def tableSentinelKey {V : Type} : SentinelProbe V → Bool
+  | .absent => false
+  | .val _ => true
+
+/-- Sentinel-based `.ref/opt` in `table/protocol.ss`. -/
+def tableSentinelRefOpt {V : Type} : SentinelProbe V → Option V
+  | .absent => none
+  | .val v => some v
+
+theorem tableSentinelLookup_preserves_stored_false :
+    tableSentinelKey (.val false) = true ∧
+    tableSentinelRefOpt (.val false) = some false ∧
+    tableSentinelKey (SentinelProbe.absent : SentinelProbe Bool) = false ∧
+    tableSentinelRefOpt (SentinelProbe.absent : SentinelProbe Bool) = none := by
+  decide
+
+theorem tableSentinelKey_iff_refOpt_isSome {V : Type} (p : SentinelProbe V) :
+    tableSentinelKey p = (tableSentinelRefOpt p).isSome := by
+  cases p <;> rfl
+
+/-- Minimal binary trie model for structural-identity removal (`trie/protocol.ss`). -/
+inductive MiniTrie (V : Type) where
+  | empty
+  | leaf (v : V)
+  | branch (l r : MiniTrie V)
+  deriving DecidableEq, Repr
+
+/-- Path of bit decisions (`false` = left, `true` = right). -/
+abbrev BitPath := List Bool
+
+/-- Direct functional removal specification (always rebuilds along the path). -/
+def trieRemoveDirect {V : Type} : MiniTrie V → BitPath → MiniTrie V
+  | .empty, _ => .empty
+  | .leaf _, [] => .empty
+  | .leaf v, _ :: _ => .leaf v
+  | .branch l r, [] => .branch l r
+  | .branch l r, false :: bs => .branch (trieRemoveDirect l bs) r
+  | .branch l r, true :: bs => .branch l (trieRemoveDirect r bs)
+
+/-- Structural-equality removal matching `trie/protocol.ss` `.remove-from-subtrie`:
+reuses `t` without reconstructing a branch whenever the recursive child is unchanged. -/
+def trieRemoveStructural {V : Type} [DecidableEq V] : MiniTrie V → BitPath → MiniTrie V
+  | .empty, _ => .empty
+  | .leaf _, [] => .empty
+  | .leaf v, _ :: _ => .leaf v
+  | .branch l r, [] => .branch l r
+  | .branch l r, false :: bs =>
+    let next := trieRemoveStructural l bs
+    if next = l then .branch l r else .branch next r
+  | .branch l r, true :: bs =>
+    let next := trieRemoveStructural r bs
+    if next = r then .branch l r else .branch l next
+
+/-- Whether a path addresses an existing leaf in `t`. -/
+def trieHasPath {V : Type} : MiniTrie V → BitPath → Bool
+  | .empty, _ => false
+  | .leaf _, [] => true
+  | .leaf _, _ :: _ => false
+  | .branch _ _, [] => false
+  | .branch l _, false :: bs => trieHasPath l bs
+  | .branch _ r, true :: bs => trieHasPath r bs
+
+theorem trieRemoveDirect_eq_structuralRemove {V : Type} [DecidableEq V]
+    (t : MiniTrie V) (p : BitPath) :
+    trieRemoveStructural t p = trieRemoveDirect t p := by
+  induction t generalizing p with
+  | empty => rfl
+  | leaf v => cases p <;> rfl
+  | branch l r ihl ihr =>
+    cases p with
+    | nil => rfl
+    | cons b bs =>
+      cases b
+      · simp only [trieRemoveStructural, trieRemoveDirect, ihl bs]
+        split <;> simp_all
+      · simp only [trieRemoveStructural, trieRemoveDirect, ihr bs]
+        split <;> simp_all
+
+theorem trieRemoveUnchanged_preserves_root {V : Type} [DecidableEq V]
+    (t : MiniTrie V) (p : BitPath) (hAbsent : trieHasPath t p = false) :
+    trieRemoveStructural t p = t := by
+  rw [trieRemoveDirect_eq_structuralRemove]
+  induction t generalizing p with
+  | empty => rfl
+  | leaf v =>
+    cases p with
+    | nil => simp [trieHasPath] at hAbsent
+    | cons _ _ => rfl
+  | branch l r ihl ihr =>
+    cases p with
+    | nil => rfl
+    | cons b bs =>
+      cases b
+      · simp only [trieHasPath] at hAbsent
+        simp [trieRemoveDirect, ihl bs hAbsent]
+      · simp only [trieHasPath] at hAbsent
+        simp [trieRemoveDirect, ihr bs hAbsent]
+
+/-- Boolean tail-recursive spill-budget scan matching `graph/scc.ss`
+`sparse-ordinal-backward`: each `true` event represents a collision spill that
+consumes 1 unit of remaining budget; hitting a collision at `budget = 0` declines. -/
+def sparseBackwardScan (budget : Nat) : List Bool → Bool
+  | [] => true
+  | false :: rest => sparseBackwardScan budget rest
+  | true :: rest =>
+    match budget with
+    | 0 => false
+    | b + 1 => sparseBackwardScan b rest
+
+/-- Direct count specification: total collision spills do not exceed `budget`. -/
+def sparseBackwardWithinBudget (budget : Nat) (collisions : List Bool) : Bool :=
+  decide ((collisions.filter id).length ≤ budget)
+
+theorem sparseBackwardScan_agrees_with_abort (budget : Nat) (collisions : List Bool) :
+    sparseBackwardScan budget collisions = sparseBackwardWithinBudget budget collisions := by
+  induction collisions generalizing budget with
+  | nil => simp [sparseBackwardScan, sparseBackwardWithinBudget]
+  | cons c rest ih =>
+    cases c
+    · simp [sparseBackwardScan, sparseBackwardWithinBudget, ih budget]
+    · cases budget with
+      | zero => simp [sparseBackwardScan, sparseBackwardWithinBudget]
+      | succ b =>
+        simp only [sparseBackwardScan, sparseBackwardWithinBudget, List.filter_cons,
+                   id_eq, ↓reduceIte, List.length_cons, Nat.succ_le_succ_iff]
+        exact ih b
+
+/-!
+## 11. Zero-alloc hash iteration, 3-phase SCC return certification & `append-map`
+
+Models the continuation-free certification and zero-intermediate-list refactors in `gerbil-poo`:
+- `graph/scc.ss` (`certify-ordinal-return` 3-phase boolean tail-recursive check
+  replacing `let/cc reject` and `in-range` iterators);
+- `recursive/validation.ss` (`hash-find` missing-reference detection replacing
+  `(andmap ... (hash-keys types))`);
+- `:std/list/list` left-to-right `append-map` replacing `(apply append (map ...))`
+  across `table/delta.ss`, `recursive/validation.ss`, `mop/*`, `types/*`, `testing/*`;
+- `testing/type.ss` (`prep-failure` guard replacing `let/cc refuse`).
+-/
+
+/-- Sequential 3-phase boolean certification (`mark-roots && follow-chains && verify-bfs`)
+matching `graph/scc.ss` `certify-ordinal-return`. -/
+def certifyReturnPhases (markRoots followChains verifyBfs : Bool) : Bool :=
+  markRoots && followChains && verifyBfs
+
+theorem certifyReturnPhases_iff_all_pass (m f v : Bool) :
+    certifyReturnPhases m f v = true ↔ (m = true ∧ f = true ∧ v = true) := by
+  cases m <;> cases f <;> cases v <;> decide
+
+/-- `hash-find` missing-reference probe (`recursive/validation.ss`) detects a missing
+reference iff at least one declared type key is absent from `sources`. -/
+theorem hashFindMissing_iff_exists_absent {K : Type} [DecidableEq K]
+    (sources types : List K) :
+    (types.find? (fun k => !decide (k ∈ sources))).isSome =
+      !(types.all (fun k => decide (k ∈ sources))) := by
+  induction types with
+  | nil => rfl
+  | cons k rest ih =>
+    simp only [List.find?_cons, List.all_cons]
+    by_cases hMem : k ∈ sources
+    · simp [hMem, ih]
+    · simp [hMem]
+
+/-- Left-to-right `append-map` implementation matching `:std/list/list` `append-map`:
+accumulates mapped chunks in reverse order, then folds with `append`. -/
+def stdAppendMapLoop {α β : Type} (f : α → List β) : List α → List (List β) → List β
+  | [], acc => acc.foldl (fun tail chunk => chunk ++ tail) []
+  | x :: xs, acc => stdAppendMapLoop f xs (f x :: acc)
+
+def stdAppendMap {α β : Type} (f : α → List β) (xs : List α) : List β :=
+  stdAppendMapLoop f xs []
+
+private theorem stdAppendMapLoop_eq {α β : Type} (f : α → List β) :
+    ∀ (xs : List α) (acc : List (List β)),
+      stdAppendMapLoop f xs acc = acc.reverse.flatten ++ (xs.map f).flatten
+  | [], acc => by
+    simp [stdAppendMapLoop]
+  | x :: xs, acc => by
+    simp only [stdAppendMapLoop, stdAppendMapLoop_eq f xs (f x :: acc),
+               List.reverse_cons, List.flatten_append, List.flatten_cons,
+               List.flatten_nil, List.append_nil, List.map_cons, List.append_assoc]
+
+theorem appendMap_eq_flatten_map {α β : Type} (f : α → List β) (xs : List α) :
+    stdAppendMap f xs = (xs.map f).flatten := by
+  simp [stdAppendMap, stdAppendMapLoop_eq]
+
+/-- Non-continuation preparation guard (`testing/type.ss`): returns the preparation
+error receipt on failure, or runs `runBody` on success. -/
+def prepFailureGuard {R E : Type} (prep : Except E R) (onErr : E → R) (runBody : R → R) : R :=
+  let prepFail : Option R := match prep with | .error e => some (onErr e) | .ok _ => none
+  match prepFail with
+  | some errReport => errReport
+  | none =>
+    match prep with
+    | .ok r => runBody r
+    | .error e => onErr e
+
+theorem prepFailureGuard_agrees_with_abort {R E : Type}
+    (prep : Except E R) (onErr : E → R) (runBody : R → R) :
+    prepFailureGuard prep onErr runBody =
+      match prep with
+      | .error e => onErr e
+      | .ok r => runBody r := by
+  cases prep <;> rfl
+
 end LeanPoo.Proof.Gerbil.RuntimeCacheAlignment

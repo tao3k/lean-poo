@@ -117,6 +117,27 @@ open LeanPoo.Proof.Gerbil.RuntimeCacheAlignment
   firstMatchIdx (· == 2) [1, 2, 3] 0 == some 1 &&
   firstMatchIdx (· == 9) [1, 2, 3] 0 == none
 
+-- 9c. Sentinel table lookups, structural trie removal, and SCC backward spill budget
+#guard
+  tableSentinelKey (.val false) == true &&
+  tableSentinelRefOpt (.val false) == some false &&
+  tableSentinelKey (SentinelProbe.absent : SentinelProbe Bool) == false &&
+  tableSentinelRefOpt (SentinelProbe.absent : SentinelProbe Bool) == none &&
+  trieRemoveStructural (MiniTrie.branch (.leaf true) (.leaf false)) [false] ==
+    MiniTrie.branch .empty (.leaf false) &&
+  trieRemoveStructural (MiniTrie.branch (.leaf true) .empty) [true] ==
+    MiniTrie.branch (.leaf true) .empty &&
+  sparseBackwardScan 2 [false, true, false, true] == true &&
+  sparseBackwardScan 1 [false, true, true] == false
+
+-- 9d. 3-phase SCC return certification, hash-find missing ref, append-map, and prep guard
+#guard
+  certifyReturnPhases true true true == true &&
+  certifyReturnPhases true false true == false &&
+  stdAppendMap (fun n : Nat => [n, n + 10]) [1, 2, 3] == [1, 11, 2, 12, 3, 13] &&
+  prepFailureGuard (Except.error "bad" : Except String Nat) (fun _ => 99) (· + 1) == 99 &&
+  prepFailureGuard (Except.ok 41 : Except String Nat) (fun _ => 99) (· + 1) == 42
+
 -- 10. Axiom hygiene audit (0 sorryAx, 0 native_decide)
 #print axioms prepareSlotPopulationRoots_mem_iff
 #print axioms prepareSlotPopulationRoots_skips_stale
@@ -160,5 +181,14 @@ open LeanPoo.Proof.Gerbil.RuntimeCacheAlignment
 #print axioms vectorIndexRight_matches_tail_loop
 #print axioms mapAllEntries_eq_not_anyInvalid
 #print axioms firstMatchIdx_none_iff_all_false
+#print axioms tableSentinelLookup_preserves_stored_false
+#print axioms tableSentinelKey_iff_refOpt_isSome
+#print axioms trieRemoveDirect_eq_structuralRemove
+#print axioms trieRemoveUnchanged_preserves_root
+#print axioms sparseBackwardScan_agrees_with_abort
+#print axioms certifyReturnPhases_iff_all_pass
+#print axioms hashFindMissing_iff_exists_absent
+#print axioms appendMap_eq_flatten_map
+#print axioms prepFailureGuard_agrees_with_abort
 
 end Tests.RuntimeCacheAlignment
