@@ -290,8 +290,30 @@ theorem evolutionChain_monotone :
 
 /-! ## 6. Canonical JSON Payload & Open Type-Erased Evolution Probe -/
 
-/-- Canonical `"leanpoo.rsi-evolution.v1"` JSON payload for adaptive RSI
-ratchet verdicts. -/
+/-- Serialize a `KernelBoundary` to canonical JSON. -/
+def KernelBoundary.toJson (b : KernelBoundary) : Json :=
+  Json.mkObj
+    [ ("kernelDigestBefore", .str b.kernelDigestBefore),
+      ("kernelDigestAfter", .str b.kernelDigestAfter),
+      ("sealedConstraintsPreserved", .bool b.sealedConstraintsPreserved) ]
+
+/-- Serialize a `GenerationFloor` to canonical JSON. -/
+def GenerationFloor.toJson (f : GenerationFloor) : Json :=
+  Json.mkObj
+    [ ("minDepth", Lean.toJson f.minDepth),
+      ("minExpanded", Lean.toJson f.minExpanded),
+      ("minHeldOut", Lean.toJson f.minHeldOut),
+      ("requiredPrototypes", .arr (f.requiredPrototypes.map Json.str).toArray) ]
+
+/-- Serialize an `ArchiveRecord` to canonical JSON. -/
+def ArchiveRecord.toJson (r : ArchiveRecord) : Json :=
+  Json.mkObj
+    [ ("defectId", .str r.defectId),
+      ("kernelCertified", .bool r.kernelCertified),
+      ("eliminatedAfter", .bool r.eliminatedAfter) ]
+
+/-- Canonical lossless `"leanpoo.rsi-evolution.v1"` JSON payload for adaptive
+RSI ratchet verdicts (roundtrips cleanly through `decodeEvolutionStepE`). -/
 def EvolutionStep.toJson (step : EvolutionStep) : Json :=
   let v := adjudicateEvolution step
   Json.mkObj
@@ -304,7 +326,12 @@ def EvolutionStep.toJson (step : EvolutionStep) : Json :=
       ("priorPreserved", Lean.toJson (allPriorPreserved step.priorArchive)),
       ("certifiedDiscoveries", Lean.toJson (certifiedDiscoveryCount step.newlyDiscovered)),
       ("newlyRepairedCount", Lean.toJson step.newlyRepairedCount),
-      ("strictProgress", Lean.toJson (hasStrictProgress step)) ]
+      ("strictProgress", Lean.toJson (hasStrictProgress step)),
+      ("boundary", step.boundary.toJson),
+      ("floorBefore", step.floorBefore.toJson),
+      ("floorAfter", step.floorAfter.toJson),
+      ("priorArchive", .arr (step.priorArchive.map ArchiveRecord.toJson).toArray),
+      ("newlyDiscovered", .arr (step.newlyDiscovered.map ArchiveRecord.toJson).toArray) ]
 
 /-- Type-erased adaptive evolution ratchet probe usable by `LeanPoo.Challenge`,
 `LeanPoo.Quint`, and external reasoning/lineage engines. -/

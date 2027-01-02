@@ -10,8 +10,10 @@
   Scheme, Rust, Bun, C11 hosts) to invoke `LeanPoo.Evolution` kernel
   adjudicators directly in-process without CLI spawning overhead:
   - `leanpoo_ffi_evolution_eval_overlay` / `*_json`
+  - `leanpoo_ffi_evolution_eval_overlay_chain` / `*_json`
   - `leanpoo_ffi_evolution_admit_overlay_edge` / `*_json`
   - `leanpoo_ffi_evolution_admit_crossover` / `*_json`
+  - `leanpoo_ffi_evolution_admit_overlay_crossover` / `*_json`
   - `leanpoo_ffi_evolution_verify_graph` / `*_json`
 
   Strictly declarative and pure: contains zero loop controllers, zero stopping
@@ -21,6 +23,7 @@
 import Lean.Data.Json
 import LeanPoo.Evolution.JsonCodec
 import LeanPoo.Evolution.Frontier
+import LeanPoo.Evolution.PrototypeExtension
 
 namespace LeanPoo.FFI
 
@@ -155,6 +158,66 @@ def evolutionAdmitCrossoverJson (req : Json) : Json :=
           ("verdict", .str v.label),
           ("reason", .str reason) ]
 
+/-- Evaluate an ordered chain of C4-guarded JSON-POO overlay patches
+(`baseConfig` + `patches`) through `evaluateOverlayChainTransition`. -/
+@[export leanpoo_ffi_evolution_eval_overlay_chain_json]
+def evolutionEvalOverlayChainJson (req : Json) : Json :=
+  let parsed : Except String OverlayTransitionResult := do
+    let baseCfg ← reqFieldE req "baseConfig" "evolution.eval_overlay_chain"
+    let patches ← match req.getObjVal? "patches" with
+      | .ok (.arr xs) => .ok xs.toList
+      | _ => .error "evolution.eval_overlay_chain: missing or non-array 'patches'"
+    let kernelDigest ← reqStrFieldE req "kernelDigest" "evolution.eval_overlay_chain"
+    let generation ← optNatFieldE req "generation" "evolution.eval_overlay_chain" 1
+    let priorArchive ← optArchiveFieldE req "priorArchive" "evolution.eval_overlay_chain"
+    let newlyDiscovered ← optArchiveFieldE req "newlyDiscovered" "evolution.eval_overlay_chain"
+    let newlyRepairedCount ← optNatFieldE req "newlyRepairedCount" "evolution.eval_overlay_chain" 0
+    let ctx ← optStrFieldE req "context" "evolution.eval_overlay_chain" "evolution-chain"
+    pure (evaluateOverlayChainTransition baseCfg patches kernelDigest generation
+      priorArchive newlyDiscovered newlyRepairedCount ctx)
+  match parsed with
+  | .error e => evoFfiErrJson e
+  | .ok res =>
+      evoFfiOkJson
+        [ ("verdict", .str res.verdict.label),
+          ("step", res.step.toJson),
+          ("mergedConfig", res.mergedConfig?.getD .null),
+          ("errorDetail", match res.errorDetail? with | some d => .str d | none => .null) ]
+
+/-- Attempt to admit a concrete dual-parent C4-verified JSON-POO overlay
+recombination edge (`configA`, `configB`, `crossoverPatch`) into an
+`EvolutionGraph`. -/
+@[export leanpoo_ffi_evolution_admit_overlay_crossover_json]
+def evolutionAdmitOverlayCrossoverJson (req : Json) : Json :=
+  let parsed : Except String AdmissionResult := do
+    let graphJson ← reqFieldE req "graph" "evolution.admit_overlay_crossover"
+    let g ← decodeEvolutionGraphE graphJson "evolution.admit_overlay_crossover.graph"
+    let parentAId ← reqStrFieldE req "parentAId" "evolution.admit_overlay_crossover"
+    let parentBId ← reqStrFieldE req "parentBId" "evolution.admit_overlay_crossover"
+    let childId ← reqStrFieldE req "childId" "evolution.admit_overlay_crossover"
+    let traceId ← optStrFieldE req "reasoningTraceId" "evolution.admit_overlay_crossover" ""
+    let rationale ← optStrFieldE req "rationale" "evolution.admit_overlay_crossover" ""
+    let cfgA ← reqFieldE req "configA" "evolution.admit_overlay_crossover"
+    let cfgB ← reqFieldE req "configB" "evolution.admit_overlay_crossover"
+    let crossoverPatch ← reqFieldE req "crossoverPatch" "evolution.admit_overlay_crossover"
+    let newlyDiscovered ← optArchiveFieldE req "newlyDiscovered" "evolution.admit_overlay_crossover"
+    let newlyRepairedCount ← optNatFieldE req "newlyRepairedCount" "evolution.admit_overlay_crossover" 0
+    let ctx ← optStrFieldE req "context" "evolution.admit_overlay_crossover" "evolution-crossover"
+    pure (g.admitOverlayCrossoverEdge parentAId parentBId childId traceId rationale
+      cfgA cfgB crossoverPatch newlyDiscovered newlyRepairedCount ctx)
+  match parsed with
+  | .error e => evoFfiErrJson e
+  | .ok (.admitted g') =>
+      evoFfiOkJson
+        [ ("admitted", .bool true),
+          ("verdict", .str EvolutionVerdict.improved.label),
+          ("graph", g'.toJson) ]
+  | .ok (.rejected v reason) =>
+      evoFfiOkJson
+        [ ("admitted", .bool false),
+          ("verdict", .str v.label),
+          ("reason", .str reason) ]
+
 /-- Verify a complete `EvolutionGraph` JSON payload and project its leaf
 frontier and fail-closed certified multi-axis Pareto frontier. -/
 @[export leanpoo_ffi_evolution_verify_graph_json]
@@ -181,6 +244,12 @@ def exportEvolutionEvalOverlay (reqJson : String) : String :=
   | .error e => (evoFfiErrJson e).compress
   | .ok req => (evolutionEvalOverlayJson req).compress
 
+@[export leanpoo_ffi_evolution_eval_overlay_chain]
+def exportEvolutionEvalOverlayChain (reqJson : String) : String :=
+  match Json.parse reqJson with
+  | .error e => (evoFfiErrJson e).compress
+  | .ok req => (evolutionEvalOverlayChainJson req).compress
+
 @[export leanpoo_ffi_evolution_admit_overlay_edge]
 def exportEvolutionAdmitOverlayEdge (reqJson : String) : String :=
   match Json.parse reqJson with
@@ -192,6 +261,12 @@ def exportEvolutionAdmitCrossover (reqJson : String) : String :=
   match Json.parse reqJson with
   | .error e => (evoFfiErrJson e).compress
   | .ok req => (evolutionAdmitCrossoverJson req).compress
+
+@[export leanpoo_ffi_evolution_admit_overlay_crossover]
+def exportEvolutionAdmitOverlayCrossover (reqJson : String) : String :=
+  match Json.parse reqJson with
+  | .error e => (evoFfiErrJson e).compress
+  | .ok req => (evolutionAdmitOverlayCrossoverJson req).compress
 
 @[export leanpoo_ffi_evolution_verify_graph]
 def exportEvolutionVerifyGraph (graphJson : String) : String :=

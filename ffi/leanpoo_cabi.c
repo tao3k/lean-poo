@@ -52,6 +52,13 @@ extern lean_object *leanpoo_ffi_business_materialize_strategy(
 extern uint8_t leanpoo_ffi_business_validate_counterexample_json(
     lean_object *cx_json);
 
+extern lean_object *leanpoo_ffi_evolution_eval_overlay(lean_object *req_json);
+extern lean_object *leanpoo_ffi_evolution_eval_overlay_chain(lean_object *req_json);
+extern lean_object *leanpoo_ffi_evolution_admit_overlay_edge(lean_object *req_json);
+extern lean_object *leanpoo_ffi_evolution_admit_crossover(lean_object *req_json);
+extern lean_object *leanpoo_ffi_evolution_admit_overlay_crossover(lean_object *req_json);
+extern lean_object *leanpoo_ffi_evolution_verify_graph(lean_object *graph_json);
+
 static pthread_once_t g_leanpoo_cabi_once = PTHREAD_ONCE_INIT;
 static int g_leanpoo_cabi_ready = 0;
 static __thread int tl_leanpoo_cabi_thread_ready = 0;
@@ -222,4 +229,52 @@ uint8_t leanpoo_cabi_business_validate_counterexample(const char *cx_json) {
     }
     return leanpoo_ffi_business_validate_counterexample_json(
         leanpoo_cabi_mk_str(cx_json));
+}
+
+char *leanpoo_cabi_evolution_eval_overlay(const char *req_json) {
+    if (!leanpoo_cabi_init()) {
+        return leanpoo_cabi_err_json("leanpoo runtime initialization failed");
+    }
+    return leanpoo_cabi_take_lean_str(
+        leanpoo_ffi_evolution_eval_overlay(leanpoo_cabi_mk_str(req_json)));
+}
+
+char *leanpoo_cabi_evolution_eval_overlay_chain(const char *req_json) {
+    if (!leanpoo_cabi_init()) {
+        return leanpoo_cabi_err_json("leanpoo runtime initialization failed");
+    }
+    return leanpoo_cabi_take_lean_str(
+        leanpoo_ffi_evolution_eval_overlay_chain(leanpoo_cabi_mk_str(req_json)));
+}
+
+char *leanpoo_cabi_evolution_admit_overlay_edge(const char *req_json) {
+    if (!leanpoo_cabi_init()) {
+        return leanpoo_cabi_err_json("leanpoo runtime initialization failed");
+    }
+    return leanpoo_cabi_take_lean_str(
+        leanpoo_ffi_evolution_admit_overlay_edge(leanpoo_cabi_mk_str(req_json)));
+}
+
+char *leanpoo_cabi_evolution_admit_crossover(const char *req_json) {
+    if (!leanpoo_cabi_init()) {
+        return leanpoo_cabi_err_json("leanpoo runtime initialization failed");
+    }
+    return leanpoo_cabi_take_lean_str(
+        leanpoo_ffi_evolution_admit_crossover(leanpoo_cabi_mk_str(req_json)));
+}
+
+char *leanpoo_cabi_evolution_admit_overlay_crossover(const char *req_json) {
+    if (!leanpoo_cabi_init()) {
+        return leanpoo_cabi_err_json("leanpoo runtime initialization failed");
+    }
+    return leanpoo_cabi_take_lean_str(
+        leanpoo_ffi_evolution_admit_overlay_crossover(leanpoo_cabi_mk_str(req_json)));
+}
+
+char *leanpoo_cabi_evolution_verify_graph(const char *graph_json) {
+    if (!leanpoo_cabi_init()) {
+        return leanpoo_cabi_err_json("leanpoo runtime initialization failed");
+    }
+    return leanpoo_cabi_take_lean_str(
+        leanpoo_ffi_evolution_verify_graph(leanpoo_cabi_mk_str(graph_json)));
 }

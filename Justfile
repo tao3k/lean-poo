@@ -59,6 +59,8 @@ check-business:
         LeanPoo.Evolution.Graph \
         LeanPoo.Evolution.OverlayBridge \
         LeanPoo.Evolution.JsonCodec \
+        LeanPoo.Evolution.Frontier \
+        LeanPoo.Evolution.PrototypeExtension \
         LeanPoo.Evolution \
         LeanPoo.Challenge.Contract \
         LeanPoo.Challenge.Hyperproperty \
@@ -89,6 +91,7 @@ check-business:
         Tests.EvolutionGraph \
         Tests.EvolutionOverlayBridge \
         Tests.EvolutionFrontierAndFFI \
+        Tests.EvolutionPrototypeExtension \
         Tests.ChallengeReplay \
         Tests.ChallengeSurfaceAndJson
     just check-business-examples

@@ -23,6 +23,10 @@
   - `LeanPoo.Evolution.Frontier`: join-semilattice branch recombination
     (`GenerationFloor.join`, `admitCrossoverEdge`) and fail-closed certified
     multi-axis Pareto frontier (`certifiedParetoFrontier`).
+  - `LeanPoo.Evolution.PrototypeExtension`: homomorphic multi-delta C4 overlay
+    chains (`composeOverlayChainE`, `evaluateOverlayChainTransition`) and
+    concrete dual-parent C4 overlay crossover (`evaluateOverlayCrossover`,
+    `admitOverlayCrossoverEdge`).
 -/
 
 import LeanPoo.Evolution.Ratchet
@@ -30,3 +34,4 @@ import LeanPoo.Evolution.Graph
 import LeanPoo.Evolution.OverlayBridge
 import LeanPoo.Evolution.JsonCodec
 import LeanPoo.Evolution.Frontier
+import LeanPoo.Evolution.PrototypeExtension

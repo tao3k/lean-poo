@@ -75,6 +75,14 @@ char *leanpoo_cabi_business_materialize_strategy(const char *overlay_json);
 /* Fail-closed `leanpoo.counterexample.v1` schema admission (`1` valid, `0` rejected). */
 uint8_t leanpoo_cabi_business_validate_counterexample(const char *cx_json);
 
+/* Zero-CLI in-process Evolution Control-Plane C11 FFI (`LeanPoo.FFI.EvolutionExports`). */
+char *leanpoo_cabi_evolution_eval_overlay(const char *req_json);
+char *leanpoo_cabi_evolution_eval_overlay_chain(const char *req_json);
+char *leanpoo_cabi_evolution_admit_overlay_edge(const char *req_json);
+char *leanpoo_cabi_evolution_admit_crossover(const char *req_json);
+char *leanpoo_cabi_evolution_admit_overlay_crossover(const char *req_json);
+char *leanpoo_cabi_evolution_verify_graph(const char *graph_json);
+
 #ifdef __cplusplus
 }
 #endif
