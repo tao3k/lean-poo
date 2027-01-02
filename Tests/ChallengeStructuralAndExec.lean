@@ -229,6 +229,8 @@ theorem diff_exec_refutes_mismatch_receipt :
 #print axioms LeanPoo.Challenge.Structural.evalDispatchTableProbes_rejects_finding
 #print axioms LeanPoo.Challenge.Generators.evalChallengeGenerators_rejects_finding
 #print axioms LeanPoo.Challenge.Generators.checkTableDivergence_catches_collision
+#print axioms LeanPoo.Challenge.Generators.checkTableDivergence_catches_unhandled_divergent
+#print axioms LeanPoo.Challenge.Generators.checkFallbackPassthrough_catches_raw_return
 #print axioms LeanPoo.Challenge.ExecBridge.evalDifferentialExec_passed_implies_all_ok
 
 end Tests.ChallengeStructuralAndExec

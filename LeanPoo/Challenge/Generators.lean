@@ -164,6 +164,10 @@ structure TableDivergenceSpec where
   handledNames : List String := []
   rawPassthrough : Bool
   failClosedDefault : Bool
+  /-- When `true` (e.g. a total value-translator whose default forwards raw
+  values), every divergent mapping MUST be explicitly handled even when its
+  numeric value does not alias another entry in `mappings`. -/
+  requireAllDivergentHandled : Bool := false
   deriving DecidableEq, Repr
 
 /-- Detect raw pass-through collisions and silent aliasing across ANY
@@ -199,7 +203,22 @@ def checkTableDivergence (spec : TableDivergenceSpec) : List GeneratorFinding :=
           detail := s!"source {m.constName}={m.sourceVal} differs from target {m.targetVal} and aliases another target constant without a fail-closed default"
           hint := s!"explicitly handle or reject {m.constName} ({m.sourceVal})" }
     else none
-  rawPassFinding ++ collisionFindings
+  let missingDivergentFindings :=
+    if spec.requireAllDivergentHandled then
+      divergent.filterMap fun m =>
+        if !isHandled m && !targetVals.contains m.sourceVal then
+          some
+            { generator := "table-divergence"
+              severity := "P2"
+              filePath := spec.filePath
+              line := spec.line
+              symbol := spec.handlerName
+              kind := "unhandled-divergent-mapping"
+              detail := s!"source {m.constName}={m.sourceVal} differs from target {m.targetVal} and is unhandled by total translator '{spec.handlerName}'"
+              hint := s!"explicitly translate {m.constName} ({m.sourceVal} -> {m.targetVal})" }
+        else none
+    else []
+  rawPassFinding ++ collisionFindings ++ missingDivergentFindings
 
 /-- **Collision Detection Theorem**: if a divergent constant's `sourceVal`
 aliases another entry's `targetVal` and the handler neither handles it nor has
@@ -215,7 +234,7 @@ theorem checkTableDivergence_catches_collision
     checkTableDivergence spec ≠ [] := by
   intro hNil
   unfold checkTableDivergence at hNil
-  have hCollNil := (List.append_eq_nil_iff.mp hNil).2
+  have hCollNil := (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp hNil).1).2
   have hDivMem : m ∈ spec.mappings.filter (fun x => x.sourceVal != x.targetVal) :=
     List.mem_filter.mpr ⟨hMem, bne_iff_ne.mpr hDiv⟩
   have hTargetMem : m.sourceVal ∈ spec.mappings.map ConstMapping.targetVal := by
@@ -250,6 +269,117 @@ theorem checkTableDivergence_catches_collision
     simp only [hNotVal, hNotName, hNotClosed, hCont, Bool.false_or, Bool.not_false, Bool.and_true, ite_true]
   rw [hCollNil] at hIn
   cases hIn
+
+/-- **Total-Translator Completeness Theorem**: when `requireAllDivergentHandled = true`,
+any unhandled divergent mapping (whether or not it aliases another target value)
+causes `checkTableDivergence` to emit at least one finding. -/
+theorem checkTableDivergence_catches_unhandled_divergent
+    (spec : TableDivergenceSpec) (m : ConstMapping)
+    (hMem : m ∈ spec.mappings)
+    (hDiv : m.sourceVal ≠ m.targetVal)
+    (hNotVal : spec.handledSourceVals.contains m.sourceVal = false)
+    (hNotName : spec.handledNames.contains m.constName = false)
+    (hNotClosed : spec.failClosedDefault = false)
+    (hReqAll : spec.requireAllDivergentHandled = true) :
+    checkTableDivergence spec ≠ [] := by
+  intro hNil
+  unfold checkTableDivergence at hNil
+  have hLeft := (List.append_eq_nil_iff.mp hNil).1
+  have hCollNil := (List.append_eq_nil_iff.mp hLeft).2
+  have hMissNil := (List.append_eq_nil_iff.mp hNil).2
+  have hDivMem : m ∈ spec.mappings.filter (fun x => x.sourceVal != x.targetVal) :=
+    List.mem_filter.mpr ⟨hMem, bne_iff_ne.mpr hDiv⟩
+  cases hCont : (spec.mappings.map ConstMapping.targetVal).contains m.sourceVal with
+  | true =>
+      have hIn :
+          ({ generator := "table-divergence"
+             severity := "P1"
+             filePath := spec.filePath
+             line := spec.line
+             symbol := spec.handlerName
+             kind := "numeric-alias-collision"
+             detail := s!"source {m.constName}={m.sourceVal} differs from target {m.targetVal} and aliases another target constant without a fail-closed default"
+             hint := s!"explicitly handle or reject {m.constName} ({m.sourceVal})" } : GeneratorFinding)
+          ∈ (spec.mappings.filter (fun x => x.sourceVal != x.targetVal)).filterMap
+              (fun x =>
+                if !(spec.handledSourceVals.contains x.sourceVal || spec.handledNames.contains x.constName) &&
+                   !spec.failClosedDefault &&
+                   (spec.mappings.map ConstMapping.targetVal).contains x.sourceVal then
+                  some
+                    { generator := "table-divergence"
+                      severity := "P1"
+                      filePath := spec.filePath
+                      line := spec.line
+                      symbol := spec.handlerName
+                      kind := "numeric-alias-collision"
+                      detail := s!"source {x.constName}={x.sourceVal} differs from target {x.targetVal} and aliases another target constant without a fail-closed default"
+                      hint := s!"explicitly handle or reject {x.constName} ({x.sourceVal})" }
+                else none) := by
+        refine List.mem_filterMap.mpr ⟨m, hDivMem, ?_⟩
+        simp only [hNotVal, hNotName, hNotClosed, hCont, Bool.false_or, Bool.not_false, Bool.and_true, ite_true]
+      rw [hCollNil] at hIn
+      cases hIn
+  | false =>
+      simp only [hReqAll, ite_true] at hMissNil
+      have hIn :
+          ({ generator := "table-divergence"
+             severity := "P2"
+             filePath := spec.filePath
+             line := spec.line
+             symbol := spec.handlerName
+             kind := "unhandled-divergent-mapping"
+             detail := s!"source {m.constName}={m.sourceVal} differs from target {m.targetVal} and is unhandled by total translator '{spec.handlerName}'"
+             hint := s!"explicitly translate {m.constName} ({m.sourceVal} -> {m.targetVal})" } : GeneratorFinding)
+          ∈ (spec.mappings.filter (fun x => x.sourceVal != x.targetVal)).filterMap
+              (fun x =>
+                if !(spec.handledSourceVals.contains x.sourceVal || spec.handledNames.contains x.constName) &&
+                   !(spec.mappings.map ConstMapping.targetVal).contains x.sourceVal then
+                  some
+                    { generator := "table-divergence"
+                      severity := "P2"
+                      filePath := spec.filePath
+                      line := spec.line
+                      symbol := spec.handlerName
+                      kind := "unhandled-divergent-mapping"
+                      detail := s!"source {x.constName}={x.sourceVal} differs from target {x.targetVal} and is unhandled by total translator '{spec.handlerName}'"
+                      hint := s!"explicitly translate {x.constName} ({x.sourceVal} -> {x.targetVal})" }
+                else none) := by
+        refine List.mem_filterMap.mpr ⟨m, hDivMem, ?_⟩
+        simp only [hNotVal, hNotName, hCont, Bool.false_or, Bool.not_false, Bool.and_true, ite_true]
+      rw [hMissNil] at hIn
+      cases hIn
+
+/-! ## 2b. Generic Translator Fallback-Passthrough Algebra -/
+
+/-- Abstract audit of a normalizer / translator helper that must reject
+out-of-domain inputs rather than returning the untranslated input pointer/value. -/
+structure FallbackPassthroughSpec where
+  family : String
+  filePath : String := "<host>"
+  line : Nat := 0
+  handlerName : String
+  paramName : String
+  rawFallbackReturned : Bool
+  failsClosedOnUnknown : Bool
+  deriving DecidableEq, Repr
+
+def checkFallbackPassthrough (spec : FallbackPassthroughSpec) : List GeneratorFinding :=
+  if spec.rawFallbackReturned || !spec.failsClosedOnUnknown then
+    [{ generator := "fallback-passthrough"
+       severity := "P1"
+       filePath := spec.filePath
+       line := spec.line
+       symbol := spec.handlerName
+       kind := "raw-fallback-passthrough"
+       detail := s!"translator '{spec.handlerName}' ({spec.family}) falls back to returning untranslated '{spec.paramName}' or lacks a fail-closed rejection path"
+       hint := s!"reject unrecognized inputs explicitly instead of returning raw '{spec.paramName}'" }]
+  else []
+
+theorem checkFallbackPassthrough_catches_raw_return
+    (spec : FallbackPassthroughSpec) (hRaw : spec.rawFallbackReturned = true) :
+    checkFallbackPassthrough spec ≠ [] := by
+  unfold checkFallbackPassthrough
+  simp [hRaw]
 
 /-! ## 3. Generic Bitmask Guard & Field-Mask Parity Algebra -/
 
