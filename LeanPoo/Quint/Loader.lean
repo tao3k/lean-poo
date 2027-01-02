@@ -166,6 +166,8 @@ def extractQuintModules (src : String) : List (String × String) :=
 
 /-! ## 2. Module Declaration Metadata & Invariant / Role Classification -/
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- Static metadata extracted from one Quint `module` block. -/
 structure QntModuleInfo where
   name : String
@@ -182,13 +184,15 @@ structure QntModuleInfo where
   allRuns : List String := []
   invariants : List String := []
   isNegativeMutant : Bool := false
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- Complete static analysis of one `.qnt` file on disk. -/
 structure QntFileAnalysis where
   relPath : String
   modules : List QntModuleInfo
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- True iff `name` follows standard red-team negative-mutant module naming
 (`neg_*`, `neg<digit>*_*`, `mutant_*`, `bad_*`, `bug_*`). -/
@@ -411,6 +415,8 @@ def scanQuintSource (relPath src : String) : QntFileAnalysis :=
 
 /-! ## 3. Intra-File Inheritance Resolution & Atomic Job Derivation -/
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- Verification profile for direct path-loaded `.qnt` files. -/
 structure DiscoveryProfile where
   includeTest : Bool := true
@@ -660,6 +666,8 @@ def loadQuintFileResolved (rootDir relPath : String) : IO QntFileAnalysis := do
       resolvedMods := resolvedMods ++ [{ m with hasInit := effInit, invariants := effInvs }]
   pure { analysis with modules := resolvedMods }
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- Declarative descriptor for fail-closed disk-parity verification of an
 `.extension` prototype against its on-disk base `.qnt` module. -/
 structure ExtensionParitySpec where
@@ -670,7 +678,7 @@ structure ExtensionParitySpec where
   baseInvName    : String
   baseVars       : List String
   stepNegActions : List String := []
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- Fail-closed disk parity verifier for `.extension` specs against their base `.qnt` files. -/
 def checkExtensionDiskParityIO (rootDir : String) (specs : List ExtensionParitySpec) :

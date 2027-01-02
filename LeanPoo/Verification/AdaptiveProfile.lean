@@ -121,6 +121,8 @@ theorem scaleBudget_100 (base : Nat) (h : base >= 1) : scaleBudget base 100 = ba
   rw [hDiv]
   exact Nat.max_eq_right h
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- Declarative verification profile controlling refutation aggressiveness,
 sampling budgets, and signal/noise separation. Language-agnostic and
 JSON-configurable in suite manifests or selectable via `--profile <name>`. -/
@@ -135,7 +137,20 @@ structure RefutationProfile where
   quintMutantSamples : Nat := 500
   includeExploratory : Bool := false
   noisePolicy : NoisePolicy := .strict
-  deriving DecidableEq, Repr
+  deriving Repr
+
+instance : BEq RefutationProfile where
+  beq a b :=
+    a.name == b.name &&
+    a.mutantsPerFile == b.mutantsPerFile &&
+    a.blockingMutantsPerFile == b.blockingMutantsPerFile &&
+    a.traceScalePct == b.traceScalePct &&
+    a.goalSampleScalePct == b.goalSampleScalePct &&
+    a.goalStepScalePct == b.goalStepScalePct &&
+    a.quintSimSamples == b.quintSimSamples &&
+    a.quintMutantSamples == b.quintMutantSamples &&
+    a.includeExploratory == b.includeExploratory &&
+    a.noisePolicy == b.noisePolicy
 
 /-- Fast deterministic inner-loop profile: 1 mutant/file, reduced goal samples,
 strict blocking gate, zero exploratory noise. -/
@@ -228,6 +243,8 @@ theorem resolveRefutationProfile_builtin_balanced :
     resolveRefutationProfileKey [] "balanced" = .ok RefutationProfile.balanced := by
   rfl
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- Parameter-level cache identity tuple for a `RefutationProfile`. Every knob
 that changes execution rigor is represented so a weaker profile's receipt can
 never satisfy a stronger profile. -/
@@ -241,7 +258,7 @@ structure ProfileCacheIdentity where
   quintMutantSamples : Nat
   includeExploratory : Bool
   noisePolicy : NoisePolicy
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- Project a `RefutationProfile` to its `ProfileCacheIdentity`. -/
 def RefutationProfile.cacheIdentity (p : RefutationProfile) : ProfileCacheIdentity :=
@@ -426,9 +443,11 @@ theorem RefutationProfile.joinDeep_ge_right_mutants (a b : RefutationProfile) :
   unfold RefutationProfile.joinDeep
   split
   · rename_i hEq
-    have h : a = b := eq_of_beq hEq
-    rw [h]
-    exact Nat.le_refl _
+    have hM : (a.mutantsPerFile == b.mutantsPerFile) = true := by
+      simp only [BEq.beq, Bool.and_eq_true] at hEq
+      exact hEq.1.1.1.1.1.1.1.1.2
+    have hEqNat : a.mutantsPerFile = b.mutantsPerFile := eq_of_beq hM
+    omega
   · exact Nat.le_max_right _ _
 
 theorem RefutationProfile.joinDeep_ge_left_blocking (a b : RefutationProfile) :
@@ -482,14 +501,18 @@ theorem resolveTargetEffectiveProfile_falls_back_to_default (defP : RefutationPr
 
 /-! ## 4. Structured Machine-Readable Telemetry (`VerificationReport`) -/
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- One quarantined exploratory finding surfaced during an aggressive sweep. -/
 structure ExploratoryFinding where
   target : String
   kind : String
   probeId : String
   detail : String
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- Per-target execution timing, effective profile, and memory telemetry. -/
 structure TargetTiming where
   target : String
@@ -497,14 +520,16 @@ structure TargetTiming where
   elapsedMs : Nat
   peakRssMb : Nat
   profile : String := "balanced"
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- Per-domain rollup statistics inside a `VerificationReport`. -/
 structure DomainRollupEntry where
   domain : String
   targets : Nat
   exploratoryFindings : Nat
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- Aggregate target counts and exploratory findings per declarative domain. -/
 def computeDomainRollup (targetDomains : List (String × List String))
@@ -521,6 +546,8 @@ def computeDomainRollup (targetDomains : List (String × List String))
 theorem computeDomainRollup_nil (findings : List ExploratoryFinding) :
     computeDomainRollup [] findings = [] := rfl
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- Full machine-readable verification report emitted by `--report-json`. -/
 structure VerificationReport where
   profile : RefutationProfile
@@ -583,6 +610,8 @@ def VerificationReport.toJson (r : VerificationReport) : Lean.Json :=
 
 /-! ## 5. Dynamic Work-Queue Parallel Scheduler (`runParallelQueue`) -/
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 private structure QueueState (β : Type) where
   nextIdx : Nat
   results : Array (Option (Except IO.Error β))

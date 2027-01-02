@@ -434,6 +434,8 @@ private def readRefutationSuiteCachedProbes (cacheDir : System.FilePath)
   let dst := cacheDir / System.FilePath.mk s!"{cacheKey}.ok"
   if ← dst.pathExists then pure (parseCachedProbes (← IO.FS.readFile dst)) else pure []
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- Per-target outcome returned by `runRefuteSuiteCliWithOutcomes`, including
 live-attested `[REFUTE-PROBE]` observations captured from oracle stdout or cache. -/
 structure RefuteSuiteOutcome where
@@ -442,8 +444,10 @@ structure RefuteSuiteOutcome where
   targetDigest : String
   attestedProbes : List AdversarialProbe
   effectiveProfile : RefutationProfile := RefutationProfile.balanced
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- Full structured return payload of `runRefuteSuiteCliFull`. -/
 structure RefuteSuiteRunResult where
   exitCode : UInt32
@@ -459,6 +463,8 @@ structure RefuteSuiteRunResult where
   filtered : Bool := false
   deriving Repr
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 private structure OneTargetExecResult where
   passed : Bool
   cached : Bool

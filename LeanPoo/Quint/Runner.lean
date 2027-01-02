@@ -32,6 +32,8 @@ open LeanPoo.Verification
 
 /-! ## 1. Configuration & Result Structures -/
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 structure RunnerConfig where
   quintBin : String := "quint"
   rootDir : String := "."
@@ -50,6 +52,8 @@ structure RunnerConfig where
   progressEvery : Nat := 25
   deriving Repr
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 structure JobOutcome where
   label : String
   passed : Bool
@@ -61,6 +65,8 @@ structure JobOutcome where
   detail : String := ""
   deriving Repr
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 structure RunnerSummary where
   total : Nat
   cached : Nat
@@ -146,6 +152,8 @@ private def parseLeasePids (content : String) : (Nat × Nat) :=
 
 /-! ## 3. Host-Bounded Exclusive Slot Lease & Scoped Server Lifecycle -/
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 private structure SlotLease where
   slotIdx : Nat
   port : Nat
@@ -745,6 +753,8 @@ theorem QntArtifact.toCheckJobs_extension_companions_len (relPath : String)
       | cons rC rsC =>
           simp [hPos, hComp, hRc]
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- Spec entry pairing a `Thunk QntArtifact` (lazy construction!) with its
 verification profile (BMC step bound, TLC finiteness flag, Rust simulation
 parameters, and target invariant). -/
@@ -766,6 +776,8 @@ private def matchesFilter (filter? : Option String) (relPath moduleName : String
   | some needle =>
       (relPath.splitOn needle).length > 1 || (moduleName.splitOn needle).length > 1
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 private structure VerifySelection where
   runTest : Bool := false
   runSim : Bool := false

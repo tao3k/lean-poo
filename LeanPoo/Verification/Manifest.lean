@@ -39,6 +39,8 @@ import LeanPoo.Verification.SourceTarget
 
 namespace LeanPoo.Verification
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- One declarative target in a `--refute-suite` JSON manifest. -/
 structure RefuteSuiteEntry where
   name : String
@@ -61,7 +63,7 @@ structure RefuteSuiteEntry where
   overlay : Option OverlayAdapter := none
   overlayAdapters : List (String × OverlayAdapter) := []
   commandAdapters : List (String × OverlayAdapter) := []
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- Canonical relative path of the oracle/test file hashed into `CodeSubject`:
 uses explicit `oracleFile` if declared (e.g., for `cargo test` or `go test`),
@@ -365,12 +367,14 @@ private def parseDomainProfilesMapE (profiles : List RefutationProfile) (root : 
       pure out
   | .ok _ => throw "refute-suite: field 'domainProfiles' must be a JSON object"
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- Optional declarative target/domain selection scope inside a suite or Agent
 POO overlay manifest (`"select": { "targets": [...], "domains": [...] }`). -/
 structure SuiteSelectSpec where
   targets : List String := []
   domains : List String := []
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 private def parseSuiteSelectSpecE (root : Lean.Json) : Except String SuiteSelectSpec :=
   match root.getObjVal? "select" with
@@ -389,6 +393,8 @@ private def parseSuiteSelectSpecE (root : Lean.Json) : Except String SuiteSelect
           pure { targets := ts, domains := ds }
       | _ => throw "refute-suite: field 'select' must be a JSON object"
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- Parsed `--refute-suite` JSON manifest including declarative `profiles`,
 `defaultProfile`, per-domain `domainProfiles`, and optional declarative `select`. -/
 structure RefuteSuiteManifest where
@@ -403,7 +409,7 @@ structure RefuteSuiteManifest where
   premiseRoot? : Option String := none
   requirePremises : Bool := false
   strictAdvisoryPremises : Bool := false
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- Strictly parse an already-decoded `--refute-suite` `Lean.Json` object with
 declarative profiles, failing closed on any invalid profile, missing/invalid

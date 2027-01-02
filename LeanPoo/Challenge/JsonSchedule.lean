@@ -188,6 +188,8 @@ def hydrateTargetWithE (hydrators : HydratorRegistry)
 
 /-! ## 1b. Fine-Grained Portable Aggressive Schedules (Bounded Quint ↔ Unbounded Lean) -/
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- Minimum bounded verification floor enforced across every per-action budget
 in a `PortableAggressiveProfile`. -/
 structure BoundedAggressiveFloor where
@@ -195,8 +197,10 @@ structure BoundedAggressiveFloor where
   minSimSteps : Nat := 12
   minScalePoints : Nat := 2
   requireItfKernelReplay : Bool := true
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- Unbounded Lean kernel & CEGIS obligation floor enforced across every
 `PortableAggressiveProfile`. -/
 structure UnboundedObligationFloor where
@@ -206,8 +210,10 @@ structure UnboundedObligationFloor where
   requireFailClosedFault : Bool := true
   requireDifferentialHostOracle : Bool := false
   minCegisRounds : Nat := 1
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- Per-action / per-invariant fine-grained aggressive verification budget
 spanning bounded Quint sweeps (`boundedScales`, `boundaryValues`, `simSamples`,
 `tlcDepth`, `faultMutantPack`) and unbounded Lean proof obligations
@@ -226,8 +232,10 @@ structure AggressiveActionBudget where
   unboundedObligations : List String := []
   cegisMaxRounds : Nat := 2
   hasDifferentialHostOracle : Bool := false
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- Complete portable aggressive verification profile resolved from an
 `"aggressiveSchedule"` JSON-POO slot after C4 merge and `${self.*}` expansion. -/
 structure PortableAggressiveProfile where
@@ -235,7 +243,7 @@ structure PortableAggressiveProfile where
   boundedFloor : BoundedAggressiveFloor
   unboundedFloor : UnboundedObligationFloor
   actionBudgets : List AggressiveActionBudget
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 private def natListE (j : Json) (k ctx : String) : Except String (List Nat) :=
   match j.getObjVal? k with

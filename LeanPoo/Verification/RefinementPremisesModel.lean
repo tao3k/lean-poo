@@ -31,6 +31,8 @@ def PremiseTier.tag : PremiseTier → String
   | .blocking => "blocking"
   | .advisory => "advisory"
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- Language-agnostic whole-codebase premise rule kinds. -/
 inductive PremiseRuleKind where
   | forbidPattern (pattern : String) (allowlist : List String) (commentPrefixes : List String)
@@ -40,7 +42,7 @@ inductive PremiseRuleKind where
   | lockOrderDag (hierarchy : LockHierarchySpec)
   | callsiteMustGuard (spec : CallsiteGuardSpec)
   | assumeGuaranteeClosure (graph : AssumeGuaranteeGraphSpec)
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- Canonical tag for `PremiseRuleKind`. -/
 def PremiseRuleKind.tag : PremiseRuleKind → String
@@ -52,6 +54,8 @@ def PremiseRuleKind.tag : PremiseRuleKind → String
   | .callsiteMustGuard .. => "callsiteMustGuard"
   | .assumeGuaranteeClosure .. => "assumeGuaranteeClosure"
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- Declarative specification of one whole-codebase refinement premise rule. -/
 structure PremiseRuleSpec where
   name : String
@@ -61,32 +65,38 @@ structure PremiseRuleSpec where
   excludeSubstrings : List String := []
   tier : PremiseTier := .blocking
   kind : PremiseRuleKind
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- One concrete refinement-premise violation located at `filePath:lineNumber`. -/
 structure PremiseViolation where
   ruleName : String
   filePath : String
   lineNumber : Nat
   detail : String
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- Evaluation outcome of one `PremiseRuleSpec` over matched files. -/
 structure PremiseRuleResult where
   rule : PremiseRuleSpec
   filesScanned : Nat
   violations : List PremiseViolation
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- A premise rule passes iff it scanned at least one file (anti-vacuity:
 misconfigured roots/suffixes cannot pass vacuously) AND recorded zero violations. -/
 def PremiseRuleResult.passed (rr : PremiseRuleResult) : Bool :=
   decide (0 < rr.filesScanned) && rr.violations.isEmpty
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- Full evaluation report across a suite of refinement premise rules. -/
 structure PremiseSuiteReport where
   results : List PremiseRuleResult
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- Blocking-tier pass condition: at least one rule ran and EVERY blocking rule
 passed soundly (non-zero files scanned, zero violations). -/
@@ -364,13 +374,17 @@ instance : VerificationFeature PremiseSuiteReport where
 
 /-! ## 5. Fail-Closed Rule Selection Filters -/
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- Declarative selection & execution policy inside a POO premise manifest or
 AI agent overlay (zero CLI flag proliferation). -/
 structure PremiseSelectSpec where
   rules : List String := []
   domains : List String := []
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- Materialized whole-codebase refinement premise manifest, fully configurable
 via POO prototype composition (`extends`, `includes`, `ruleTemplates`,
 `ruleOverrides`, `select`, `strictAdvisory`, `reportPath`). -/
@@ -379,7 +393,7 @@ structure PremiseManifest where
   select : PremiseSelectSpec := {}
   strictAdvisory : Bool := false
   reportPath? : Option String := none
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- Filter premise rules by optional declarative `select.rules` and
 `select.domains` lists, failing closed on any unknown rule or domain name. -/
