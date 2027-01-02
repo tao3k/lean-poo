@@ -516,6 +516,232 @@ theorem checkSymbolParity_catches_missing_symbol
   rw [hNil] at hIn
   cases hIn
 
+/-! ## 3d. Generic Cross-Backend Handler Coverage Algebra -/
+
+/-- Abstract reference-vs-target backend coverage contract: every handler
+present in `refHandlers` (outside `excluded`) must also be present in
+`targetHandlers`. -/
+structure BackendCoverageSpec where
+  family : String
+  refLabel : String
+  targetLabel : String
+  refHandlers : List String
+  targetHandlers : List String
+  excluded : List String := []
+  deriving DecidableEq, Repr
+
+def checkBackendCoverage (spec : BackendCoverageSpec) : List GeneratorFinding :=
+  spec.refHandlers.filterMap fun h =>
+    if spec.excluded.contains h || spec.targetHandlers.contains h then none
+    else
+      some
+        { generator := "backend-coverage"
+          severity := "P0"
+          filePath := spec.targetLabel
+          line := 0
+          symbol := h
+          kind := "missing-backend-handler"
+          detail := s!"reference '{spec.refLabel}' handles '{h}' ({spec.family}), which is missing from '{spec.targetLabel}'"
+          hint := s!"implement '{h}' in '{spec.targetLabel}' or explicitly document its exclusion" }
+
+theorem checkBackendCoverage_catches_missing_handler
+    (spec : BackendCoverageSpec) (h : String)
+    (hRef : h ∈ spec.refHandlers)
+    (hNotExcl : spec.excluded.contains h = false)
+    (hMissing : spec.targetHandlers.contains h = false) :
+    checkBackendCoverage spec ≠ [] := by
+  intro hNil
+  unfold checkBackendCoverage at hNil
+  have hIn :
+      ({ generator := "backend-coverage"
+         severity := "P0"
+         filePath := spec.targetLabel
+         line := 0
+         symbol := h
+         kind := "missing-backend-handler"
+         detail := s!"reference '{spec.refLabel}' handles '{h}' ({spec.family}), which is missing from '{spec.targetLabel}'"
+         hint := s!"implement '{h}' in '{spec.targetLabel}' or explicitly document its exclusion" } : GeneratorFinding)
+      ∈ spec.refHandlers.filterMap
+          (fun x =>
+            if spec.excluded.contains x || spec.targetHandlers.contains x then none
+            else
+              some
+                { generator := "backend-coverage"
+                  severity := "P0"
+                  filePath := spec.targetLabel
+                  line := 0
+                  symbol := x
+                  kind := "missing-backend-handler"
+                  detail := s!"reference '{spec.refLabel}' handles '{x}' ({spec.family}), which is missing from '{spec.targetLabel}'"
+                  hint := s!"implement '{x}' in '{spec.targetLabel}' or explicitly document its exclusion" }) := by
+    refine List.mem_filterMap.mpr ⟨h, hRef, ?_⟩
+    simp only [hNotExcl, hMissing, Bool.false_or, Bool.false_eq_true, ite_false]
+  rw [hNil] at hIn
+  cases hIn
+
+/-! ## 3e. Generic Low-Level Bridge Register Save/Restore Balance Algebra -/
+
+/-- Abstract ABI register-preservation contract for a low-level bridge:
+every `requiredCalleeSaved` register must be saved and restored, every saved
+register must be restored, and no `forbiddenRegs` may be touched. -/
+structure RegisterBalanceSpec where
+  family : String
+  filePath : String := "<host>"
+  line : Nat := 0
+  bridgeName : String
+  requiredCalleeSaved : List String
+  savedRegs : List String
+  restoredRegs : List String
+  forbiddenRegs : List String := []
+  touchedRegs : List String := []
+  deriving DecidableEq, Repr
+
+def checkRegisterBalance (spec : RegisterBalanceSpec) : List GeneratorFinding :=
+  let missingSave := spec.requiredCalleeSaved.filterMap fun r =>
+    if spec.savedRegs.contains r then none
+    else
+      some
+        { generator := "register-balance"
+          severity := "P0"
+          filePath := spec.filePath
+          line := spec.line
+          symbol := spec.bridgeName
+          kind := "unsaved-callee-register"
+          detail := s!"bridge '{spec.bridgeName}' ({spec.family}) does not save required callee-saved register '{r}'"
+          hint := s!"save '{r}' in the prologue of '{spec.bridgeName}'" }
+  let missingRestore := (spec.requiredCalleeSaved ++ spec.savedRegs).filterMap fun r =>
+    if spec.restoredRegs.contains r then none
+    else
+      some
+        { generator := "register-balance"
+          severity := "P0"
+          filePath := spec.filePath
+          line := spec.line
+          symbol := spec.bridgeName
+          kind := "unrestored-register"
+          detail := s!"bridge '{spec.bridgeName}' ({spec.family}) does not restore saved/required register '{r}'"
+          hint := s!"restore '{r}' in the epilogue of '{spec.bridgeName}'" }
+  let forbiddenHit := spec.forbiddenRegs.filterMap fun r =>
+    if spec.touchedRegs.contains r then
+      some
+        { generator := "register-balance"
+          severity := "P0"
+          filePath := spec.filePath
+          line := spec.line
+          symbol := spec.bridgeName
+          kind := "forbidden-register-touched"
+          detail := s!"bridge '{spec.bridgeName}' ({spec.family}) touches platform-reserved register '{r}'"
+          hint := s!"remove all references to reserved register '{r}' from '{spec.bridgeName}'" }
+    else none
+  missingSave ++ missingRestore ++ forbiddenHit
+
+theorem checkRegisterBalance_catches_unsaved_callee
+    (spec : RegisterBalanceSpec) (r : String)
+    (hReq : r ∈ spec.requiredCalleeSaved)
+    (hNotSaved : spec.savedRegs.contains r = false) :
+    checkRegisterBalance spec ≠ [] := by
+  intro hNil
+  unfold checkRegisterBalance at hNil
+  have hLeft := (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp hNil).1).1
+  have hIn :
+      ({ generator := "register-balance"
+         severity := "P0"
+         filePath := spec.filePath
+         line := spec.line
+         symbol := spec.bridgeName
+         kind := "unsaved-callee-register"
+         detail := s!"bridge '{spec.bridgeName}' ({spec.family}) does not save required callee-saved register '{r}'"
+         hint := s!"save '{r}' in the prologue of '{spec.bridgeName}'" } : GeneratorFinding)
+      ∈ spec.requiredCalleeSaved.filterMap
+          (fun x =>
+            if spec.savedRegs.contains x then none
+            else
+              some
+                { generator := "register-balance"
+                  severity := "P0"
+                  filePath := spec.filePath
+                  line := spec.line
+                  symbol := spec.bridgeName
+                  kind := "unsaved-callee-register"
+                  detail := s!"bridge '{spec.bridgeName}' ({spec.family}) does not save required callee-saved register '{x}'"
+                  hint := s!"save '{x}' in the prologue of '{spec.bridgeName}'" }) := by
+    refine List.mem_filterMap.mpr ⟨r, hReq, ?_⟩
+    simp only [hNotSaved, Bool.false_eq_true, ite_false]
+  rw [hLeft] at hIn
+  cases hIn
+
+theorem checkRegisterBalance_catches_unrestored_reg
+    (spec : RegisterBalanceSpec) (r : String)
+    (hSaved : r ∈ spec.savedRegs)
+    (hNotRestored : spec.restoredRegs.contains r = false) :
+    checkRegisterBalance spec ≠ [] := by
+  intro hNil
+  unfold checkRegisterBalance at hNil
+  have hMid := (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp hNil).1).2
+  have hMem : r ∈ spec.requiredCalleeSaved ++ spec.savedRegs :=
+    List.mem_append_right _ hSaved
+  have hIn :
+      ({ generator := "register-balance"
+         severity := "P0"
+         filePath := spec.filePath
+         line := spec.line
+         symbol := spec.bridgeName
+         kind := "unrestored-register"
+         detail := s!"bridge '{spec.bridgeName}' ({spec.family}) does not restore saved/required register '{r}'"
+         hint := s!"restore '{r}' in the epilogue of '{spec.bridgeName}'" } : GeneratorFinding)
+      ∈ (spec.requiredCalleeSaved ++ spec.savedRegs).filterMap
+          (fun x =>
+            if spec.restoredRegs.contains x then none
+            else
+              some
+                { generator := "register-balance"
+                  severity := "P0"
+                  filePath := spec.filePath
+                  line := spec.line
+                  symbol := spec.bridgeName
+                  kind := "unrestored-register"
+                  detail := s!"bridge '{spec.bridgeName}' ({spec.family}) does not restore saved/required register '{x}'"
+                  hint := s!"restore '{x}' in the epilogue of '{spec.bridgeName}'" }) := by
+    refine List.mem_filterMap.mpr ⟨r, hMem, ?_⟩
+    simp only [hNotRestored, Bool.false_eq_true, ite_false]
+  rw [hMid] at hIn
+  cases hIn
+
+theorem checkRegisterBalance_catches_forbidden_reg
+    (spec : RegisterBalanceSpec) (r : String)
+    (hForb : r ∈ spec.forbiddenRegs)
+    (hTouched : spec.touchedRegs.contains r = true) :
+    checkRegisterBalance spec ≠ [] := by
+  intro hNil
+  unfold checkRegisterBalance at hNil
+  have hRight := (List.append_eq_nil_iff.mp hNil).2
+  have hIn :
+      ({ generator := "register-balance"
+         severity := "P0"
+         filePath := spec.filePath
+         line := spec.line
+         symbol := spec.bridgeName
+         kind := "forbidden-register-touched"
+         detail := s!"bridge '{spec.bridgeName}' ({spec.family}) touches platform-reserved register '{r}'"
+         hint := s!"remove all references to reserved register '{r}' from '{spec.bridgeName}'" } : GeneratorFinding)
+      ∈ spec.forbiddenRegs.filterMap
+          (fun x =>
+            if spec.touchedRegs.contains x then
+              some
+                { generator := "register-balance"
+                  severity := "P0"
+                  filePath := spec.filePath
+                  line := spec.line
+                  symbol := spec.bridgeName
+                  kind := "forbidden-register-touched"
+                  detail := s!"bridge '{spec.bridgeName}' ({spec.family}) touches platform-reserved register '{x}'"
+                  hint := s!"remove all references to reserved register '{x}' from '{spec.bridgeName}'" }
+            else none) := by
+    refine List.mem_filterMap.mpr ⟨r, hForb, ?_⟩
+    simp only [hTouched, ite_true]
+  rw [hRight] at hIn
+  cases hIn
+
 def checkFieldMaskParity (spec : FieldMaskParitySpec) : List GeneratorFinding :=
   if spec.fieldPopulated && !spec.maskBitSet then
     [{ generator := "field-mask-parity"

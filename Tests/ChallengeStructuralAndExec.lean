@@ -234,6 +234,10 @@ theorem diff_exec_refutes_mismatch_receipt :
 #print axioms LeanPoo.Challenge.Generators.checkBitmaskGuard_catches_unchecked
 #print axioms LeanPoo.Challenge.Generators.checkNarrowingGuard_catches_unbounded_narrowing
 #print axioms LeanPoo.Challenge.Generators.checkSymbolParity_catches_missing_symbol
+#print axioms LeanPoo.Challenge.Generators.checkBackendCoverage_catches_missing_handler
+#print axioms LeanPoo.Challenge.Generators.checkRegisterBalance_catches_unsaved_callee
+#print axioms LeanPoo.Challenge.Generators.checkRegisterBalance_catches_unrestored_reg
+#print axioms LeanPoo.Challenge.Generators.checkRegisterBalance_catches_forbidden_reg
 #print axioms LeanPoo.Challenge.ExecBridge.evalDifferentialExec_passed_implies_all_ok
 
 end Tests.ChallengeStructuralAndExec
