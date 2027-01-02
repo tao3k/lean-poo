@@ -57,6 +57,8 @@ check-business:
         LeanPoo.Business.SpinlockSafepoint \
         LeanPoo.Evolution.Ratchet \
         LeanPoo.Evolution.Graph \
+        LeanPoo.Evolution.OverlayBridge \
+        LeanPoo.Evolution.JsonCodec \
         LeanPoo.Evolution \
         LeanPoo.Challenge.Contract \
         LeanPoo.Challenge.Hyperproperty \
@@ -85,6 +87,7 @@ check-business:
         Tests.ChallengeDispatchAndSafepoint \
         Tests.ChallengeHyperproperty \
         Tests.EvolutionGraph \
+        Tests.EvolutionOverlayBridge \
         Tests.ChallengeReplay \
         Tests.ChallengeSurfaceAndJson
     just check-business-examples

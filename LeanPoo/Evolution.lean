@@ -15,7 +15,14 @@
     (`LineageNode`, `LineageEdge`, `admitEdge`, `frontierNodes`,
     `"leanpoo.evolution-graph.v1"`) and multi-hop path monotonicity
     (`lineagePath_monotone`).
+  - `LeanPoo.Evolution.OverlayBridge`: C4 `jsonCheckedMergeE` to `EvolutionStep`
+    bridge (`extractGenerationFloorE`, `evaluateOverlayTransition`,
+    `admitOverlayEdge`) with kernel non-bypassability proofs.
+  - `LeanPoo.Evolution.JsonCodec`: pure open JSON decoders for steps, C4 overlay
+    probes, and complete `EvolutionGraph` payloads.
 -/
 
 import LeanPoo.Evolution.Ratchet
 import LeanPoo.Evolution.Graph
+import LeanPoo.Evolution.OverlayBridge
+import LeanPoo.Evolution.JsonCodec

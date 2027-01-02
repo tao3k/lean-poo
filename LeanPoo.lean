@@ -525,6 +525,8 @@ import LeanPoo.Business.TieredDispatch
 import LeanPoo.Business.SpinlockSafepoint
 import LeanPoo.Evolution.Ratchet
 import LeanPoo.Evolution.Graph
+import LeanPoo.Evolution.OverlayBridge
+import LeanPoo.Evolution.JsonCodec
 import LeanPoo.Evolution
 import LeanPoo.Challenge.Contract
 import LeanPoo.Challenge.Hyperproperty
