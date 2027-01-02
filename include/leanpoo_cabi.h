@@ -98,6 +98,12 @@ char *leanpoo_cabi_evolution_seal_registry_prototype(const char *req_json);
 char *leanpoo_cabi_evolution_registry_summary(const char *reg_json);
 char *leanpoo_cabi_evolution_admit_registry_sweep(const char *req_json);
 
+/* Monotonic Registry Refinement, Tamper-Evident Lineage Certificates &
+ * Reasoning-Evolution Context (`LeanPoo.Evolution.LineageAudit`). */
+char *leanpoo_cabi_evolution_verify_registry_refinement(const char *req_json);
+char *leanpoo_cabi_evolution_lineage_certificate(const char *req_json);
+char *leanpoo_cabi_evolution_reasoning_context(const char *req_json);
+
 #ifdef __cplusplus
 }
 #endif

@@ -532,6 +532,7 @@ import LeanPoo.Evolution.PrototypeExtension
 import LeanPoo.Evolution.AdaptiveRegistry
 import LeanPoo.Evolution.VariantAlgebra
 import LeanPoo.Evolution.SweepAdmission
+import LeanPoo.Evolution.LineageAudit
 import LeanPoo.Evolution
 import LeanPoo.Challenge.Contract
 import LeanPoo.Challenge.Hyperproperty

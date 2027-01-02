@@ -103,6 +103,7 @@ check-business:
         Tests.EvolutionAdaptiveRegistry \
         Tests.EvolutionVariantAlgebra \
         Tests.EvolutionSweepAdmission \
+        Tests.EvolutionLineageAudit \
         Tests.ChallengeReplay \
         Tests.ChallengeJsonHyperReplay \
         Tests.ChallengeSurfaceAndJson

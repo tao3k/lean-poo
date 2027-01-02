@@ -26,7 +26,7 @@ import LeanPoo.Evolution.Frontier
 import LeanPoo.Evolution.PrototypeExtension
 import LeanPoo.Evolution.AdaptiveRegistry
 import LeanPoo.Evolution.VariantAlgebra
-import LeanPoo.Evolution.SweepAdmission
+import LeanPoo.Evolution.LineageAudit
 
 namespace LeanPoo.FFI
 
@@ -454,6 +454,59 @@ def evolutionAdmitRegistrySweepJson (req : Json) : Json :=
           ("sweep", res.sweep.toJson),
           ("summary", registrySummaryJson res.registry) ]
 
+/-- Verify monotonic registry refinement between `before` and `after`
+`PrototypeRegistry` snapshots and return the lossless structural diff. -/
+@[export leanpoo_ffi_evolution_verify_registry_refinement_json]
+def evolutionVerifyRegistryRefinementJson (req : Json) : Json :=
+  let parsed : Except String (PrototypeRegistry × PrototypeRegistry) := do
+    let beforeJson ← reqFieldE req "before" "evolution.verify_registry_refinement"
+    let afterJson ← reqFieldE req "after" "evolution.verify_registry_refinement"
+    let beforeReg ← decodePrototypeRegistryE beforeJson "evolution.verify_registry_refinement.before"
+    let afterReg ← decodePrototypeRegistryE afterJson "evolution.verify_registry_refinement.after"
+    pure (beforeReg, afterReg)
+  match parsed with
+  | .error e => evoFfiErrJson e
+  | .ok (beforeReg, afterReg) =>
+      evoFfiOkJson
+        [ ("refines", .bool (registryRefines beforeReg afterReg)),
+          ("diff", diffRegistriesJson beforeReg afterReg) ]
+
+/-- Extract a tamper-evident `"leanpoo.evolution-certificate.v1"` provenance
+certificate over `(graph, registry)`. Fails closed on uncertified edges or
+`kernelDigest` drift. -/
+@[export leanpoo_ffi_evolution_lineage_certificate_json]
+def evolutionLineageCertificateJson (req : Json) : Json :=
+  let parsed : Except String LineageCertificate := do
+    let graphJson ← reqFieldE req "graph" "evolution.lineage_certificate"
+    let regJson ← reqFieldE req "registry" "evolution.lineage_certificate"
+    let g ← decodeEvolutionGraphE graphJson "evolution.lineage_certificate.graph"
+    let reg ← decodePrototypeRegistryE regJson "evolution.lineage_certificate.registry"
+    let ctx ← optStrFieldE req "context" "evolution.lineage_certificate" "evolution-certificate"
+    extractLineageCertificateE g reg ctx
+  match parsed with
+  | .error e => evoFfiErrJson e
+  | .ok cert =>
+      evoFfiOkJson
+        [ ("certificate", cert.toJson) ]
+
+/-- Emit a canonical `"leanpoo.reasoning-evolution-context.v1"` snapshot over
+`(graph, registry)` for external LLM reasoning engines. Fails closed on
+uncertified graphs or `kernelDigest` drift. -/
+@[export leanpoo_ffi_evolution_reasoning_context_json]
+def evolutionReasoningContextJson (req : Json) : Json :=
+  let parsed : Except String Json := do
+    let graphJson ← reqFieldE req "graph" "evolution.reasoning_context"
+    let regJson ← reqFieldE req "registry" "evolution.reasoning_context"
+    let g ← decodeEvolutionGraphE graphJson "evolution.reasoning_context.graph"
+    let reg ← decodePrototypeRegistryE regJson "evolution.reasoning_context.registry"
+    let ctx ← optStrFieldE req "context" "evolution.reasoning_context" "evolution-reasoning-context"
+    reasoningEvolutionContextE g reg ctx
+  match parsed with
+  | .error e => evoFfiErrJson e
+  | .ok snap =>
+      evoFfiOkJson
+        [ ("context", snap) ]
+
 /-! ## 2. Thin UTF-8 Boundary Adapters for C11 String-ABI Callers -/
 
 @[export leanpoo_ffi_evolution_eval_overlay]
@@ -539,5 +592,23 @@ def exportEvolutionAdmitRegistrySweep (reqJson : String) : String :=
   match Json.parse reqJson with
   | .error e => (evoFfiErrJson e).compress
   | .ok req => (evolutionAdmitRegistrySweepJson req).compress
+
+@[export leanpoo_ffi_evolution_verify_registry_refinement]
+def exportEvolutionVerifyRegistryRefinement (reqJson : String) : String :=
+  match Json.parse reqJson with
+  | .error e => (evoFfiErrJson e).compress
+  | .ok req => (evolutionVerifyRegistryRefinementJson req).compress
+
+@[export leanpoo_ffi_evolution_lineage_certificate]
+def exportEvolutionLineageCertificate (reqJson : String) : String :=
+  match Json.parse reqJson with
+  | .error e => (evoFfiErrJson e).compress
+  | .ok req => (evolutionLineageCertificateJson req).compress
+
+@[export leanpoo_ffi_evolution_reasoning_context]
+def exportEvolutionReasoningContext (reqJson : String) : String :=
+  match Json.parse reqJson with
+  | .error e => (evoFfiErrJson e).compress
+  | .ok req => (evolutionReasoningContextJson req).compress
 
 end LeanPoo.FFI

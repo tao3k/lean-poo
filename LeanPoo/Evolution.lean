@@ -40,6 +40,9 @@
     admission (`admitRegistryVariantSweep`), monotonic prototype sealing
     (`sealRegistryPrototypeE`), and lossless registry reflection
     (`registrySummaryJson`).
+  - `LeanPoo.Evolution.LineageAudit`: monotonic registry refinement preorder
+    (`registryRefines`, `diffRegistriesJson`) and tamper-evident provenance
+    certificates (`LineageCertificate`, `extractLineageCertificateE`).
 -/
 
 import LeanPoo.Evolution.Ratchet
@@ -51,3 +54,4 @@ import LeanPoo.Evolution.PrototypeExtension
 import LeanPoo.Evolution.AdaptiveRegistry
 import LeanPoo.Evolution.VariantAlgebra
 import LeanPoo.Evolution.SweepAdmission
+import LeanPoo.Evolution.LineageAudit

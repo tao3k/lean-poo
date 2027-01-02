@@ -426,6 +426,61 @@ try {
   });
   assert.equal(sweepAdmitDup.ok, false);
 
+  // 5. LineageAudit: monotonic registry refinement diff & tamper-evident lineage certificate
+  const refineOk = ffi.evolutionVerifyRegistryRefinement({
+    before: sealedOk.registry,
+    after: sweepAdmitOk.registry,
+  });
+  assert.equal(refineOk.ok, true);
+  assert.equal(refineOk.refines, true);
+  assert.deepEqual(refineOk.diff.brokenSeals, []);
+  assert.deepEqual(refineOk.diff.newlySealedPrototypes, ["sweep-proto-1"]);
+
+  // Detect tampered registry that drops a sealed prototype
+  const tamperedAfter = {
+    entries: { "base-policy": { maxDepth: 999 } },
+    sealedPrototypes: ["base-policy"],
+  };
+  const refineBroken = ffi.evolutionVerifyRegistryRefinement({
+    before: sealedOk.registry,
+    after: tamperedAfter,
+  });
+  assert.equal(refineBroken.ok, true);
+  assert.equal(refineBroken.refines, false);
+  assert.equal(refineBroken.diff.brokenSeals.length, 2);
+
+  // Extract tamper-evident lineage certificate for certified sweep graph
+  const certOk = ffi.evolutionLineageCertificate({
+    graph: sweepAdmitOk.graph,
+    registry: sweepAdmitOk.registry,
+  });
+  assert.equal(certOk.ok, true);
+  assert.equal(certOk.certificate.schema, "leanpoo.evolution-certificate.v1");
+  assert.equal(certOk.certificate.allEdgesCertified, true);
+  assert.equal(certOk.certificate.nodeCount, 3);
+  assert.equal(certOk.certificate.edgeCount, 2);
+  assert.equal(certOk.certificate.registrySummary.sealedCount, 3);
+
+  // Reject lineage certificate on kernelDigest drift
+  const driftedGraph = structuredClone(sweepAdmitOk.graph);
+  driftedGraph.nodes[1].kernelDigest = "sha256:tampered";
+  const certDrifted = ffi.evolutionLineageCertificate({
+    graph: driftedGraph,
+    registry: sweepAdmitOk.registry,
+  });
+  assert.equal(certDrifted.ok, false);
+
+  // Extract structured Reasoning-Evolution context snapshot for LLM runtimes
+  const rctxOk = ffi.evolutionReasoningContext({
+    graph: sweepAdmitOk.graph,
+    registry: sweepAdmitOk.registry,
+  });
+  assert.equal(rctxOk.ok, true);
+  assert.equal(rctxOk.context.schema, "leanpoo.reasoning-evolution-context.v1");
+  assert.equal(rctxOk.context.allEdgesCertified, true);
+  assert.equal(rctxOk.context.paretoFrontier.length, 1);
+  assert.equal(rctxOk.context.registrySummary.sealedCount, 3);
+
   console.log("BUN_FFI_EVOLUTION_CABI_OK");
 } finally {
   ffi.close();
