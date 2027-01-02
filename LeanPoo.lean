@@ -535,6 +535,7 @@ import LeanPoo.Evolution.SweepAdmission
 import LeanPoo.Evolution.LineageAudit
 import LeanPoo.Evolution.ReasoningProtocol
 import LeanPoo.Evolution.Transaction
+import LeanPoo.Evolution.Checkpoint
 import LeanPoo.Evolution
 import LeanPoo.Challenge.Contract
 import LeanPoo.Challenge.Hyperproperty
@@ -558,4 +559,5 @@ import LeanPoo.FFI.BitmaskInvalidation
 import LeanPoo.FFI.QuintExports
 import LeanPoo.FFI.BusinessExports
 import LeanPoo.FFI.EvolutionExports
+import LeanPoo.FFI.EvolutionCheckpointExports
 import LeanPoo.FFI.Exports

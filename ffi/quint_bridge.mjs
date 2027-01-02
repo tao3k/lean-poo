@@ -499,6 +499,14 @@ export async function openLeanPooFfi(libPath = defaultCAbiLibPath()) {
       args: [FFIType.cstring],
       returns: FFIType.ptr,
     },
+    leanpoo_cabi_evolution_verify_trajectory_replay: {
+      args: [FFIType.cstring],
+      returns: FFIType.ptr,
+    },
+    leanpoo_cabi_evolution_checkpoint: {
+      args: [FFIType.cstring],
+      returns: FFIType.ptr,
+    },
   });
 
   const enc = (s) => Buffer.from(`${s ?? ""}\0`, "utf8");
@@ -635,6 +643,14 @@ export async function openLeanPooFfi(libPath = defaultCAbiLibPath()) {
     evolutionApplyProposalBatch: (req) => {
       const s = typeof req === "string" ? req : JSON.stringify(req);
       return takeJson(lib.symbols.leanpoo_cabi_evolution_apply_proposal_batch(enc(s)));
+    },
+    evolutionVerifyTrajectoryReplay: (req) => {
+      const s = typeof req === "string" ? req : JSON.stringify(req);
+      return takeJson(lib.symbols.leanpoo_cabi_evolution_verify_trajectory_replay(enc(s)));
+    },
+    evolutionCheckpoint: (req) => {
+      const s = typeof req === "string" ? req : JSON.stringify(req);
+      return takeJson(lib.symbols.leanpoo_cabi_evolution_checkpoint(enc(s)));
     },
     close: () => lib.close(),
   };

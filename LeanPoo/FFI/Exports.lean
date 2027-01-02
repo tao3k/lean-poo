@@ -17,6 +17,7 @@ import LeanPoo.Proof.Invalidation
 import LeanPoo.Quint.Cache
 import LeanPoo.FFI.BitmaskInvalidation
 import LeanPoo.FFI.EvolutionExports
+import LeanPoo.FFI.EvolutionCheckpointExports
 
 namespace LeanPoo.FFI
 

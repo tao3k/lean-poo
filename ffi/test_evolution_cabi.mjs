@@ -631,6 +631,88 @@ try {
   assert.equal(batchBestEffort.outcome.feedbacks[1].code, "sealed-violation");
   assert.equal(batchBestEffort.outcome.registryDiff.refines, true);
 
+  // 8. Trajectory replay & digest-bound cross-session Checkpoint (20th & 21st C11 exports)
+  const replayOk = ffi.evolutionVerifyTrajectoryReplay({
+    graph: rootGraph,
+    registry: sealedOk.registry,
+    sessionId: "bun-traj-replay-1",
+    proposals: [
+      {
+        schema: "leanpoo.reasoning-proposal.v1",
+        reasoningTraceId: "trace-rep-1",
+        kind: "register-prototype",
+        name: "replay-proto-1",
+        prototype: { extends: "base-policy", maxDepth: 28 },
+        sealAfter: false,
+      },
+      {
+        schema: "leanpoo.reasoning-proposal.v1",
+        reasoningTraceId: "trace-rep-2",
+        kind: "seal-prototype",
+        name: "replay-proto-1",
+      },
+    ],
+  });
+  assert.equal(replayOk.ok, true);
+  assert.equal(replayOk.committed, true);
+  assert.equal(replayOk.appliedCount, 2);
+
+  const cpCreate = ffi.evolutionCheckpoint({
+    action: "create",
+    checkpointId: "bun-cp-0",
+    sessionId: "bun-sess-0",
+    graph: rootGraph,
+    registry: sealedOk.registry,
+  });
+  assert.equal(cpCreate.ok, true);
+  assert.equal(cpCreate.checkpoint.schema, "leanpoo.evolution-checkpoint.v1");
+  assert.equal(cpCreate.checkpointDigest.length, 32);
+
+  const cpVerify = ffi.evolutionCheckpoint({
+    action: "verify",
+    checkpoint: cpCreate.checkpoint,
+  });
+  assert.equal(cpVerify.ok, true);
+  assert.equal(cpVerify.valid, true);
+
+  const cpTampered = ffi.evolutionCheckpoint({
+    action: "verify",
+    checkpoint: {
+      ...cpCreate.checkpoint,
+      checkpointDigest: "00000000000000000000000000000000",
+    },
+  });
+  assert.equal(cpTampered.ok, false);
+
+  const cpReplay = ffi.evolutionCheckpoint({
+    action: "replay",
+    checkpoint: cpCreate.checkpoint,
+    nextCheckpointId: "bun-cp-1",
+    nextSessionId: "bun-sess-1",
+    proposals: [
+      {
+        schema: "leanpoo.reasoning-proposal.v1",
+        reasoningTraceId: "trace-cprep-1",
+        kind: "register-prototype",
+        name: "cp-replayed-proto",
+        prototype: { extends: "base-policy", maxDepth: 30 },
+        sealAfter: true,
+      },
+    ],
+  });
+  assert.equal(cpReplay.ok, true);
+  assert.equal(cpReplay.committed, true);
+  assert.equal(cpReplay.appliedCount, 1);
+  assert.equal(cpReplay.kernelDigest, cpCreate.kernelDigest);
+  assert.notEqual(cpReplay.checkpointDigest, cpCreate.checkpointDigest);
+
+  const cpReplayVerify = ffi.evolutionCheckpoint({
+    action: "verify",
+    checkpoint: cpReplay.checkpoint,
+  });
+  assert.equal(cpReplayVerify.ok, true);
+  assert.equal(cpReplayVerify.valid, true);
+
   console.log("BUN_FFI_EVOLUTION_CABI_OK");
 } finally {
   ffi.close();

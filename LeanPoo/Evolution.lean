@@ -52,6 +52,10 @@
     execution (`.atomic` rollback vs `.bestEffort` per-step ledger) and
     deterministic trajectory replay certification (`"leanpoo.reasoning-batch.v1"`,
     `applyProposalBatch`, `verifyTrajectoryReplayE`).
+  - `LeanPoo.Evolution.Checkpoint`: keyless 128-bit digest-bound checkpoints
+    (`"leanpoo.evolution-checkpoint.v1"`, `createCheckpointE`,
+    `verifyCheckpointE`, `replayFromCheckpointE`) for offline-verifiable
+    cross-session continuity across external AI agentic labs, KONT, and AMRR.
 -/
 
 import LeanPoo.Evolution.Ratchet
@@ -66,3 +70,4 @@ import LeanPoo.Evolution.SweepAdmission
 import LeanPoo.Evolution.LineageAudit
 import LeanPoo.Evolution.ReasoningProtocol
 import LeanPoo.Evolution.Transaction
+import LeanPoo.Evolution.Checkpoint

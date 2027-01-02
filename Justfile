@@ -108,6 +108,7 @@ check-business:
         Tests.EvolutionLineageAudit \
         Tests.EvolutionReasoningProtocol \
         Tests.EvolutionTransaction \
+        Tests.EvolutionCheckpoint \
         Tests.ChallengeReplay \
         Tests.ChallengeJsonHyperReplay \
         Tests.ChallengeSurfaceAndJson

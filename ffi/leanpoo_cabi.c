@@ -71,6 +71,8 @@ extern lean_object *leanpoo_ffi_evolution_lineage_certificate(lean_object *req_j
 extern lean_object *leanpoo_ffi_evolution_reasoning_context(lean_object *req_json);
 extern lean_object *leanpoo_ffi_evolution_apply_reasoning_proposal(lean_object *req_json);
 extern lean_object *leanpoo_ffi_evolution_apply_proposal_batch(lean_object *req_json);
+extern lean_object *leanpoo_ffi_evolution_verify_trajectory_replay(lean_object *req_json);
+extern lean_object *leanpoo_ffi_evolution_checkpoint(lean_object *req_json);
 
 static pthread_once_t g_leanpoo_cabi_once = PTHREAD_ONCE_INIT;
 static int g_leanpoo_cabi_ready = 0;
@@ -394,4 +396,20 @@ char *leanpoo_cabi_evolution_apply_proposal_batch(const char *req_json) {
     }
     return leanpoo_cabi_take_lean_str(
         leanpoo_ffi_evolution_apply_proposal_batch(leanpoo_cabi_mk_str(req_json)));
+}
+
+char *leanpoo_cabi_evolution_verify_trajectory_replay(const char *req_json) {
+    if (!leanpoo_cabi_init()) {
+        return leanpoo_cabi_err_json("leanpoo runtime initialization failed");
+    }
+    return leanpoo_cabi_take_lean_str(
+        leanpoo_ffi_evolution_verify_trajectory_replay(leanpoo_cabi_mk_str(req_json)));
+}
+
+char *leanpoo_cabi_evolution_checkpoint(const char *req_json) {
+    if (!leanpoo_cabi_init()) {
+        return leanpoo_cabi_err_json("leanpoo runtime initialization failed");
+    }
+    return leanpoo_cabi_take_lean_str(
+        leanpoo_ffi_evolution_checkpoint(leanpoo_cabi_mk_str(req_json)));
 }
