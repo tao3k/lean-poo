@@ -26,6 +26,8 @@ open LeanPoo.Verification
 
 /-! ## 1. Policy Data Model -/
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- Declarative Quint verification profile (materialized from JSON-POO `profiles`). -/
 structure QuintPolicyProfile where
   name : String
@@ -41,8 +43,10 @@ structure QuintPolicyProfile where
   mutantSimSamples : Nat := 500
   mutantBackend : String := "sim"
   invariantOverride? : Option String := none
-  deriving DecidableEq, Repr, Inhabited
+  deriving BEq, Repr, Inhabited
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- Declarative per-path / per-domain / per-module adaptive rule overriding the
 active profile for matching specifications. -/
 structure QuintPolicyRule where
@@ -64,8 +68,10 @@ structure QuintPolicyRule where
   supportsTlc? : Option Bool := none
   tier? : Option VerificationTier := none
   enabled? : Option Bool := none
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- Complete materialized declarative Quint verification suite policy. -/
 structure QuintSuitePolicy where
   defaultProfile : String := "balanced"

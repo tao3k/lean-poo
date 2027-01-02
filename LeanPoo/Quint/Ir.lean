@@ -362,6 +362,8 @@ def QntIrModule.vals (m : QntIrModule) : List (String × QntIrExpr × QntIrEffec
         if qual == "val" then some (nm, expr, eff) else none
     | _ => none
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- Per-action frame-aware read/write summary extracted from official Quint IR. -/
 structure ActionEffectProfile where
   actionName : String
@@ -370,7 +372,7 @@ structure ActionEffectProfile where
   effectReads : List String
   effectUpdates : List String
   opcodes : List String
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- Build frame-aware `ActionEffectProfile`s for every action in `m`. -/
 def QntIrModule.actionEffectProfiles (m : QntIrModule) : List ActionEffectProfile :=
@@ -385,6 +387,8 @@ def QntIrModule.actionEffectProfiles (m : QntIrModule) : List ActionEffectProfil
       effectUpdates := eff.updates
       opcodes := expr.opcodes }
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- Declarative business-logic static IR audit rules checked BEFORE any solver runs. -/
 structure IrAuditPolicy where
   /-- Pairs `(sensitiveVar, requiredAnyOfGuardVars)`: every non-`init`/`step`
@@ -398,14 +402,16 @@ structure IrAuditPolicy where
   /-- Require every truly mutated state variable to be read by at least one `val`
   invariant declaration. -/
   requireInvariantCoverage : Bool := true
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- Structured static finding emitted by `auditIrModule`. -/
 inductive IrAuditFinding where
   | uncheckedSensitiveMutation (actionName targetVar : String) (requiredGuards : List String)
   | crossBoundaryMutation (actionName forbiddenVar : String)
   | uncoveredMutation (varName : String)
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 instance : Lean.ToJson IrAuditFinding where
   toJson
@@ -483,6 +489,8 @@ def auditIrModule (policy : IrAuditPolicy) (m : QntIrModule) : List IrAuditFindi
         if invReadVars.contains v then none else some (.uncoveredMutation v)
   unchecked ++ boundary ++ uncovered
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- Quantitative structural features extracted from a Quint IR module to drive
 Agent / JSON-POO dynamic verification backend selection (`sim` vs `tlc` vs `apalache`). -/
 structure QntIrFeatures where
@@ -495,7 +503,7 @@ structure QntIrFeatures where
   hasQuantifiers : Bool
   hasMapOrSetVars : Bool
   maxActionMutations : Nat
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 instance : Lean.ToJson QntIrFeatures where
   toJson feat :=

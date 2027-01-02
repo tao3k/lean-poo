@@ -32,13 +32,15 @@ open LeanPoo.Quint
 
 /-! ## 1. Pure Unique-Anchor Production Mutation Models & Kernel Theorems -/
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- One concrete mutation applied to a real production source file. -/
 structure SourceMutantSpec where
   name : String
   sourcePath : String
   original : String
   mutant : String
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- High-signal non-equivalent guard/comparison mutation operators
 (Scheme/Lisp + C/Rust/Lean). Avoids equivalent clamp mutations (`>` -> `>=` on
@@ -253,6 +255,8 @@ theorem discoverUniqueSourceMutants_all_unique (sourcePath source : String)
   exact discoverAllUniqueSourceMutants_go_unique sourcePath source 0 []
     (source.splitOn "\n") (fun _ h => by cases h) m hAll
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- Outcome of executing one real-code production mutant against an existing oracle. -/
 structure SourceMutantVerdict where
   name : String
@@ -261,7 +265,7 @@ structure SourceMutantVerdict where
   killed : Bool
   timedOut : Bool := false
   oomKilled : Bool := false
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- A production-source mutant check passes iff its anchor was unique, the
 oracle actively killed it, and neither resource guard tripped. -/
@@ -289,6 +293,8 @@ theorem sourceMutationCampaign_sound_rejects_survivor (baselinePassed : Bool)
     exact ⟨v, hMem, by simp [hNotPassed]⟩
   simp [hAllFalse]
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- Exact source- and oracle-bound cache identity for production-code mutation refutation. -/
 structure SourceMutationCacheIdentity where
   sourcePath : String
@@ -297,7 +303,7 @@ structure SourceMutationCacheIdentity where
   oracleCmd : String
   oracleArgs : List String
   mutantsPerFile : Nat
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 def SourceMutationCacheIdentity.canonicalString (id : SourceMutationCacheIdentity) : String :=
   String.intercalate "|"

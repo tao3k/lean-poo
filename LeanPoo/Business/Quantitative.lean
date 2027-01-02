@@ -345,6 +345,18 @@ theorem StatefulFailClosedLaw.rejects_silent_fallback {State In Err Out : Type}
   | ok y => simp [hRes] at hErr
   | error _ => simp [hRes] at hErr
 
+/-- **Pointwise Anti-Fallback Theorem**: ANY transition that returns `.ok y`
+on `(law.witnessState, law.witnessFault)` — regardless of wrapper syntax or
+local matcher identity — provably violates `StatefulFailClosedLaw`. -/
+theorem StatefulFailClosedLaw.rejects_ok_on_fault {State In Err Out : Type}
+    (law : StatefulFailClosedLaw State In Err Out)
+    (y : Out)
+    (hOk : (law.step law.witnessState law.witnessFault).2 = .ok y) : False := by
+  rcases (law.fault_frames_and_errors law.witnessState law.witnessFault
+      law.witnessState_inv law.witnessFault_ok).2 with ⟨e, hErr⟩
+  rw [hOk] at hErr
+  cases hErr
+
 /-- **Anti-Partial-Mutation-On-Fault Theorem**: ANY transition that mutates
 state (`s' ≠ s`) on a fault input — even if it still returns `.error` —
 provably violates `StatefulFailClosedLaw`. -/

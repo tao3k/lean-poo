@@ -29,6 +29,8 @@ open LeanPoo.Prototype
 
 /-! ## 1. Core Quint Type & Expression AST (Zero Ad-Hoc Syntax Macros) -/
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- Quint type expressions sufficient for bounded concurrent state machines,
 maps, sets, lists, records, tuples, sum types, and named type aliases. -/
 inductive QntType where
@@ -56,6 +58,8 @@ inductive QntUnOp where
   | not | neg
   deriving DecidableEq, Repr
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- Core Quint expression AST (pure data, zero ad-hoc syntax macros). -/
 inductive QntExpr where
   | var (name : String)
@@ -154,18 +158,24 @@ structure QntImport where
   spec : String
   deriving DecidableEq, Repr
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- Named type alias (`type Name = target`). -/
 structure QntTypeAlias where
   name : String
   target : QntType
   deriving Repr
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- Pure constant declaration (`pure val NAME = expr`). -/
 structure QntConst where
   name : String
   value : QntExpr
   deriving Repr
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- Typed pure helper definition (`pure def name(p1: T1, ...): retTy = body`). -/
 structure QntPureDef where
   name : String
@@ -174,6 +184,8 @@ structure QntPureDef where
   body : QntExpr
   deriving Repr
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- State-variable slot declaration (`var name: ty`, initialized in `action init`). -/
 structure QntVar where
   name : String
@@ -181,6 +193,8 @@ structure QntVar where
   init : QntExpr
   deriving Repr
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- Action parameter declaration. When `fixedArg` is `none`, `action step` binds
 `nondet name = oneOf(domain)`; when `fixedArg` is `some expr`, `action step`
 passes `expr` directly (e.g. current state slot `snapDigest` / `snapEpoch`). -/
@@ -191,6 +205,8 @@ structure QntParam where
   fixedArg : Option QntExpr := none
   deriving Repr
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- State-transition action specifying optional pre-guard `val` bindings (`lets`),
 preconditions (`guards`), optional post-guard `val` bindings (`postGuardLets`,
 evaluated only after `guards` succeed—essential for guarded map `.get(k)` reads),
@@ -209,12 +225,16 @@ structure QntAction where
   includeInStep : Bool := true
   deriving Repr
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- Named safety invariant (`val name = expr`), conjoined into `invAll`. -/
 structure QntInv where
   name : String
   expr : QntExpr
   deriving Repr
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- One step in a deterministic Quint `run` test trace. -/
 inductive QntRunStep where
   | call (actionName : String) (args : List QntExpr := [])
@@ -223,6 +243,8 @@ inductive QntRunStep where
   | reps (count : Nat) (body : QntRunStep)
   deriving Repr
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- Deterministic Quint `run` trace / red-team refutation test. -/
 structure QntRun where
   name : String
@@ -243,6 +265,8 @@ inductive QntModuleKind where
   | extension (baseVars : List String := [])
   deriving DecidableEq, Repr
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- First-class Quint module prototype compiled into `LeanPoo`'s dictionary
 representation via `derive_dictionary`. -/
 structure QntSpec where

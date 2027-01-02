@@ -41,14 +41,18 @@ open LeanPoo.Functional.EmpiricalRefutation
 
 /-! ## 1. Pure Lexer & Parser for Scheme-Style Lean `code_subject` Declarations -/
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- A `code_subject` declaration extracted from a Lean 4 source file. -/
 structure DeclaredCodeSubject where
   moduleId : String
   sourceFiles : List (String × String)
   specFile : String × String
   oracleFile : String × String
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 private inductive BridgeTok where
   | str (val : String)
   | word (val : String)
@@ -57,7 +61,6 @@ private inductive BridgeTok where
   | lparen
   | rparen
   | comma
-  deriving DecidableEq, Repr
 
 private def isWordChar (c : Char) : Bool :=
   c.isAlphanum || c == '_' || c == ':' || c == '@' || c == '-' || c == '.'
@@ -164,6 +167,8 @@ def parseLeanCodeSubjects (source : String) : List DeclaredCodeSubject :=
 
 /-! ## 2. Bidirectional Cross-Audit Engine & Kernel Soundness Theorems -/
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- Structured cross-audit diagnostics between Lean `code_subject` contracts,
 real files on disk, and live `refutation-suite.json` entries. -/
 inductive CrossAuditIssue where
@@ -175,7 +180,7 @@ inductive CrossAuditIssue where
   | missingDiskFile (moduleId path : String)
   | placeholderDigest (moduleId path digest : String)
   | digestMismatch (moduleId path declaredDigest liveDigest : String)
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- Detect placeholder / non-cryptographic digest strings that violate
 strict real-code binding. -/
@@ -367,6 +372,8 @@ theorem audit_rejects_missing_source_in_lean (d : DeclaredCodeSubject) (e : Refu
 
 /-! ## 3. Deterministic Live Lean Receipt Module Renderer -/
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 /-- One verified live target record ready to be emitted into a Lean 4 receipt module. -/
 structure LiveReceiptRecord where
   targetName : String
@@ -375,7 +382,7 @@ structure LiveReceiptRecord where
   traceCount : Nat
   killCount : Nat
   attestedProbes : List AdversarialProbe := []
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 private def escapeLeanStr (s : String) : String :=
   let s1 := s.replace "\\" "\\\\"
