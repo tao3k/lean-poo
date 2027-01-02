@@ -552,7 +552,11 @@ import LeanPoo.Challenge.Inductive
 import LeanPoo.Challenge.Relational
 import LeanPoo.Challenge.Replay
 import LeanPoo.Challenge.SurfaceModel
+import LeanPoo.Challenge.StructuralProbe
+import LeanPoo.Challenge.Generators
+import LeanPoo.Challenge.ExecBridge
 import LeanPoo.Challenge.Refutation
+import LeanPoo.Challenge.StateMachine
 import LeanPoo.Challenge.Extensions
 import LeanPoo.Challenge.Audit
 import LeanPoo.Challenge.Quantitative

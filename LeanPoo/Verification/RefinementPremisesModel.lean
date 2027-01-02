@@ -307,6 +307,19 @@ def evalPremiseRuleOnFiles (rule : PremiseRuleSpec) (files : List (String × Str
         let regions := matched.filterMap fun (_, c) =>
           extractDelimitedRegion startMarker endMarker c
         checkRequiredTokensAcrossRegions rule.name matched.length regions requiredTokens
+    | .callsiteMustGuard spec =>
+        let perFile := matched.flatMap fun (p, content) =>
+          (evalCallsiteGuardLines spec 1 (content.splitOn "\n")).map fun (ln, detail) =>
+            { ruleName := rule.name, filePath := p, lineNumber := ln, detail := detail }
+        let totalMatches := matched.foldl (fun acc (_, content) =>
+          acc + countCallsiteGuardMatches spec content) 0
+        if totalMatches < spec.minMatchedCallsites then
+          { ruleName := rule.name
+            filePath := rule.name
+            lineNumber := 0
+            detail := s!"vacuous callsiteMustGuard across {matched.length} file(s): matched {totalMatches} callsite(s), required >= {spec.minMatchedCallsites} for {spec.calleeTokens}" } :: perFile
+        else
+          perFile
     | _ =>
         matched.flatMap fun (p, content) => evalPremiseRuleOnFile rule p content
   { rule := rule

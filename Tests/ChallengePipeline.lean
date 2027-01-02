@@ -458,7 +458,22 @@ theorem overlay_catalog_threat_disproves_safeSys :
     { minDepth := 12, minExpanded := 256, extraThreats := ["armed-and-locked-corner"] }
     {} _ rfl
 
+-- Zero-match renamed host guard MUST fail closed with `.vacuous` (never `.passed`).
+#guard
+  let renamedSnippet := "(define (do-release s)\n  (release-entry s 'ok))"
+  let vacTarget : Target :=
+    { hardenedTarget with
+      hostGuards := [{ label := "renamed-release-guard", spec := sampleGuard, sourceText := renamedSnippet }] }
+  match boundaryFrontierStage.run {} vacTarget with
+  | .vacuous _ => true
+  | _ => false
+
 /-! ## 3. Kernel Axiom Hygiene Audit (`0 sorryAx`, `0 Lean.ofReduceBool`) -/
+
+#print axioms LeanPoo.Verification.callsiteGuard_rejects_unguarded_call
+#print axioms LeanPoo.Verification.callsiteGuard_rejects_below_min_matches
+#print axioms LeanPoo.Verification.callsiteGuard_preserves_cpp_directives
+#print axioms LeanPoo.Challenge.boundaryStage_rejects_vacuous_host_guard
 
 #print axioms LeanPoo.Challenge.Budget.join_ge_left
 #print axioms LeanPoo.Challenge.Budget.join_ge_right

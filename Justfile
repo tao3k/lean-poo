@@ -80,6 +80,10 @@ check-business:
         LeanPoo.Challenge.Inductive \
         LeanPoo.Challenge.Relational \
         LeanPoo.Challenge.Replay \
+        LeanPoo.Challenge.StateMachine \
+        LeanPoo.Challenge.StructuralProbe \
+        LeanPoo.Challenge.Generators \
+        LeanPoo.Challenge.ExecBridge \
         LeanPoo.Challenge.Refutation \
         LeanPoo.Challenge.Extensions \
         LeanPoo.Challenge.Audit \
@@ -124,6 +128,7 @@ check-business:
         Tests.ChallengeReplay \
         Tests.ChallengeJsonFieldDiscipline \
         Tests.ChallengeJsonHyperReplay \
+        Tests.ChallengeStructuralAndExec \
         Tests.ChallengeSurfaceAndJson
     just check-business-examples
 

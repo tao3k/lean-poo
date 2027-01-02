@@ -141,15 +141,32 @@ def verdictOfBoundaryGaps (nodeCount guardCount : Nat) (gaps : List String) : Ve
   | g :: rest =>
       .openGap (g :: rest)
 
+/-- Find the first `HostGuardProbe` whose active call-site match count falls
+below `g.spec.minMatchedCallsites` (vacuous zero/low-match guard). -/
+def findVacuousHostGuard? (guards : List HostGuardProbe) : Option (HostGuardProbe × Nat) :=
+  match guards with
+  | [] => none
+  | g :: rest =>
+      let matched := countCallsiteGuardMatches g.spec g.sourceText
+      if matched < g.spec.minMatchedCallsites then
+        some (g, matched)
+      else
+        findVacuousHostGuard? rest
+
 /-- `boundary-frontier` evaluator: demands at least one contract node or host
-guard and enforces closed Assume-Guarantee composition plus passing host
+guard, rejects vacuous zero/low-match `HostGuardProbe`s with `.vacuous`, and
+enforces closed Assume-Guarantee composition plus passing host
 `CallsiteGuardSpec` landings. -/
 def evalBoundaryFrontier (_b : Budget) (target : Target) : Verdict :=
   if target.contractNodes.isEmpty && target.hostGuards.isEmpty then
     .vacuous s!"target '{target.name}' declares neither contractNodes nor hostGuards for boundary-frontier closure"
   else
-    verdictOfBoundaryGaps target.contractNodes.length target.hostGuards.length
-      (collectBoundaryGaps target)
+    match findVacuousHostGuard? target.hostGuards with
+    | some (g, matched) =>
+        .vacuous s!"vacuous host guard '{g.label}' ({g.filePath}): matched {matched} callsite(s), required >= {g.spec.minMatchedCallsites} for {g.spec.calleeTokens}"
+    | none =>
+        verdictOfBoundaryGaps target.contractNodes.length target.hostGuards.length
+          (collectBoundaryGaps target)
 
 /-- `surface-coverage` evaluator: audits every `SurfaceCoverageProbe` on `target`,
 failing closed on empty probe lists, vacuous zero-match scans, or any unmodeled
@@ -162,6 +179,26 @@ def evalSurfaceCoverage (_b : Budget) (target : Target) : Verdict :=
 right-table entries, incomplete Cartesian coverage, or failing parity cells. -/
 def evalCrossTable (_b : Budget) (target : Target) : Verdict :=
   evalCrossTableAndMatrix target.name target.crossTableProbes target.matrixProbes
+
+/-- `structured-surface` evaluator: audits language-agnostic parsed
+`StructuredNode` surfaces against `modeledSites` and per-node invariants. -/
+def evalStructuredSurface (_b : Budget) (target : Target) : Verdict :=
+  Structural.evalStructuredSurfaceProbes target.name target.structuredSurfaceProbes
+
+/-- `dispatch-table-audit` evaluator: audits language-agnostic dispatch-table
+completeness, fail-closed defaults, and raw pass-through refusal. -/
+def evalDispatchTableAudit (_b : Budget) (target : Target) : Verdict :=
+  Structural.evalDispatchTableProbes target.name target.dispatchTableProbes
+
+/-- `challenge-generators` evaluator: runs pluggable automated bug-hunting
+generators fail-closed. -/
+def evalGeneratorsStage (_b : Budget) (target : Target) : Verdict :=
+  Generators.evalChallengeGenerators target.name target.challengeGenerators
+
+/-- `differential-exec` evaluator: audits live real-code differential execution
+receipts fail-closed (exit code 0, non-vacuous case floor, 100% oracle match). -/
+def evalDifferentialExec (_b : Budget) (target : Target) : Verdict :=
+  ExecBridge.evalDifferentialExecProbes target.name target.differentialExecProbes
 
 /-! ## 2. Audit Stages, Prototypes & Open Prototype Registry -/
 
@@ -176,6 +213,18 @@ def surfaceCoverageStage : Stage Target :=
 
 def crossTableStage : Stage Target :=
   { name := "cross-table", category := "cross-table-parity", sealed := false, run := evalCrossTable }
+
+def structuredSurfaceStage : Stage Target :=
+  { name := "structured-surface", category := "structural-ast-probe", sealed := false, run := evalStructuredSurface }
+
+def dispatchTableAuditStage : Stage Target :=
+  { name := "dispatch-table-audit", category := "dispatch-completeness", sealed := false, run := evalDispatchTableAudit }
+
+def challengeGeneratorsStage : Stage Target :=
+  { name := "challenge-generators", category := "automated-bug-hunt", sealed := false, run := evalGeneratorsStage }
+
+def differentialExecStage : Stage Target :=
+  { name := "differential-exec", category := "real-code-differential", sealed := false, run := evalDifferentialExec }
 
 /-- Quint/TLC Zero-CLI multi-backend escalation prototype (reads late-bound
 `self.budget` dynamically to sync `quintConfig`). -/
@@ -193,6 +242,18 @@ def surfaceCoverage : Mixin Target := addStage surfaceCoverageStage
 
 /-- Cross-table metadata consistency & Cartesian flag-matrix parity prototype. -/
 def crossTable : Mixin Target := addStage crossTableStage
+
+/-- Language-agnostic structured AST surface & invariant audit prototype. -/
+def structuredSurface : Mixin Target := addStage structuredSurfaceStage
+
+/-- Language-agnostic dispatch-table completeness & fail-closed default prototype. -/
+def dispatchTableAudit : Mixin Target := addStage dispatchTableAuditStage
+
+/-- Automated pluggable Challenge generator prototype. -/
+def challengeGenerators : Mixin Target := addStage challengeGeneratorsStage
+
+/-- Live real-code differential execution receipt prototype. -/
+def differentialExec : Mixin Target := addStage differentialExecStage
 
 /-- Prototype mixin merging budget floors and arbitrary JSON parameters. -/
 def withBudget {Target : Type} (b : Budget) : Mixin Target :=
@@ -245,7 +306,11 @@ def builtinRegistry : PrototypeRegistry Target :=
     ("quint-escalation", quintEscalation),
     ("boundary-frontier", boundaryFrontier),
     ("surface-coverage", surfaceCoverage),
-    ("cross-table", crossTable) ]
+    ("cross-table", crossTable),
+    ("structured-surface", structuredSurface),
+    ("dispatch-table-audit", dispatchTableAudit),
+    ("challenge-generators", challengeGenerators),
+    ("differential-exec", differentialExec) ]
 
 /-- Resolve a list of prototype names against an open `PrototypeRegistry`,
 failing closed on any unknown name. -/
@@ -366,8 +431,25 @@ private theorem verdictOfBoundaryGaps_nonempty_isPassed_false
   | nil => cases hMem
   | cons _ _ => rfl
 
+private theorem findVacuousHostGuard?_some_of_mem
+    (guards : List HostGuardProbe) (g : HostGuardProbe)
+    (hMem : g ∈ guards)
+    (hLow : countCallsiteGuardMatches g.spec g.sourceText < g.spec.minMatchedCallsites) :
+    ∃ p, findVacuousHostGuard? guards = some p := by
+  induction guards with
+  | nil => cases hMem
+  | cons hd tl ih =>
+      unfold findVacuousHostGuard?
+      by_cases hHd : countCallsiteGuardMatches hd.spec hd.sourceText < hd.spec.minMatchedCallsites
+      · exact ⟨(hd, countCallsiteGuardMatches hd.spec hd.sourceText), by simp [hHd]⟩
+      · cases hMem with
+        | head => exact absurd hLow hHd
+        | tail _ hTl =>
+            obtain ⟨p, hp⟩ := ih hTl
+            exact ⟨p, by simp [hHd, hp]⟩
+
 /-- Any unbacked assume-guarantee assumption in `target.contractNodes` forces
-`boundaryFrontierStage` to fail closed with `.openGap`. -/
+`boundaryFrontierStage` to fail closed (`.vacuous` or `.openGap`). -/
 theorem boundaryStage_rejects_open_assumption
     (b : Budget) (target : Target)
     (nid asm : String)
@@ -378,11 +460,30 @@ theorem boundaryStage_rejects_open_assumption
   cases hEmp : (target.contractNodes.isEmpty && target.hostGuards.isEmpty) with
   | true => rfl
   | false =>
-      exact verdictOfBoundaryGaps_nonempty_isPassed_false
-        target.contractNodes.length target.hostGuards.length
-        (collectBoundaryGaps target)
-        (formatOpenAssumptionGap (nid, asm))
-        (List.mem_append_left _ (List.mem_map_of_mem hOpen))
+      cases hVac : findVacuousHostGuard? target.hostGuards with
+      | some _ => rfl
+      | none =>
+          exact verdictOfBoundaryGaps_nonempty_isPassed_false
+            target.contractNodes.length target.hostGuards.length
+            (collectBoundaryGaps target)
+            (formatOpenAssumptionGap (nid, asm))
+            (List.mem_append_left _ (List.mem_map_of_mem hOpen))
+
+/-- Any `HostGuardProbe` matching fewer than `minMatchedCallsites` active call
+sites forces `boundaryFrontierStage` to fail closed with `.vacuous`. -/
+theorem boundaryStage_rejects_vacuous_host_guard
+    (b : Budget) (target : Target) (g : HostGuardProbe)
+    (hMem : g ∈ target.hostGuards)
+    (hLow : countCallsiteGuardMatches g.spec g.sourceText < g.spec.minMatchedCallsites) :
+    (boundaryFrontierStage.run b target).isPassed = false := by
+  unfold boundaryFrontierStage evalBoundaryFrontier
+  dsimp only
+  cases hEmp : (target.contractNodes.isEmpty && target.hostGuards.isEmpty) with
+  | true => rfl
+  | false =>
+      obtain ⟨p, hp⟩ := findVacuousHostGuard?_some_of_mem target.hostGuards g hMem hLow
+      rw [hp]
+      rfl
 
 /-- Empty boundary specification (`contractNodes = []` and `hostGuards = []`)
 fails closed with `.vacuous`. -/

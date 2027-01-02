@@ -34,6 +34,22 @@ def ccHasSubstr (haystack needle : String) : Bool :=
 def ccHasSubstrCI (haystack needle : String) : Bool :=
   ccHasSubstr haystack.toLower needle.toLower
 
+/-- C/C++ preprocessor directive keywords that start with `#` but represent
+executable preprocessor syntax rather than `#`-prefixed shell/Python comments. -/
+def ccCppDirectiveKeywords : List String :=
+  [ "if", "ifdef", "ifndef", "elif", "else", "endif",
+    "define", "undef", "include", "pragma", "line", "error", "warning" ]
+
+/-- Check whether a line is a C/C++ preprocessor directive (allowing optional
+whitespace between `#` and the directive keyword). -/
+def ccIsCppDirective (line : String) : Bool :=
+  match line.trimAsciiStart.toString.toList with
+  | '#' :: rest =>
+      let rest' := rest.dropWhile fun c => c == ' ' || c == '\t'
+      let kw := String.ofList (rest'.takeWhile Char.isAlpha)
+      ccCppDirectiveKeywords.contains kw
+  | _ => false
+
 /-- Check whether a trimmed line starts with any comment prefix. -/
 def ccIsCommentLine (line : String) (prefixes : List String) : Bool :=
   let t := line.trimAsciiStart.toString
@@ -43,7 +59,11 @@ def ccIsCommentLine (line : String) (prefixes : List String) : Bool :=
 
 /-- Declarative spec for `callsiteMustGuard`: every non-excluded call matching
 `calleeTokens` must be followed (within `windowLines` lines, stopping at any
-`scopeResetTokens`) by at least one `guardTokens` check. -/
+`scopeResetTokens`) by at least one `guardTokens` check.
+`minMatchedCallsites` defaults to `1` so renamed or absent callees fail closed
+instead of passing vacuously; `allowCppDirectives` defaults to `true` so C
+preprocessor directives (`#if`, `#ifdef`, `#else`, `#endif`, `#define`, etc.)
+are never swallowed as `#`-prefixed comments. -/
 structure CallsiteGuardSpec where
   calleeTokens : List String
   guardTokens : List String
@@ -51,11 +71,39 @@ structure CallsiteGuardSpec where
   excludeLineTokens : List String := []
   scopeResetTokens : List String := []
   commentPrefixes : List String := ["//", "/*", "*", ";", "--", "#"]
+  minMatchedCallsites : Nat := 1
+  allowCppDirectives : Bool := true
   deriving DecidableEq, Repr
+
+/-- Check whether `line` should be ignored as a comment under `spec`.
+When `spec.allowCppDirectives = true`, C preprocessor directives are never
+treated as comments even when `"#"` is in `spec.commentPrefixes`. -/
+def ccIsIgnoredLine (spec : CallsiteGuardSpec) (line : String) : Bool :=
+  if spec.allowCppDirectives && ccIsCppDirective line then
+    false
+  else
+    ccIsCommentLine line spec.commentPrefixes
 
 /-- Check whether `line` contains any token from `toks`. -/
 def ccLineHasAny (line : String) (toks : List String) : Bool :=
   toks.any (ccHasSubstr line)
+
+/-- Check whether `line` is an active (non-ignored, non-excluded) call site
+matching `spec.calleeTokens`. -/
+def ccIsCallsiteLine (spec : CallsiteGuardSpec) (line : String) : Bool :=
+  !ccIsIgnoredLine spec line &&
+  ccLineHasAny line spec.calleeTokens &&
+  !ccLineHasAny line spec.excludeLineTokens
+
+/-- Count active call sites matched by `spec` across `lines`. -/
+def countCallsiteGuardLines (spec : CallsiteGuardSpec) : List String → Nat
+  | [] => 0
+  | l :: ls =>
+      (if ccIsCallsiteLine spec l then 1 else 0) + countCallsiteGuardLines spec ls
+
+/-- Count active call sites matched by `spec` in full file text. -/
+def countCallsiteGuardMatches (spec : CallsiteGuardSpec) (content : String) : Nat :=
+  countCallsiteGuardLines spec (content.splitOn "\n")
 
 /-- Search up to `rem` lines starting from `rest` for any guard token, stopping
 early on a `scopeResetTokens` boundary (after the call line itself). -/
@@ -78,7 +126,7 @@ def evalCallsiteGuardLines (spec : CallsiteGuardSpec) :
   | _, [] => []
   | lineNo, l :: ls =>
       let rest := evalCallsiteGuardLines spec (lineNo + 1) ls
-      if ccIsCommentLine l spec.commentPrefixes then
+      if ccIsIgnoredLine spec l then
         rest
       else if ccLineHasAny l spec.calleeTokens && !ccLineHasAny l spec.excludeLineTokens then
         let guardedHere := ccLineHasAny l spec.guardTokens
@@ -90,10 +138,18 @@ def evalCallsiteGuardLines (spec : CallsiteGuardSpec) :
       else
         rest
 
-/-- Evaluate `CallsiteGuardSpec` on full file text. -/
+/-- Evaluate `CallsiteGuardSpec` on full file text, failing closed both on
+unguarded call sites and on vacuous scans matching fewer than
+`spec.minMatchedCallsites` active call sites. -/
 def evalCallsiteGuardOnText (spec : CallsiteGuardSpec) (content : String) :
     List (Nat × String) :=
-  evalCallsiteGuardLines spec 1 (content.splitOn "\n")
+  let lines := content.splitOn "\n"
+  let matched := countCallsiteGuardLines spec lines
+  let unguarded := evalCallsiteGuardLines spec 1 lines
+  if matched < spec.minMatchedCallsites then
+    (0, s!"vacuous callsite guard: matched {matched} callsite(s), required >= {spec.minMatchedCallsites} for {spec.calleeTokens}") :: unguarded
+  else
+    unguarded
 
 /-! ## 3. Assume-Guarantee Cross-Layer Contract Closure -/
 
@@ -220,13 +276,29 @@ def parseCallsiteGuardSpecE (j : Lean.Json) (ctx : String) : Except String Calls
   let excludes ← ccOptStrListE j "excludeLineTokens" [] ctx
   let resets ← ccOptStrListE j "scopeResetTokens" [] ctx
   let comments ← ccOptStrListE j "commentPrefixes" ["//", "/*", "*", ";", "--", "#"] ctx
+  let minMatched ←
+    match j.getObjVal? "minMatchedCallsites" with
+    | .error _ => pure 1
+    | .ok v =>
+        match v.getNat? with
+        | .ok n => pure n
+        | .error _ => throw s!"{ctx}.minMatchedCallsites: expected non-negative integer"
+  let allowCpp ←
+    match j.getObjVal? "allowCppDirectives" with
+    | .error _ => pure true
+    | .ok v =>
+        match v.getBool? with
+        | .ok b => pure b
+        | .error _ => throw s!"{ctx}.allowCppDirectives: expected boolean"
   pure
     { calleeTokens := callees
       guardTokens := guards
       windowLines := windowLines
       excludeLineTokens := excludes
       scopeResetTokens := resets
-      commentPrefixes := comments }
+      commentPrefixes := comments
+      minMatchedCallsites := minMatched
+      allowCppDirectives := allowCpp }
 
 /-- Decode one `ContractNodeSpec` from JSON. -/
 def parseContractNodeSpecE (j : Lean.Json) (ctx : String) : Except String ContractNodeSpec := do
@@ -409,8 +481,33 @@ theorem callsiteGuard_rejects_unguarded_call
     (hNoHere : ccLineHasAny l spec.guardTokens = false)
     (hNoAfter : ccWindowHasGuard spec.guardTokens spec.scopeResetTokens spec.windowLines ls = false) :
     (evalCallsiteGuardLines spec lineNo (l :: ls)).isEmpty = false := by
+  have hNotIgnored : ccIsIgnoredLine spec l = false := by
+    unfold ccIsIgnoredLine
+    split <;> simp [hNotComment]
   unfold evalCallsiteGuardLines
-  simp [hNotComment, hCallee, hNotExcl, hNoHere, hNoAfter]
+  simp [hNotIgnored, hCallee, hNotExcl, hNoHere, hNoAfter]
+
+/-- **Theorem 5b (Non-Vacuous Call-Site Guard Soundness)**:
+Any `CallsiteGuardSpec` matching fewer than `spec.minMatchedCallsites` active
+call sites in `content` MUST emit a blocking violation (eliminating silent
+zero-match vacuity when callees are renamed or removed). -/
+theorem callsiteGuard_rejects_below_min_matches
+    (spec : CallsiteGuardSpec) (content : String)
+    (hLow : countCallsiteGuardMatches spec content < spec.minMatchedCallsites) :
+    (evalCallsiteGuardOnText spec content).isEmpty = false := by
+  unfold evalCallsiteGuardOnText
+  unfold countCallsiteGuardMatches at hLow
+  simp [hLow]
+
+/-- **Theorem 5c (C Preprocessor Directive Preservation)**:
+When `spec.allowCppDirectives = true`, C preprocessor directives (`#if`, `#else`,
+`#endif`, `#define`, etc.) are never ignored as `#`-prefixed comments. -/
+theorem callsiteGuard_preserves_cpp_directives
+    (spec : CallsiteGuardSpec) (line : String)
+    (hAllow : spec.allowCppDirectives = true)
+    (hCpp : ccIsCppDirective line = true) :
+    ccIsIgnoredLine spec line = false := by
+  simp [ccIsIgnoredLine, hAllow, hCpp]
 
 /-- **Theorem 6 (Prose-Assumption Scanner Soundness)**:
 Any line containing a forbidden prose-assumption pattern (case-insensitive)

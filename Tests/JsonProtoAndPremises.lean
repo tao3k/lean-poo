@@ -242,8 +242,22 @@ private def sampleUnifiedSuiteJson : String :=
       suffixes := [".c"], tier := .blocking, kind := .callsiteMustGuard spec }
   let okSrc := "Device *device_borrow(int x);\nvoid f() {\n  d = device_borrow(x);\n  if (d == NULL) return;\n  use(d);\n}\n"
   let badSrc := "void g() {\n  d = device_borrow(x);\n  use(d);\n  return;\n}\n"
+  let renamedSrc := "void h() {\n  d = device_borrow_v2(x);\n  return;\n}\n"
   (evalPremiseRuleOnFiles rule [("lib/ok.c", okSrc)]).passed &&
-  !(evalPremiseRuleOnFiles rule [("lib/bad.c", badSrc)]).passed
+  !(evalPremiseRuleOnFiles rule [("lib/bad.c", badSrc)]).passed &&
+  !(evalPremiseRuleOnFiles rule [("lib/renamed.c", renamedSrc)]).passed &&
+  (evalPremiseRuleOnFiles rule [("lib/unrelated.c", "int x = 1;\n"), ("lib/ok.c", okSrc)]).passed
+
+-- 10b. `CallsiteGuardSpec` preserves C preprocessor `#if`/`#ifdef` directives even with `"#"` in default `commentPrefixes`
+#guard
+  let cppSpec : CallsiteGuardSpec :=
+    { calleeTokens := ["#if defined(___GENERATIONAL_GC)"]
+      guardTokens := ["___GENERATIONAL_GC"]
+      windowLines := 2 }
+  let cppOk := "#if defined(___GENERATIONAL_GC) && ___GENERATIONAL_GC\nint gen = 1;\n#endif\n"
+  let cppMissing := "# Note: comment about ___GENERATIONAL_GC\nint gen = 0;\n"
+  (evalCallsiteGuardOnText cppSpec cppOk).isEmpty &&
+  !(evalCallsiteGuardOnText cppSpec cppMissing).isEmpty
 
 -- 11. `assumeGuaranteeClosure` enforces DAG closure, rejects dangling assumptions, self-discharge, rank cycles, & prose premises
 #guard
