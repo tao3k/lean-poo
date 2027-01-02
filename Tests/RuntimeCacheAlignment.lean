@@ -163,6 +163,19 @@ open LeanPoo.Proof.Gerbil.RuntimeCacheAlignment
   (projectSumRow [⟨"Circle", [⟨"radius", "Integer", false⟩], true⟩,
                   ⟨"Origin", [], true⟩]).map Prod.fst == ["Circle", "Origin"]
 
+-- 9g. LTUO Ch. 9 method combinations, monadic effective methods, and prepared combiner cache
+#guard
+  let cs : List (StdContrib Nat) :=
+    [⟨.around, 1⟩, ⟨.before, 2⟩, ⟨.primary, 3⟩, ⟨.after, 4⟩, ⟨.after, 5⟩]
+  partitionStandard cs == ([1], [2], [3], [5, 4]) &&
+  flattenReversedChunks ([[1, 2], [3], [4, 5]] : List (List Nat)).reverse == [1, 2, 3, 4, 5] &&
+  runSimpleValues productReducer .mostSpecificFirst [2, 3, 4] == 24 &&
+  runSimpleValues (prognReducer Nat) .mostSpecificFirst [10, 20, 30] == some 30 &&
+  runSimpleValues (prognReducer Nat) .mostSpecificLast [10, 20, 30] == some 10 &&
+  runSimpleWithIdentityOne productReducer true .mostSpecificFirst [7] == 7 &&
+  shapeEqual [[1, 2], [3]] [[1, 2], [3]] == true &&
+  shapeEqual [[1, 2], [3]] [[1, 2], [4]] == false
+
 -- 10. Axiom hygiene audit (0 sorryAx, 0 native_decide)
 #print axioms prepareSlotPopulationRoots_mem_iff
 #print axioms prepareSlotPopulationRoots_skips_stale
@@ -232,5 +245,18 @@ open LeanPoo.Proof.Gerbil.RuntimeCacheAlignment
 #print axioms skewLens_compose_id
 #print axioms matchSum_exhaustive_covers_all
 #print axioms sumRowProjection_preserves_variants
+#print axioms partitionStandard_eq_four_passes
+#print axioms emptyLayerStandard_eq_full
+#print axioms linearAppendPolicy_eq_flatten
+#print axioms productPolicy_eq_foldl
+#print axioms prognPolicy_eq_getLast
+#print axioms simpleOrder_mostSpecificLast_eq_reverse
+#print axioms simpleIdentityOneArg_single_eq_direct
+#print axioms qualifiedPartition_firstMatch_sound
+#print axioms monadicEffective_option_shortCircuits_before
+#print axioms monadicEffective_option_shortCircuits_primary
+#print axioms monadicEffective_state_preserves_order
+#print axioms preparedCombinerCache_hit_sound
+#print axioms shapeEqual_iff_eq
 
 end Tests.RuntimeCacheAlignment

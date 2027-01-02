@@ -6,12 +6,13 @@ import LeanPoo.Proof.Gerbil.RuntimeCacheAlignment.SlotAndLayout
 import LeanPoo.Proof.Gerbil.RuntimeCacheAlignment.IteratorsAndGraph
 import LeanPoo.Proof.Gerbil.RuntimeCacheAlignment.TemplatesAndRuntime
 import LeanPoo.Proof.Gerbil.RuntimeCacheAlignment.StagedTypesAndOptics
+import LeanPoo.Proof.Gerbil.RuntimeCacheAlignment.MethodCombinationAlignment
 
 /-!
 Kernel-verified runtime cache, layout guard, dispatch, template, staged type,
-and optics alignment models for `gerbil-poo`.
+optics, and method-combination alignment models for `gerbil-poo`.
 
-Organized into four focused submodules (every module < 500 lines, `0 sorryAx`,
+Organized into five focused submodules (every module < 500 lines, `0 sorryAx`,
 `0 native_decide`):
 - `SlotAndLayout`: slot cache-miss revocation, detached layout & weak-values
   sentinel guards, CLOS pure dispatch cache, and O(1) recursive active-set parity.
@@ -23,4 +24,9 @@ Organized into four focused submodules (every module < 500 lines, `0 sorryAx`,
   zero-copy validation, `defrecord` contract projection, `struct-copy` lens laws,
   `Prism` laws, LTUO Ch. 9 `SkewLens` category laws, exhaustive `match-sum`, and
   canonical row/sum projections.
+- `MethodCombinationAlignment`: single-pass standard qualifier partitioning,
+  empty-layer core specialization, O(n) linear `append-policy`, `product`/`progn`/
+  `most-specific-last`/`identity-with-one-argument?`, first-match multi-group
+  partitioning, pure monadic (`Option`/`StateM`) effective methods, revision-verified
+  weak-keyed prepared combiner soundness, and `shape-equal?` decidability.
 -/
