@@ -120,6 +120,9 @@ char *leanpoo_cabi_evolution_reconcile_checkpoints(const char *req_json);
 char *leanpoo_cabi_evolution_evaluate_release_gate(const char *req_json);
 char *leanpoo_cabi_evolution_reconcile_and_gate(const char *req_json);
 
+/* Declarative, Functional Capability Gate (`LeanPoo.Verification.CapabilityGate`). */
+char *leanpoo_cabi_capability_evaluate_gate(const char *req_json);
+
 #ifdef __cplusplus
 }
 #endif

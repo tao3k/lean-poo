@@ -844,6 +844,78 @@ try {
   assert.equal(atomicGate.verdict.schema, "leanpoo.release-verdict.v1");
   assert.equal(atomicGate.checkpoint.schema, "leanpoo.evolution-checkpoint.v1");
 
+  // 26th export: Declarative CapabilityGate (Layer-1 Lean base + Layer-2 JSON extension)
+  const kontExt = {
+    "requiredSlots+": ["kont"],
+    slotSpecs: {
+      kont: {
+        whenToUse: "Enable when evolving C4 prototypes or reconciling multi-branch reasoning lineage.",
+        mandatoryTriggers: ["adaptive-overlay", "multi-generation-lineage"],
+        requiredObligations: ["kernelDigest", "baseC4Prototype", "releaseGatePolicy"],
+        entrypoints: ["LeanPoo.Evolution.ReasoningProtocol", "leanpoo_cabi_evolution_evaluate_release_gate"],
+        minimalTemplate: "{\"mode\":\"enabled\",\"rationale\":\"...\",\"targetHazards\":[\"...\"],\"providedObligations\":[\"kernelDigest\",\"baseC4Prototype\",\"releaseGatePolicy\"]}",
+        hardChecksEnforced: ["no-bare-boolean-escape", "c4-sealed-non-weakening"],
+      },
+    },
+  };
+  // Bare boolean escape rejected fail-closed
+  const cgBare = ffi.capabilityEvaluateGate({
+    extensions: [kontExt],
+    observedTriggers: ["adaptive-overlay"],
+    decisions: { kont: false },
+  });
+  assert.equal(cgBare.ok, false);
+  // Triggered escape rejected with concise guide
+  const cgEscape = ffi.capabilityEvaluateGate({
+    extensions: [kontExt],
+    observedTriggers: ["adaptive-overlay"],
+    decisions: {
+      kont: {
+        mode: "disabled",
+        rationale: "Claiming we can skip KONT even though adaptive overlays are present.",
+        basis: { kind: "pure-stateless", evidence: "Not actually stateless in this target." },
+      },
+    },
+  });
+  assert.equal(cgEscape.ok, true);
+  assert.equal(cgEscape.admitted, false);
+  assert.equal(cgEscape.verdict.verdicts[0].status, "rejected-trigger-escape");
+  assert.ok(cgEscape.verdict.verdicts[0].guide.entrypoints.length >= 2);
+  // Enabled with missing obligations emits exact missing list + guide
+  const cgMissing = ffi.capabilityEvaluateGate({
+    extensions: [kontExt],
+    observedTriggers: ["adaptive-overlay"],
+    decisions: {
+      kont: {
+        mode: "enabled",
+        rationale: "Need KONT reasoning evolution for adaptive C4 overlay hardening.",
+        targetHazards: ["floor-weakening"],
+        providedObligations: ["kernelDigest"],
+      },
+    },
+  });
+  assert.equal(cgMissing.ok, true);
+  assert.equal(cgMissing.admitted, false);
+  assert.equal(cgMissing.verdict.verdicts[0].status, "rejected-unmet-obligations");
+  assert.deepEqual(cgMissing.verdict.verdicts[0].missingObligations, ["baseC4Prototype", "releaseGatePolicy"]);
+  // Enabled with all obligations passes cleanly with guide=null
+  const cgPass = ffi.capabilityEvaluateGate({
+    extensions: [kontExt],
+    observedTriggers: ["adaptive-overlay"],
+    decisions: {
+      kont: {
+        mode: "enabled",
+        rationale: "Need KONT reasoning evolution for adaptive C4 overlay hardening.",
+        targetHazards: ["floor-weakening"],
+        providedObligations: ["kernelDigest", "baseC4Prototype", "releaseGatePolicy"],
+      },
+    },
+  });
+  assert.equal(cgPass.ok, true);
+  assert.equal(cgPass.admitted, true);
+  assert.equal(cgPass.verdict.verdicts[0].status, "admitted-enabled");
+  assert.equal(cgPass.verdict.verdicts[0].guide, null);
+
   console.log("BUN_FFI_EVOLUTION_CABI_OK");
 } finally {
   ffi.close();

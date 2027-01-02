@@ -504,6 +504,7 @@ import LeanPoo.Verification.LockOrderModel
 import LeanPoo.Verification.ContractClosureModel
 import LeanPoo.Verification.RefinementPremisesModel
 import LeanPoo.Verification.RefinementPremises
+import LeanPoo.Verification.CapabilityGate
 import LeanPoo.Business.Interface
 import LeanPoo.Business.Combinators
 import LeanPoo.Business.Projection
@@ -560,6 +561,7 @@ import LeanPoo.Challenge.Oracle
 import LeanPoo.FFI.BitmaskInvalidation
 import LeanPoo.FFI.QuintExports
 import LeanPoo.FFI.BusinessExports
+import LeanPoo.FFI.CapabilityGateExports
 import LeanPoo.FFI.EvolutionExports
 import LeanPoo.FFI.EvolutionCheckpointExports
 import LeanPoo.FFI.Exports

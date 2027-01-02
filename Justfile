@@ -114,6 +114,7 @@ check-business:
         Tests.EvolutionCheckpoint \
         Tests.EvolutionReconciliation \
         Tests.EvolutionReleaseGate \
+        Tests.CapabilityGate \
         Tests.ChallengeReplay \
         Tests.ChallengeJsonHyperReplay \
         Tests.ChallengeSurfaceAndJson
