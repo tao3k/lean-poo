@@ -129,6 +129,9 @@ char *leanpoo_cabi_spec_evaluate_soundness(const char *req_json);
 /* Declarative POO Mixin Composition & Slot Reasoning (`LeanPoo.Verification.PrototypeMixin`). */
 char *leanpoo_cabi_mixin_compose_and_evaluate(const char *req_json);
 
+/* Slot-Guided Monotonic Mixin Evolution (`LeanPoo.Evolution.MixinEvolution`). */
+char *leanpoo_cabi_evolution_step_guided_mixin(const char *req_json);
+
 #ifdef __cplusplus
 }
 #endif

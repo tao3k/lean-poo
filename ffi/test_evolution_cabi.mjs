@@ -1069,6 +1069,53 @@ try {
   assert.deepEqual(pmPass.verdict.adoptedMixins, ["mixin-non-interference"]);
   assert.deepEqual(pmPass.verdict.deferredMixins, ["mixin-state-migration"]);
 
+  // 29th export: Slot-Guided Monotonic Mixin Evolution (PrototypeMixin + SpecSoundness + Monotonic Retention)
+  const geSoundOk = {
+    targetId: "demo-guided",
+    premiseWitnessCount: 2,
+    uninhabitedPremises: [],
+    mutantRefutationCount: 2,
+    hostDifferentialMismatches: 0,
+    providedWitnessClasses: [],
+  };
+  const geStep1 = ffi.evolutionStepGuidedMixin({
+    prior: { generation: 0, inheritedBases: [], adoptedMixins: [] },
+    baseCatalog: [pmBaseA],
+    mixinCatalog: [pmMixinNi, pmMixinMig],
+    proposal: {
+      projectId: "demo-guided",
+      selectedBases: ["base-concurrency"],
+      observedTriggers: ["multi-principal-state"],
+      mixinDecisions: {
+        "mixin-non-interference": {
+          mode: "adopted",
+          reasoning: "Multi-tenant cache requires strict cross-principal isolation.",
+          boundSlots: { lowEquivalence: "tenantIdEq", isolationTheorem: "tenant_ni_theorem" },
+        },
+      },
+      soundnessClaim: geSoundOk,
+    },
+  });
+  assert.equal(geStep1.ok, true);
+  assert.equal(geStep1.committed, true);
+  assert.equal(geStep1.nextState.generation, 1);
+  // Attempting to drop adopted mixin in gen 2 fails closed with rejected-mixin-drop
+  const geDropMixin = ffi.evolutionStepGuidedMixin({
+    prior: geStep1.nextState,
+    baseCatalog: [pmBaseA],
+    mixinCatalog: [pmMixinNi, pmMixinMig],
+    proposal: {
+      projectId: "demo-guided",
+      selectedBases: ["base-concurrency"],
+      observedTriggers: [],
+      mixinDecisions: {},
+      soundnessClaim: geSoundOk,
+    },
+  });
+  assert.equal(geDropMixin.ok, true);
+  assert.equal(geDropMixin.committed, false);
+  assert.equal(geDropMixin.verdict.status, "rejected-mixin-drop");
+
   console.log("BUN_FFI_EVOLUTION_CABI_OK");
 } finally {
   ffi.close();

@@ -119,6 +119,7 @@ check-business:
         Tests.CapabilityGate \
         Tests.SpecSoundness \
         Tests.PrototypeMixin \
+        Tests.MixinEvolution \
         Tests.ChallengeReplay \
         Tests.ChallengeJsonFieldDiscipline \
         Tests.ChallengeJsonHyperReplay \
