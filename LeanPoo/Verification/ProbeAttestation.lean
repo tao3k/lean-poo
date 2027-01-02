@@ -181,6 +181,9 @@ theorem decodeProbeFields_kind_roundtrip (k : AdversarialProbeKind) (idStr : Str
 
 /-! ## 3. Pure Domain Proof-Binding Lexer, Parser & Coverage Auditor -/
 
+set_option genSizeOf false
+set_option genInjectivity false
+
 /-- Kind of direct real-code binding declaration found inside a domain Lean file. -/
 inductive DomainBindingKind where
   | codeContract
@@ -195,7 +198,7 @@ structure DomainProofBinding where
   entryRef : String
   entryBaseIdent : String
   hasTheoremWitness : Bool := false
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 private inductive BindTok where
   | word (val : String)
@@ -321,7 +324,7 @@ inductive ProofBindingAuditIssue where
   | unboundSuiteTarget (targetName expectedEntryIdent : String)
   | danglingDomainBinding (filePath declName entryRef : String)
   | missingTheoremWitness (filePath declName entryRef : String)
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- Expected `<ident>Entry` symbol emitted by `ReceiptBridge` for `targetName`. -/
 def expectedEntryIdentForTarget (targetName : String) : String :=

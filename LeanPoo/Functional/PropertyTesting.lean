@@ -4,6 +4,8 @@ import Std
 only a smaller valid counterexample; it does not prove a sampled property universal,
 PRNG quality, host callback termination, or global minimality. -/
 namespace LeanPoo.Functional.PropertyTesting
+set_option genSizeOf false
+set_option genInjectivity false
 
 /-- One shrink attempt records its candidate even if it is refused. -/
 def admissible (valid fails : Value → Bool) (measure : Value → Nat) (best candidate : Value) : Bool :=

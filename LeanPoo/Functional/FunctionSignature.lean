@@ -5,6 +5,7 @@ import LeanPoo.Functional.RowTypes
 /-! Finite declarative call signatures. These laws describe supplied arguments and
 ordered dispatch; host default evaluation and Gerbil procedure arity remain premises. -/
 namespace LeanPoo.Functional.FunctionSignature
+set_option genSizeOf false
 
 /-- Required and optional positions, rest permission, and declared/required keys. -/
 structure Signature (Key : Type) where

@@ -28,6 +28,9 @@ open Lean (Json)
 open LeanPoo.Business
 open LeanPoo.Verification
 
+set_option genSizeOf false
+set_option genInjectivity false
+
 /-! ## 1. Cross-Pool Conservation / Non-Double-Counting Challenge -/
 
 /-- Decidable probe checking that perturbing external Pool B occupancy by
@@ -39,7 +42,7 @@ structure PoolIsolationSample where
   poolADemandPerturbed : Int
   freeHeadroomBase : Int
   freeHeadroomPerturbed : Int
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- A single sample passes iff Pool A demand and free headroom are invariant
 under the Pool B perturbation and free headroom remains non-negative. -/
@@ -136,7 +139,7 @@ def crossPoolConservation {Target : Type} (stageName : String)
 structure GateWitness where
   label : String
   actualEscalate : Bool
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- Complete dual-sided challenge bundle for an escalation / GC-mode gate:
 - `steadyWitnesses`: MUST all evaluate to `false` (no pause/escalation storm).
@@ -149,7 +152,7 @@ structure DualSidedGateBundle where
   criticalWitnesses : List GateWitness
   stormMutantKilled : Bool
   leakMutantKilled : Bool
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- Fail-closed evaluator enforcing dual-sided non-vacuity, anti-storm,
 anti-leak, and two-sided mutant coverage. -/
@@ -293,7 +296,7 @@ structure ParametricScaleSample where
   implMatchesLow : Bool
   implMatchesHigh : Bool
   implVariesWithCfg : Bool
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- A parametric scale sample passes iff safety invariants hold at both scales,
 the implementation matches the spec at both scales, and whenever the spec
@@ -308,7 +311,7 @@ structure ParametricScaleBundle where
   suiteName : String
   samples : List ParametricScaleSample
   hardcodeMutantKilled : Bool
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- Fail-closed evaluator for parametric-scale anti-hardcoding sweeps:
 - Empty samples → `.vacuous`
@@ -390,7 +393,7 @@ structure FailClosedFaultSample where
   label : String
   isFault : Bool
   returnedError : Bool
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- A fault sample must fail closed (`returnedError = true`); a nominal sample
 must succeed (`returnedError = false`). -/
@@ -404,7 +407,7 @@ structure FailClosedFaultBundle where
   suiteName : String
   samples : List FailClosedFaultSample
   silentFallbackMutantKilled : Bool
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- Fail-closed evaluator catching silent AI defensive fallbacks and vacuous
 reject-all stubs alike. -/
@@ -476,7 +479,7 @@ structure BehavioralFaultVector where
   label : String
   returnedError : Bool
   stateUnchanged : Bool
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 def BehavioralFaultVector.passes (v : BehavioralFaultVector) : Bool :=
   v.returnedError && v.stateUnchanged
@@ -488,7 +491,7 @@ structure BehavioralNominalVector where
   returnedError : Bool
   outputMatchesSpec : Bool
   invariantPreserved : Bool
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 def BehavioralNominalVector.passes (v : BehavioralNominalVector) : Bool :=
   !v.returnedError && v.outputMatchesSpec && v.invariantPreserved
@@ -509,7 +512,7 @@ structure BehavioralContractBundle where
   hardcodeMutantKilled : Bool
   silentFallbackMutantKilled : Bool
   partialMutationMutantKilled : Bool
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- Fail-closed evaluator for syntax-independent behavioral contracts. -/
 def evalBehavioralContract (b : BehavioralContractBundle) : Verdict :=

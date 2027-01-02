@@ -41,6 +41,9 @@ open LeanPoo.Verification
 open LeanPoo.Quint
 open LeanPoo.Quint.Bridge
 
+set_option genSizeOf false
+set_option genInjectivity false
+
 /-! ## 1. Cross-Subsystem Concurrent Interference Matrix Challenge -/
 
 /-- Decidable host-bound interference matrix bundle combining an algebraic
@@ -114,7 +117,7 @@ structure OwnershipSourceProbe where
   forbiddenLineTokens : List String
   allowLineExceptions : List String := []
   requireAnchorMatch : Bool := true
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- Load a real host source file from disk into an `OwnershipSourceProbe`. -/
 def OwnershipSourceProbe.ofFileIO
@@ -172,7 +175,7 @@ structure OwnershipAuditBundle where
   discipline : OwnershipDiscipline
   sites : List ResourceAccessSite := []
   sourceProbes : List OwnershipSourceProbe := []
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- Fail-closed evaluator for `OwnershipAuditBundle`:
 - Empty sites & empty sourceProbes → `.vacuous`;
@@ -305,7 +308,7 @@ structure ParetoSample where
   maxThroughputRegressionPct : Nat := 10
   maxPauseRegressionPct : Nat := 25
   maxRssRegressionPct : Nat := 15
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- Decidable check that `s.observed` satisfies `s.budget` and (when `baseline?`
 is provided) does not regress past the declared percentage tolerances. -/

@@ -44,6 +44,9 @@ open LeanPoo.Object.MOP
 open LeanPoo.Object.MethodCombination
 open LeanPoo.Quint
 
+set_option genSizeOf false
+set_option genInjectivity false
+
 /-! ## 1. Field & Resource Ownership Discipline -/
 
 /-- Access-discipline classification for a shared runtime or service resource. -/
@@ -77,7 +80,7 @@ structure ResourceAccessSite where
   isOwnerThread : Bool
   usesAtomic : Bool
   heldLocks : List String := []
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- Decidable admissibility predicate for a single access site under its
 resource's declared `ResourceAccessClass`.
@@ -111,7 +114,7 @@ def ResourceAccessClass.admitsSite (cls : ResourceAccessClass)
 structure OwnershipDiscipline where
   name : String
   rules : List (String × ResourceAccessClass)
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- Look up the declared access class for `resource`. -/
 def OwnershipDiscipline.classOf? (d : OwnershipDiscipline) (resource : String) :
@@ -240,7 +243,7 @@ structure ConcurrentOp where
   phases : List String
   reads : List String
   writes : List String
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- Explicit synchronization protocol covering a concurrent conflict between
 `opA` and `opB` on `resource` during `phase`. -/
@@ -250,7 +253,7 @@ structure SyncRule where
   resource : String
   phase : String
   protocol : String
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- One concrete unsynchronized concurrent conflict witness. -/
 structure InterferenceConflict where
@@ -258,7 +261,7 @@ structure InterferenceConflict where
   opB : String
   resource : String
   phase : String
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- Cross-subsystem concurrent interference matrix `(OpA × OpB × Resource × Phase)`. -/
 structure InterferenceMatrix where
@@ -267,7 +270,7 @@ structure InterferenceMatrix where
   resources : List String
   phases : List String
   syncRules : List SyncRule
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- True iff `a` and `b` can both execute in `ph` and access `r` with at least
 one writer (RW, WR, or WW hazard). -/
@@ -575,7 +578,7 @@ structure IntervalPartition where
   totalLen : Nat
   actorAEnd : Nat
   actorBStart : Nat
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- Compute the lowest uncovered index in `[0, p.totalLen)` if a coverage gap
 exists (`actorAEnd < min totalLen actorBStart`). -/
@@ -688,7 +691,7 @@ structure ParetoPoint where
   gcStormCount : Nat
   majorGcCount : Nat
   minorGcCount : Nat
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- Multi-objective SLA envelope bounding throughput floor, pause-latency
 ceilings, peak RSS budget, and GC storm tolerance. -/
@@ -699,7 +702,7 @@ structure ParetoBudget where
   maxPeakRssKiB : Nat
   maxGcStormCount : Nat
   maxMajorGcCount : Nat
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- Weak Pareto dominance: `a` dominates `b` iff `a` is at least as fast in
 throughput and at most as costly in p50/p95/p99/max pause, peak RSS, and storms. -/
