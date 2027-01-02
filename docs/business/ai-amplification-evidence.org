@@ -45,6 +45,7 @@ zero need to cap or censor the agent's search creativity.
 | 5 | =assumption-stress= | Fragile designs collapsing into safety exploits when environmental assumptions are dropped without fail-closed guards | =assumptionStress_ofCheckedDrop_disproves_dropped_safety=, =assumptionStressStage_rejects_collapse= | =leanpoo.assumption-collapse.v1= |
 | 6 | =interleaving-schedule= | Adversarial action reordering / MEV & concurrency order-dependence divergences | =verifyInterleavingDivergence_disproves_commutativity=, =searchInterleavingDivergence_sound= | =leanpoo.interleaving.v1= |
 | 7 | =state-migration= | Cross-version state migration breakages, privilege resurrection, and invariant drift across schema evolution | =verifyMigrationBreakage_disproves_preservation=, =searchMigrationBreakage_sound= | =leanpoo.migration-breakage.v1= |
+| 8 | =isomorphic-perturbation= | Reward-hacking shortcuts, hardcoded constants/thresholds, representation-dependent spec drift, and silent-fork defensive fallbacks | =verifyIsomorphicBreakage_disproves_equivariance=, =searchIsomorphicBreakage_sound=, =isomorphicPerturbationStage_rejects_breakage= | =leanpoo.isomorphic-perturbation.v1= |
 
 ** Anti-Translator & Anti-Reward-Hacking Impossibility
 

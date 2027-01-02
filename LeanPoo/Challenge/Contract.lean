@@ -655,4 +655,96 @@ def StateMigrationProbe.ofMigration {SO SN : Type} [DecidableEq SN]
     search := (searchMigrationBreakage invOld migrate invNew oldStates).map
       (·.toJson encodeOld encodeNew) }
 
+/-- Concrete counterexample witness exposing an isomorphic-perturbation
+breakage (hardcoding, reward-hacking shortcut, representation-dependent spec
+drift, or silent-fork defensive fallback): `valid input = true`,
+`perturbedInput = isoIn input`, `baseOut = impl input`,
+`perturbedOut = impl perturbedInput`, yet
+`outEq perturbedOut (isoOut baseOut) = false`. -/
+structure IsomorphicWitness (I O : Type) where
+  input : I
+  perturbedInput : I
+  baseOut : O
+  perturbedOut : O
+  deriving DecidableEq, Repr
+
+/-- Decidable kernel checker for an `IsomorphicWitness`. -/
+def verifyIsomorphicBreakage {I O : Type} [DecidableEq I] [DecidableEq O]
+    (valid : I → Bool) (impl : I → O)
+    (isoIn : I → I) (isoOut : O → O) (outEq : O → O → Bool)
+    (w : IsomorphicWitness I O) : Bool :=
+  valid w.input &&
+  (w.perturbedInput == isoIn w.input) &&
+  (w.baseOut == impl w.input) &&
+  (w.perturbedOut == impl w.perturbedInput) &&
+  !outEq w.perturbedOut (isoOut w.baseOut)
+
+/-- **Kernel Soundness of Isomorphic-Perturbation Refutation**: any witness
+passing `verifyIsomorphicBreakage` constructively disproves semantic
+equivariance `∀ x, valid x = true → outEq (impl (isoIn x)) (isoOut (impl x)) = true`. -/
+theorem verifyIsomorphicBreakage_disproves_equivariance {I O : Type}
+    [DecidableEq I] [DecidableEq O]
+    (valid : I → Bool) (impl : I → O)
+    (isoIn : I → I) (isoOut : O → O) (outEq : O → O → Bool)
+    (w : IsomorphicWitness I O)
+    (hOk : verifyIsomorphicBreakage valid impl isoIn isoOut outEq w = true) :
+    ¬ (∀ x, valid x = true → outEq (impl (isoIn x)) (isoOut (impl x)) = true) := by
+  unfold verifyIsomorphicBreakage at hOk
+  simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at hOk
+  rcases hOk with ⟨⟨⟨⟨hVal, hIn⟩, hBase⟩, hPert⟩, hBad⟩
+  intro hEqv
+  have hGood := hEqv w.input hVal
+  rw [hPert, hIn, hBase, hGood] at hBad
+  cases hBad
+
+/-- Finite search over valid inputs returning the first isomorphic-perturbation
+breakage witness. -/
+def searchIsomorphicBreakage {I O : Type} [DecidableEq I] [DecidableEq O]
+    (valid : I → Bool) (impl : I → O)
+    (isoIn : I → I) (isoOut : O → O) (outEq : O → O → Bool)
+    (inputs : List I) : Option (IsomorphicWitness I O) :=
+  inputs.findSome? fun x =>
+    let px := isoIn x
+    let w : IsomorphicWitness I O :=
+      { input := x, perturbedInput := px, baseOut := impl x, perturbedOut := impl px }
+    if verifyIsomorphicBreakage valid impl isoIn isoOut outEq w then some w else none
+
+theorem searchIsomorphicBreakage_sound {I O : Type} [DecidableEq I] [DecidableEq O]
+    (valid : I → Bool) (impl : I → O)
+    (isoIn : I → I) (isoOut : O → O) (outEq : O → O → Bool)
+    (inputs : List I) (w : IsomorphicWitness I O)
+    (hFound : searchIsomorphicBreakage valid impl isoIn isoOut outEq inputs = some w) :
+    verifyIsomorphicBreakage valid impl isoIn isoOut outEq w = true := by
+  unfold searchIsomorphicBreakage at hFound
+  obtain ⟨x, _, hx⟩ := findSome?_some_contract _ inputs w hFound
+  dsimp only at hx
+  split at hx
+  · injection hx with hEq; subst hEq; assumption
+  · cases hx
+
+/-- Canonical `"leanpoo.isomorphic-perturbation.v1"` JSON payload for
+equivariance, hardcoding, and silent-fork breakages. -/
+def IsomorphicWitness.toJson {I O : Type}
+    (encodeIn : I → Json) (encodeOut : O → Json) (w : IsomorphicWitness I O) : Json :=
+  Json.mkObj
+    [ ("schema", .str "leanpoo.isomorphic-perturbation.v1"),
+      ("input", encodeIn w.input),
+      ("perturbedInput", encodeIn w.perturbedInput),
+      ("baseOut", encodeOut w.baseOut),
+      ("perturbedOut", encodeOut w.perturbedOut),
+      ("hint", .str "remove hardcoded constants, silent-fork fallbacks, or representation-dependent spec branches") ]
+
+/-- Type-erased isomorphic-perturbation probe carried by `Target.isomorphicProbes`. -/
+structure IsomorphicProbe where
+  label : String
+  search : Option Json
+
+def IsomorphicProbe.ofEquivariance {I O : Type} [DecidableEq I] [DecidableEq O]
+    (label : String) (valid : I → Bool) (impl : I → O)
+    (isoIn : I → I) (isoOut : O → O) (outEq : O → O → Bool)
+    (inputs : List I) (encodeIn : I → Json) (encodeOut : O → Json) : IsomorphicProbe :=
+  { label := label
+    search := (searchIsomorphicBreakage valid impl isoIn isoOut outEq inputs).map
+      (·.toJson encodeIn encodeOut) }
+
 end LeanPoo.Challenge

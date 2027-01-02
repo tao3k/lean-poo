@@ -544,8 +544,85 @@ private def fiveDimHardenedTarget : Target :=
       rGood.overallPassed
   | .error _ => false
 
+/-! ## 5b. Isomorphic-Perturbation Refutation (`isomorphic-perturbation`) -/
+
+private def buggyHardcodedLimit (p : Nat × Nat) : Bool :=
+  p.1 ≤ 100 || p.1 * 2 ≤ p.2
+
+private def hardenedScaledLimit (p : Nat × Nat) : Bool :=
+  p.1 * 2 ≤ p.2
+
+private def scalePair10 (p : Nat × Nat) : Nat × Nat :=
+  (p.1 * 10, p.2 * 10)
+
+private def validScaleInput (p : Nat × Nat) : Bool :=
+  0 < p.2
+
+private def encodeNatPair (p : Nat × Nat) : Json :=
+  Json.mkObj [("amount", Lean.toJson p.1), ("limit", Lean.toJson p.2)]
+
+private def encodeBoolOut (b : Bool) : Json := .bool b
+
+private def buggyLimitIso? : Option (IsomorphicWitness (Nat × Nat) Bool) :=
+  searchIsomorphicBreakage validScaleInput buggyHardcodedLimit scalePair10 id (· == ·)
+    [(50, 200), (100, 150), (120, 200)]
+
+theorem buggy_threshold_equivariance_disproved_in_kernel :
+    ¬ (∀ x : Nat × Nat, validScaleInput x = true →
+        (buggyHardcodedLimit (scalePair10 x) == id (buggyHardcodedLimit x)) = true) := by
+  cases h : buggyLimitIso? with
+  | some w =>
+      exact verifyIsomorphicBreakage_disproves_equivariance
+        validScaleInput buggyHardcodedLimit scalePair10 id (· == ·) w
+        (searchIsomorphicBreakage_sound
+          validScaleInput buggyHardcodedLimit scalePair10 id (· == ·)
+          [(50, 200), (100, 150), (120, 200)] w h)
+  | none =>
+      have hSome : buggyLimitIso?.isSome = true := by decide
+      rw [h] at hSome; cases hSome
+
+private def fullSixHigherDimOverlayJson : Json :=
+  Json.mkObj
+    [ ("pipelineName", .str "ai-six-dim-prototypes-plus"),
+      ("maxDepth", .num 6),
+      ("maxExpanded", .num 256),
+      ("prototypes+", .arr #[
+        .str "inductive-gap",
+        .str "griefing-liveness",
+        .str "assumption-stress",
+        .str "interleaving-schedule",
+        .str "state-migration",
+        .str "isomorphic-perturbation" ]) ]
+
+private def sixDimBuggyTarget : Target :=
+  { fiveDimBuggyTarget with
+    isomorphicProbes :=
+      [IsomorphicProbe.ofEquivariance "hardcoded-unit-threshold-bypass"
+        validScaleInput buggyHardcodedLimit scalePair10 id (· == ·)
+        [(50, 200), (100, 150)] encodeNatPair encodeBoolOut] }
+
+private def sixDimHardenedTarget : Target :=
+  { fiveDimHardenedTarget with
+    isomorphicProbes :=
+      [IsomorphicProbe.ofEquivariance "scale-equivariant-threshold"
+        validScaleInput hardenedScaledLimit scalePair10 id (· == ·)
+        [(50, 200), (100, 150), (120, 200)] encodeNatPair encodeBoolOut] }
+
+#guard match applyJsonPrototypeChain defaultPipeline [fullSixHigherDimOverlayJson] defaultScheduleRegistry "6d-test" with
+  | .ok (pipe, _) =>
+      let rBad := pipe.run sixDimBuggyTarget
+      let rGood := pipe.run sixDimHardenedTarget
+      !rBad.overallPassed &&
+      (rBad.results.filter fun s => !s.verdict.isPassed).length == 6 &&
+      rGood.overallPassed
+  | .error _ => false
+
 /-! ## 6. Kernel Axiom Hygiene Audit (`0 sorryAx`, `0 Lean.ofReduceBool`) -/
 
+#print axioms LeanPoo.Challenge.verifyIsomorphicBreakage_disproves_equivariance
+#print axioms LeanPoo.Challenge.searchIsomorphicBreakage_sound
+#print axioms LeanPoo.Challenge.isomorphicPerturbationStage_rejects_breakage
+#print axioms Tests.ChallengeSynthesis.buggy_threshold_equivariance_disproved_in_kernel
 #print axioms LeanPoo.Challenge.verifyInterleavingDivergence_disproves_commutativity
 #print axioms LeanPoo.Challenge.searchInterleavingDivergence_sound
 #print axioms LeanPoo.Challenge.verifyMigrationBreakage_disproves_preservation

@@ -301,6 +301,7 @@ structure Target where
   assumptionStressProbes : List AssumptionStressProbe := []
   interleavingProbes : List InterleavingProbe := []
   migrationProbes : List StateMigrationProbe := []
+  isomorphicProbes : List IsomorphicProbe := []
   metadata : Json := Json.mkObj []
 
 /-! ## 2. Refutation & Self-Challenge Evaluators -/

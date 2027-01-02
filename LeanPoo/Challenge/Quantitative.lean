@@ -726,4 +726,48 @@ def orderAndMigrationRegistry : List (String × Mixin Target) :=
   [ ("interleaving-schedule", interleavingSchedule),
     ("state-migration", stateMigration) ]
 
+/-- `isomorphic-perturbation` evaluator: detects hardcoding, reward-hacking
+shortcuts, representation-dependent spec drift, and silent-fork defensive
+fallbacks via kernel-checked semantic equivariance refutation. -/
+def evalIsomorphicPerturbation (_b : Budget) (target : Target) : Verdict :=
+  if target.isomorphicProbes.isEmpty then
+    .vacuous s!"target '{target.name}' has zero isomorphic-perturbation probes"
+  else
+    match target.isomorphicProbes.findSome? fun p =>
+        p.search.map fun witness => (p.label, witness) with
+    | some (lbl, witness) => .refuted s!"isomorphic-perturbation:{lbl}" witness
+    | none =>
+        .passed (Json.mkObj
+          [ ("isomorphicProbesChecked", Lean.toJson target.isomorphicProbes.length),
+            ("equivarianceBreakagesFound", Lean.toJson (0 : Nat)) ])
+
+def isomorphicPerturbationStage : Stage Target where
+  name := "isomorphic-perturbation"
+  category := "higher-dim-equivariance"
+  sealed := false
+  run := evalIsomorphicPerturbation
+
+def isomorphicPerturbation : Mixin Target := addStage isomorphicPerturbationStage
+
+theorem isomorphicPerturbationStage_rejects_breakage
+    (b : Budget) (target : Target) (p : IsomorphicProbe) (w : Json)
+    (hMem : p ∈ target.isomorphicProbes) (hHit : p.search = some w) :
+    (isomorphicPerturbationStage.run b target).isPassed = false := by
+  unfold isomorphicPerturbationStage evalIsomorphicPerturbation
+  dsimp only
+  cases hEmp : target.isomorphicProbes.isEmpty with
+  | true =>
+      have hNil : target.isomorphicProbes = [] := List.isEmpty_iff.mp hEmp
+      rw [hNil] at hMem; cases hMem
+  | false =>
+      obtain ⟨⟨lbl, j⟩, hF⟩ := findSome?_some_of_mem_quant
+        (fun q : IsomorphicProbe => q.search.map fun j => (q.label, j))
+        target.isomorphicProbes p (p.label, w) hMem (by simp [hHit])
+      rw [hF]; rfl
+
+/-- Open registry extension exposing `isomorphic-perturbation` for dynamic
+JSON-POO `"prototypes+"` scheduling. -/
+def equivarianceRegistry : List (String × Mixin Target) :=
+  [ ("isomorphic-perturbation", isomorphicPerturbation) ]
+
 end LeanPoo.Challenge
