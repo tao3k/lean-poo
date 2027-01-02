@@ -48,6 +48,10 @@
     `"leanpoo.reasoning-feedback.v1"`, `FeedbackCode`, `applyReasoningProposal`)
     with constructive transactional rollback and unconditional refinement
     theorems for external AI agentic labs, KONT, and AMRR runtimes.
+  - `LeanPoo.Evolution.Transaction`: open multi-proposal transactional batch
+    execution (`.atomic` rollback vs `.bestEffort` per-step ledger) and
+    deterministic trajectory replay certification (`"leanpoo.reasoning-batch.v1"`,
+    `applyProposalBatch`, `verifyTrajectoryReplayE`).
 -/
 
 import LeanPoo.Evolution.Ratchet
@@ -61,3 +65,4 @@ import LeanPoo.Evolution.VariantAlgebra
 import LeanPoo.Evolution.SweepAdmission
 import LeanPoo.Evolution.LineageAudit
 import LeanPoo.Evolution.ReasoningProtocol
+import LeanPoo.Evolution.Transaction

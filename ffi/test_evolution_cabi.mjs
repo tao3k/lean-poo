@@ -519,6 +519,118 @@ try {
   assert.equal(propSealAttack.feedback.registryDiff.refines, true);
   assert.deepEqual(propSealAttack.registry, propSealOk.registry);
 
+  // 7. Transaction: multi-proposal atomic commit, atomic rollback, and best-effort ledger over C11 FFI
+  const batchAtomicOk = ffi.evolutionApplyProposalBatch({
+    graph: propSealOk.graph,
+    registry: propSealOk.registry,
+    batch: {
+      schema: "leanpoo.reasoning-batch.v1",
+      sessionId: "bun-sess-atomic-ok",
+      mode: "atomic",
+      proposals: [
+        {
+          schema: "leanpoo.reasoning-proposal.v1",
+          reasoningTraceId: "trace-batch-1",
+          kind: "register-prototype",
+          name: "batch-proto-1",
+          prototype: { extends: "base-policy", maxDepth: 22 },
+          sealAfter: false,
+        },
+        {
+          schema: "leanpoo.reasoning-proposal.v1",
+          reasoningTraceId: "trace-batch-2",
+          kind: "seal-prototype",
+          name: "batch-proto-1",
+        },
+      ],
+    },
+  });
+  assert.equal(batchAtomicOk.ok, true);
+  assert.equal(batchAtomicOk.committed, true);
+  assert.equal(batchAtomicOk.appliedCount, 2);
+  assert.equal(batchAtomicOk.rejectedCount, 0);
+  assert.equal(batchAtomicOk.outcome.schema, "leanpoo.reasoning-batch-outcome.v1");
+  assert.equal(batchAtomicOk.outcome.registryDiff.refines, true);
+  assert.deepEqual(batchAtomicOk.outcome.registryDiff.newlySealedPrototypes, ["batch-proto-1"]);
+
+  // Atomic rollback: step 1 registers a new prototype, step 2 tries to overwrite sealed base -> entire state rolls back
+  const batchAtomicRollback = ffi.evolutionApplyProposalBatch({
+    graph: batchAtomicOk.graph,
+    registry: batchAtomicOk.registry,
+    batch: {
+      schema: "leanpoo.reasoning-batch.v1",
+      sessionId: "bun-sess-atomic-rollback",
+      mode: "atomic",
+      proposals: [
+        {
+          schema: "leanpoo.reasoning-proposal.v1",
+          reasoningTraceId: "trace-rb-1",
+          kind: "register-prototype",
+          name: "rolled-back-proto",
+          prototype: { extends: "base-policy", maxDepth: 24 },
+          sealAfter: false,
+        },
+        {
+          schema: "leanpoo.reasoning-proposal.v1",
+          reasoningTraceId: "trace-rb-2",
+          kind: "register-prototype",
+          name: "batch-proto-1",
+          prototype: { maxDepth: 1 },
+          sealAfter: false,
+        },
+      ],
+    },
+  });
+  assert.equal(batchAtomicRollback.ok, true);
+  assert.equal(batchAtomicRollback.committed, false);
+  assert.equal(batchAtomicRollback.appliedCount, 0);
+  assert.equal(batchAtomicRollback.rejectedCount, 1);
+  assert.equal(batchAtomicRollback.outcome.feedbackCount, 2);
+  assert.equal(batchAtomicRollback.outcome.feedbacks[1].code, "sealed-violation");
+  assert.deepEqual(batchAtomicRollback.registry, batchAtomicOk.registry);
+  assert.deepEqual(batchAtomicRollback.graph, batchAtomicOk.graph);
+
+  // Best-effort mode: admits lawful step 1 & 3, records exact sealed-violation for step 2
+  const batchBestEffort = ffi.evolutionApplyProposalBatch({
+    graph: batchAtomicOk.graph,
+    registry: batchAtomicOk.registry,
+    batch: {
+      schema: "leanpoo.reasoning-batch.v1",
+      sessionId: "bun-sess-best-effort",
+      mode: "best-effort",
+      proposals: [
+        {
+          schema: "leanpoo.reasoning-proposal.v1",
+          reasoningTraceId: "trace-be-1",
+          kind: "register-prototype",
+          name: "be-proto-1",
+          prototype: { extends: "base-policy", maxDepth: 26 },
+          sealAfter: false,
+        },
+        {
+          schema: "leanpoo.reasoning-proposal.v1",
+          reasoningTraceId: "trace-be-2",
+          kind: "register-prototype",
+          name: "batch-proto-1",
+          prototype: { maxDepth: 1 },
+          sealAfter: false,
+        },
+        {
+          schema: "leanpoo.reasoning-proposal.v1",
+          reasoningTraceId: "trace-be-3",
+          kind: "seal-prototype",
+          name: "be-proto-1",
+        },
+      ],
+    },
+  });
+  assert.equal(batchBestEffort.ok, true);
+  assert.equal(batchBestEffort.committed, true);
+  assert.equal(batchBestEffort.appliedCount, 2);
+  assert.equal(batchBestEffort.rejectedCount, 1);
+  assert.equal(batchBestEffort.outcome.feedbacks[1].code, "sealed-violation");
+  assert.equal(batchBestEffort.outcome.registryDiff.refines, true);
+
   console.log("BUN_FFI_EVOLUTION_CABI_OK");
 } finally {
   ffi.close();

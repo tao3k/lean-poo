@@ -108,6 +108,10 @@ char *leanpoo_cabi_evolution_reasoning_context(const char *req_json);
  * (`LeanPoo.Evolution.ReasoningProtocol`). */
 char *leanpoo_cabi_evolution_apply_reasoning_proposal(const char *req_json);
 
+/* Open Multi-Proposal Transactional Sessions & Trajectory Replay
+ * (`LeanPoo.Evolution.Transaction`). */
+char *leanpoo_cabi_evolution_apply_proposal_batch(const char *req_json);
+
 #ifdef __cplusplus
 }
 #endif

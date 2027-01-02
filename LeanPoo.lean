@@ -534,6 +534,7 @@ import LeanPoo.Evolution.VariantAlgebra
 import LeanPoo.Evolution.SweepAdmission
 import LeanPoo.Evolution.LineageAudit
 import LeanPoo.Evolution.ReasoningProtocol
+import LeanPoo.Evolution.Transaction
 import LeanPoo.Evolution
 import LeanPoo.Challenge.Contract
 import LeanPoo.Challenge.Hyperproperty
