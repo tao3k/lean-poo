@@ -1,6 +1,9 @@
 import LeanPoo.Functional.ContractConstruction
 
 namespace LeanPoo.Functional.ContractFamily
+set_option genSizeOf false
+set_option genInjectivity false
+
 /-- Explicit operation weights, never a wall-clock or allocator axiom. -/
 structure PreparationCosts where
   prepareCost : Nat

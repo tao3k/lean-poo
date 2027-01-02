@@ -1,0 +1,118 @@
+#+TITLE: Track XI-B: Monad Transformers vs. Functional MOP & Process Scheduling
+#+SUBTITLE: Stack-Order Semantics, Rollback vs. Audit Logs, and Where Monads Belong in LeanPoo
+#+CATEGORY: leanpoo-paper-research
+#+STARTUP: overview indent align
+#+OPTIONS: toc:2 num:t ^:nil
+#+PROPERTY: header-args :eval no
+#+LANGUAGE: en
+
+[[file:mop-prototypes-vs-monads.org][← Track XI-A: POO/CLOS MOP vs. Monads]] · [[file:README.org][Problem-Space Hub]] · [[file:agent-adversarial-refutation.org][Next: Track XII — Agent Adversarial Refutation →]]
+
+#+begin_quote
+*Modular Architectural Lesson:* Monad transformers (Liang, Hudak & Jones POPL'95)
+are neither an enemy to banish nor a hammer for every pure domain rule. In
+=LeanPoo=, the dividing line is *genuine computational effects*:
+1. *Pure Domain Dispatch & Contracts (=LeanPoo.Object.MOP=, =DeclarativeMetadata.Contract=):*
+   Keep completely *monad-free* (=MOP.Generic=, =MOP.SimpleGeneric=,
+   =Contract.conjoin=). Wrapping pure C4 dispatch in =StateT= / =ExceptT= / =Id=
+   adds ceremony without semantic value.
+2. *Process & Multi-Backend Scheduling (=LeanPoo.Quint.Scheduler=):*
+   *Use Monad Transformers intentionally!* Orchestrating Zero-CLI TS/Rust, TLC,
+   and Apalache combines read-only policy (=ReaderT OrchestratorConfig=),
+   fail-closed short-circuiting (=ExceptT DispatchError=), accumulated stage
+   telemetry (=StateT DispatchState=), and live subprocess =IO= — while remaining
+   polymorphic over =[Monad m]= so the Lean 4 kernel proves scheduling laws at
+   =m := Id= and runs live processes at =m := IO=.
+#+end_quote
+
+* First Principles: What a Monad Transformer Stack Actually Does   :foundations:
+:PROPERTIES:
+:CUSTOM_ID: monad-transformer-basics
+:END:
+
+A single monad (Wadler POPL'92) sequences one computational effect:
+- =ReaderT R m α = R → m α= threads read-only configuration without manual argument passing.
+- =StateT S m α = S → m (α × S)= threads mutable state functionally.
+- =ExceptT E m α = m (Except E α)= adds structured short-circuiting errors.
+
+Because arbitrary monads do not compose automatically, a *monad transformer*
+(Liang, Hudak & Jones POPL'95) wraps an inner base monad =m= layer by layer.
+Crucially, *transformer stacking order is NOT commutative* — swapping two layers
+changes the program's operational semantics:
+
+#+NAME: tbl:transformer-stack-order
+#+CAPTION: Semantic divergence of Monad Transformer stack order implemented and proved in =LeanPoo.Quint.Scheduler=
+| Transformer Stack Order | Unwrapped Type | Behavior on =throw err= After Stage 1 Succeeds | Correct Use Case |
+|-------------------------+----------------+------------------------------------------------+------------------|
+| *Log-Preserving (=DispatchM m=)*: =ReaderT Cfg (ExceptT Err (StateT St m)) α= | =Cfg → St → m (Except Err α × St)= | Returns =(.error err, st₁)=: *all prior telemetry (=outcomes=) survives =throw=* | Process & backend scheduling (=Zero-CLI → TLC → Apalache=): post-mortem audit trail must survive TLC/Apalache failure |
+| *Transactional Rollback (=TransactionalM m=)*: =ReaderT Cfg (StateT St (ExceptT Err m)) α= | =Cfg → St → m (Except Err (α × St))= | Returns =.error err=: *all tentative =StateT= writes are atomically discarded* | Speculative state-machine transitions or database-style atomic abort where partial writes must never leak |
+
+* Concrete Lean 4 Proof: Live Quint/TLC Process Scheduling         :scheduler:
+:PROPERTIES:
+:CUSTOM_ID: quint-scheduler-monad
+:END:
+
+[[file:../../LeanPoo/Quint/Scheduler.lean][LeanPoo/Quint/Scheduler.lean]] puts
+this exact distinction into production for multi-backend Quint/TLC/Apalache
+scheduling:
+
+#+NAME: lst:quint-scheduler-stack
+#+CAPTION: Polymorphic Monad Transformer stack in =LeanPoo.Quint.Scheduler= (proved at =m := Id=, executed at =m := IO=)
+#+begin_src lean
+-- Order A (Audit-Log Preserving): StateT sits BELOW ExceptT
+abbrev DispatchM (m : Type → Type) :=
+  ReaderT OrchestratorConfig (ExceptT DispatchError (StateT DispatchState m))
+
+-- Order B (Transactional Rollback): StateT sits ABOVE ExceptT
+abbrev TransactionalM (m : Type → Type) :=
+  ReaderT OrchestratorConfig (StateT DispatchState (ExceptT DispatchError m))
+#+end_src
+
+Because =runStagesM= is polymorphic over =[Monad m]=:
+1. *Live Process Execution (=m := IO=):* =runFileM= runs Zero-CLI TS/Rust,
+   explicit-state TLC, and Apalache subprocesses with automatic config reading
+   (=read=), fail-closed =throw (.typecheckFailed ...)=, and persistent
+   =DispatchState= telemetry — eliminating ad-hoc =let mut= flags.
+2. *Kernel-Proved Scheduling Laws (=m := Id=, =0 sorryAx=, =0 native_decide=):*
+   - =dispatchM_preserves_log_on_fatal_error= proves that when Zero-CLI succeeds
+     with outcome =o₁= and TLC subsequently throws a fatal error, =DispatchM Id=
+     returns =(.error err, st)= with =o₁ ∈ st.outcomes=.
+   - =transactionalM_discards_log_on_fatal_error= proves that swapping the stack
+     to =TransactionalM Id= discards =o₁= completely on the exact same failure.
+   - =runStagesM_violation_skips_tail_id= proves that when
+     =stopOnFirstViolation = true= and Stage 1 (Zero-CLI) reports ="violation"=,
+     subsequent stages (TLC, Apalache) are marked =skipped := true= without ever
+     invoking the backend executor.
+
+* Monad Transformers vs. Extensible Effects vs. Functional MOP     :comparison:
+:PROPERTIES:
+:CUSTOM_ID: three-way-comparison
+:END:
+
+#+NAME: tbl:transformers-effects-mop
+#+CAPTION: Three-way design matrix across Monad Transformers, Extensible Effects / Freer Monads, and Functional CLOS MOP + Orthogonal Contracts
+| Criterion | Monad Transformer Stack (=ReaderT= / =ExceptT= / =StateT=) | Extensible Effects / Freer Monads (Swierstra JFP'08; Kiselyov & Ishii Haskell'15) | Functional =MOP.Generic= / =SimpleGeneric= + Orthogonal =Contract= |
+|-----------+------------------------------------------------------------+-----------------------------------------------------------------------------------+--------------------------------------------------------------------|
+| *Core Abstraction* | Fixed stack of algebraic effect transformers | Open union of effect operations interpreted by dynamic handlers | Open C4 multi-argument prototype dispatch + external callable contract wrappers |
+| *Ordering Semantics* | Explicit in stack type (strong guarantee for rollback vs. audit log) | Determined dynamically by handler nesting order | Explicit pure evaluation: =Contract.input= → =:around= → =:primary=/=items= → =:refine= → =Contract.output=/=logic= |
+| *Boilerplate Cost* | =O(N²)= lifting / rigid stack edits when adding new effect layers | Free-monad AST allocation & handler plumbing | Zero monad / zero lifting; direct structural reduction in Lean's kernel |
+| *Open Multi-Tenant Policy* | Poor fit (closed stack, no C4 multi-argument precedence) | Moderate fit (open effect rows, but no prototype precedence lattice) | Native fit (open =Proto= mixins, C4 inheritance, =SimplePolicy.all= short-circuit) |
+| *Process / Subprocess Orchestration* | *Ideal fit* (=LeanPoo.Quint.Scheduler.DispatchM IO= + =Id= kernel proofs) | Strong fit for complex coroutines/backtracking; heavier in Lean 4 | Wrong tool (pure dispatch should not swallow =IO= process lifecycles) |
+
+* Practical Decision Rule for =LeanPoo= Contributors               :guidelines:
+:PROPERTIES:
+:CUSTOM_ID: decision-rule
+:END:
+
+1. *Use Functional =MOP.Generic= / =MOP.SimpleGeneric= + Orthogonal =Contract=*
+   whenever writing domain dispatch, authorization/admission gates, C4 policy
+   combinations, or reusable business laws.
+2. *Use a Polymorphic Monad Transformer Stack (=ReaderT= / =ExceptT= / =StateT=)*
+   whenever writing process orchestrators, multi-backend verification runners
+   (=LeanPoo.Quint.Scheduler=), or stateful FFI/IO pipelines — and choose
+   =ExceptT (StateT ...)= when audit traces must survive errors versus
+   =StateT (ExceptT ...)= when failed operations must roll back atomically.
+3. *Keep Proof Models Polymorphic Over =m=*: instantiate at =m := Id= to prove
+   control-flow and scheduling invariants directly in Lean's kernel, and
+   instantiate at =m := IO= in production runners so the proved scheduler and
+   the executed scheduler are the /exact same code/.

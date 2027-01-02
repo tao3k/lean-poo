@@ -1,0 +1,280 @@
+#+TITLE: CS Problem Space Research: Business-Logic Verification & DSL Design
+#+SUBTITLE: Mapping Fundamental Academic & Industrial Failure Dimensions, General Algebraic Abstractions, and Open Frontiers
+#+CATEGORY: leanpoo-paper-research
+#+STARTUP: overview indent align
+#+OPTIONS: toc:2 num:t ^:nil
+#+PROPERTY: header-args :eval no
+#+LANGUAGE: en
+
+[[file:../README.org][← LeanPoo.Business Hub]] · [[file:multi-party-and-concurrency-flaws.org][Next: Track I — Cross-Boundary Alignment & Concurrency →]]
+
+#+begin_quote
+*Scientific Discipline:* A verification DSL must never grow by bolting on one
+ad-hoc keyword per paper or CVE. Instead, empirical vulnerabilities across
+industry and peer-reviewed literature define a *fundamental computer-science
+problem space* spanning security, programming languages, databases, distributed
+systems, and formal methods. This research suite maps that problem space into
+five orthogonal mathematical dimensions (extended with compositional,
+commutativity, conformance, information-flow, liveness, heterogeneous
+refinement, linear resource, fairness/budget, policy-equivalence, delegation
+attenuation, recovery persistence, shared-state rely-guarantee, weighted
+threshold quorums, bounded-skew leases, pivot-split sagas, dynamic quorum
+reconfiguration, multi-asset directional rounding, four-valued policy
+composition lattices, specification vacuity, anti-translator mutation, prototype-extensible challenge
+engines, pure functional POO/CLOS MOP vs. monad-transformer process scheduling,
+and kernel-certified agent adversarial refutation synthesis across Tracks IV–XII),
+derives minimal
+general algebraic abstractions (not domain-hardcoded features) for
+=LeanPoo.Business=, and documents the genuinely open research frontiers that
+remain active across academia and industry.
+#+end_quote
+
+* The Twenty-Eight-Dimensional CS Problem Space                :problem_space:
+:PROPERTIES:
+:CUSTOM_ID: problem-space
+:SCOPE:     Academia (PL, Security, DB, Distributed Systems, FM) + Industry (Web/API, Payments, IAM, DeFi, Cloud)
+:CORPUS:    110+ peer-reviewed landmark papers (1966–2025) + industrial post-mortems & standards
+:END:
+
+Across web commerce, identity federation, database-backed APIs, cloud
+authorization, distributed storage, microservices, and decentralized finance,
+business-logic failures are not random implementation typos. They cluster into
+*twenty-eight fundamental computer-science dimensions*:
+
+1. *Dimension I — Cross-Boundary Semantic Alignment (Trust & Context)* ::
+   When a single logical transaction spans multiple principals or administrative
+   domains (browser, merchant, payment gateway, identity provider, microservice),
+   state machines diverge unless every incoming effect's claimed context agrees
+   with authoritative local state.
+2. *Dimension II — Concurrency, Isolation & State-Machine Coherence* ::
+   Sequential per-step correctness breaks when interleaved executions observe
+   stale snapshots (database read/write skew, HTTP/2 single-packet TOCTOU) or
+   violate phase ordering and terminal irreversibility.
+3. *Dimension III — Relational Hyperproperties & Quantitative Monotonicity* ::
+   High-value exploits frequently satisfy every single-state invariant yet
+   violate *multi-trace* relations (\(k\)-safety: non-interference, split-order
+   subadditivity, order-fairness) or *trace-level potential bounds* (bounded
+   slippage, monotonic resource budgets, non-positive adversarial extraction).
+4. *Dimension IV — Policy Algebra, Modularity & Frame Scalability* ::
+   Real policies evolve constantly across tenants, regions, and risk tiers.
+   Imperative OOP inheritance and mutable aliasing create Liskov override bugs,
+   override-order ambiguity, and Dynamic Frames annotation explosions unless
+   policies form a monotone, order-independent algebra over immutable state.
+5. *Dimension V — Assurance Boundaries, Proof Stability & the Reality Gap* ::
+   Even mathematically proved systems fail in production via two meta-level
+   mechanisms: *verification fragility* (SMT butterfly instability under trivial
+   edits or solver upgrades) and *the Reality Gap* (unverified assumptions
+   crossing the boundary between formal models and host runtimes).
+6. *Dimension VI — Compositional Multi-Service Workflows & Sagas* ::
+   Long-lived business transactions span autonomous services that interleave
+   asynchronously and recover via compensating actions; verification must scale
+   functorially across parallel products without whole-system re-proof.
+7. *Dimension VII — Effect Commutativity & Order-Independence* ::
+   Pairwise commutativity is the exact algebraic condition unifying weak-DB
+   isolation safety, front-running / order-fairness resistance, deterministic
+   promotion stacking, and out-of-order webhook delivery.
+8. *Dimension VIII — Executable Monitors & Trace Conformance* ::
+   Closing the specification–implementation gap requires executable suppression
+   monitors and concrete log validators whose soundness is proved directly
+   against the formal specification inside the same kernel.
+9. *Dimension IX — Information-Flow Security & Relational Non-Interference* ::
+   Single-trace slice isolation cannot catch implicit confidentiality leaks,
+   cross-tenant existence oracles, or unsafe declassification; end-to-end
+   isolation requires 2-trace relational non-interference grounded in local
+   unwinding conditions.
+10. *Dimension X — Constructive Liveness, Progress & Monotone Progression* ::
+    Over-constrained safety patches can silently deadlock escrows or disable
+    saga compensation; reliable workflows require monotone temporal projections
+    and explicit well-founded progress measures guaranteeing bounded-step
+    termination.
+11. *Dimension XI — Heterogeneous Stuttering Refinement & Partial Logs* ::
+    Concrete implementations introduce extra state fields and internal
+    stuttering steps while production logs record only projected observations;
+    abstract safety and hyperproperties must transfer across heterogeneous
+    simulations and validate against partial observation logs.
+12. *Dimension XII — Linear Resources, Ownership & Capability Lifecycles* ::
+    Aggregate balance invariants cannot prevent individual vouchers, settlement
+    tickets, or capability handles from being double-consumed or resurrected
+    after revocation; single-use resources require disjoint active/spent
+    lifecycles with irreversible consumption.
+13. *Dimension XIII — Temporal Fairness & Windowed Budget Envelopes* ::
+    Per-window limit checks admit \(2\times\) epoch-boundary bursts and
+    competing traffic can starve recovery paths unless specifications pair
+    potential-bounded multi-window envelopes with fair-scheduling convergence.
+14. *Dimension XIV — Separation of Duties & Behavioral Policy Equivalence* ::
+    Cross-step maker-checker collusion and silent regressions during policy
+    refactoring require multi-step principal-history separation alongside
+    stateful behavioral policy equivalence over guard stacks.
+15. *Dimension XV — Hierarchical Attenuation, Delegation Chains & Transitive Revocation* ::
+    Transitive delegation chains suffer from confused-deputy amplification,
+    orphaned leaf tokens surviving ancestor revocation, and sub-allocation
+    splitting unless caps attenuate monotonically and every invocation checks
+    full reflexive-transitive lineage.
+16. *Dimension XVI — Crash Recovery, Fail-Closed Quarantine & Compensable History* ::
+    Crash restarts, reconciliation replays, and compensating rollbacks reopen
+    exploited windows whenever they clear containment latches or erase
+    monotone audit/nonce history instead of restoring only projected state.
+17. *Dimension XVII — Semantic Rely-Guarantee Over Shared Mutable State* ::
+    Concurrent components sharing authoritative state require non-circular
+    semantic rely-guarantee contracts so local invariant proofs and runtime
+    monitors compose over interleaved executions without whole-system re-proof.
+18. *Dimension XVIII — Weighted Threshold Quorums & Collusion Resistance* ::
+    Multi-principal approvals are vulnerable to duplicate-signer replay,
+    ineligible/proposer weight inflation, and split-brain quorums unless
+    quorums enforce principal distinctness, dynamic eligibility, and majority
+    weight intersection.
+19. *Dimension XIX — Asynchronous Revocation Staleness & Bounded-Skew Leases* ::
+    Geo-distributed policy caches suffer unbounded ghost windows under clock
+    drift unless leases formalize symmetric uncertainty bounds and prove exact
+    post-expiry rejection envelopes (or zero-staleness conservative margins).
+20. *Dimension XX — Pivot-Split Multi-Stage Sagas & Isolation Anomalies* ::
+    Long-running multi-service workflows require three-phase
+    compensable–pivot–retriable closure so pre-pivot aborts restore abstract
+    state with monotone history while post-pivot commitments never revert.
+21. *Dimension XXI — Dynamic Quorum Reconfiguration & Joint Consensus* ::
+    Live rotation of signers or validators creates split-brain windows between
+    old and new majorities unless handover requires simultaneous satisfaction
+    of both old-epoch and new-epoch quorums.
+22. *Dimension XXII — Multi-Asset Vector Conservation & Directional Rounding* ::
+    Multi-currency clearing and AMM pools require indexed per-asset balance
+    conservation coupled with protocol-favorable directional rounding so
+    split-and-merge traces cannot extract fractional dust.
+23. *Dimension XXIII — Four-Valued Policy Composition & Conflict Lattices* ::
+    Multi-authority authorization policies require explicit four-valued
+    outcomes (abstain, permit, deny, conflict) with commutative, associative,
+    fail-closed deny-overrides combination to prevent ordering bugs and silent
+    contradiction leaks.
+24. *Dimension XXIV — Specification Vacuity & Proof-Self-Challenge* ::
+    Over-constrained preconditions or unreachable workflows allow safety
+    theorems to pass vacuously; every verification run must challenge the
+    specification itself with explicit reachable positive witnesses.
+25. *Dimension XXV — Anti-Translator Mutation & Differential Oracles* ::
+    Mechanical 1-to-1 translation from code to spec shares the implementation's
+    blind spots and misses real bugs unless the specification is challenged by
+    semantic mutants and independent differential/metamorphic oracles.
+26. *Dimension XXVI — Prototype-Extensible Multi-Depth Falsification* ::
+    Verification engines must compose orthogonal challenge stages
+    (=self [proto1 proto2 ...]=) across scalable exploration depths with
+    monotonic sealed-contract preservation so agents can adapt depth and
+    domain stages without ever disabling core anti-translator checks.
+27. *Dimension XXVII — Open Metaobject Composition vs. Monad Effect Stacks* ::
+    Forcing imperative CLOS =:before=/=:after= hooks and mutable generic
+    builders into pure proof-assistant monads (=Id=, =StateT=, =ExceptT=)
+    creates syntactic friction without semantic value; functional domain
+    dispatch belongs directly in =LeanPoo.Object.MOP= (=MOP.Generic=,
+    =MOP.SimpleGeneric=), contracts stay strictly orthogonal
+    (=DeclarativeMetadata.Contract= / =ObjectContract=), and polymorphic monad
+    transformer stacks (=LeanPoo.Quint.Scheduler.DispatchM=) govern genuine
+    multi-effect process and multi-backend scheduling (=Zero-CLI → TLC → Apalache=).
+28. *Dimension XXVIII — Proof-Carrying Agent Adversarial Refutation Synthesis* ::
+    AI agents translating code 1-to-1 into formal specs share the implementation's
+    blind spots unless wrapped inside a kernel-verified CEGIS discrimination
+    protocol (=LeanPoo.Challenge.Synthesis=) where untrusted candidate traces
+    earn constructive safety disproofs, semantic mutants must be killed, and
+    sealed stages resist prototype spoofing.
+
+* Modular Research Architecture                                   :index:nav:
+:PROPERTIES:
+:CUSTOM_ID: research-map
+:END:
+
+#+NAME: tbl:paper-research-modules
+#+CAPTION: Modular problem-space research documents under =docs/business/paper-research/=
+| # | Module | Problem-Space Dimensions | Core Academic & Industrial Evidence | Minimal General Abstractions Derived |
+|---+--------+--------------------------+-------------------------------------+--------------------------------------|
+| 1 | [[file:multi-party-and-concurrency-flaws.org][Track I: Cross-Boundary Alignment & Concurrency]] | Dimensions I & II (trust boundaries, multi-party protocols, weak DB isolation, workflow state) | Wang et al. (S&P'11), Pellegrino & Balzarotti (NDSS'14), Fett et al. (CCS'16), Warszawski & Bailis (SIGMOD'17), HTTP/2 single-packet attacks | =ObservationLaw= (unifying agreement, version fencing, freshness, and metric bounds under one relation) + =LifecycleLaw= |
+| 2 | [[file:defi-hyperproperties-and-policy-dsls.org][Track II: Hyperproperties, Quantitative Bounds & Policy Algebra]] | Dimensions III & IV (\(k\)-safety, composable economic extraction, alias-free & forbid-dominant policy DSLs) | Clarkson et al. (POST'14), Permenev et al. (S&P'20), Zhong et al. (CAV'20), Zhou et al. (S&P'23), Babel et al. (S&P'23), DeFiTainter (ISSTA'23), FlashSyn (ICSE'24), SmartInv (S&P'24), Cutler et al. (OOPSLA'24) | =TracePotentialBound= / =NonIncreasingPotential=, =TwoTraceProperty=, =SliceNonInterference=, =forbid_rule= (lattice complement) |
+| 3 | [[file:solver-instability-and-reality-gap.org][Track III: Proof Stability, Reality Gap & Multi-Engine Tooling]] | Dimension V (SMT instability, verified-system TCB failures, explicit vs. symbolic model checking) | Desai et al. (PLDI'13), Newcombe et al. (CACM'15), Fonseca et al. (EuroSys'17), Konnov et al. (OOPSLA'19), Lattuada et al. (OOPSLA'23), Zhou et al. (FMCAD'23) | =openAssumptions= (\(A \setminus G\) boundary frontier) + Zero-SMT kernel proofs + Zero-CLI multi-engine orchestration |
+| 4 | [[file:composition-commutativity-and-conformance.org][Track IV: Compositional Workflows, Commutativity & Runtime Conformance]] | Dimensions VI–VIII (multi-service interleaving/sagas, effect commutativity & movers, execution monitors & trace validation) | Lipton (CACM'75), Garcia-Molina & Salem (SIGMOD'87), Abadi & Lamport (TCS'91), Alur & Henzinger (FMSD'99), Schneider (TISSEC'00), Bruni et al. (POPL'05), Ligatti et al. (IJIS'05), Clements et al. (SOSP'13), Hawblitzel et al. (SOSP'15), Bansal et al. (TACAS'18), Kragl & Qadeer (CAV'18), Atlidakis et al. (ICSE'19), Pîrlea et al. (PLDI'21, CAV'25), Cirstea et al. (2024) | =BusinessSpec.product= (functorial product), =ObservationalCommutes= / =DiamondCommutes= (reduction), =RuntimeMonitor= / =enforceTrace= / =validateTrace= |
+| 5 | [[file:information-flow-progress-and-simulation.org][Track V: Information Flow, Constructive Progress & Simulation Refinement]] | Dimensions IX–XI (2-trace relational non-interference & declassification, well-founded progress & monotone clocks, heterogeneous stuttering refinement & partial-observation logs) | Pnueli (FOCS'77), Goguen & Meseguer (S&P'82), Owicki & Lamport (TOPLAS'82), Lynch & Vaandrager (I&C'95), Zdancewic & Myers (CSFW'01), Sabelfeld & Myers (JSAC'03), Barthe et al. (CSFW'04), Sabelfeld & Sands (JCS'09), Clarkson & Schneider (JCS'10), Paraskevopoulou et al. (ITP'15), Padon et al. (PLDI'16, POPL'18), Cutler et al. (OOPSLA'24) | =StepNonInterference= / =RelationalNonInterference= (unwinding), =MonotoneProjection= & =WellFoundedProgress=, =SimulationRefines= (stuttering), =validateObservedTrace= |
+| 6 | [[file:resources-fairness-and-delegation.org][Track VI: Linear Resources, Temporal Fairness & Policy Equivalence]] | Dimensions XII–XIV (linear capabilities & non-resurrection, fair-scheduling convergence & windowed budgets, history separation of duties & policy refactoring equivalence) | Alpern & Schneider (IPL'85), Francez (Springer'86), Girard (TCS'87), Wadler (IFIP'90), Lamport (TOPLAS'94), Sandhu et al. (Computer'96), Simon & Zurko (CSFW'97), Gligor et al. (S&P'98), Li et al. (S&P'02), Fisler et al. (ICSE'05), Miller (PhD'06), Pang et al. (ATC'19), Coblenz et al. (TOPLAS'20), Dill et al. (CAV'22) | =CapabilityLifecycleLaw=, =FairStepProgress=, =WindowBudgetLaw= (via =NonIncreasingPotential=), =HistorySeparationLaw=, =PolicyEquiv= & =withSealedGuards_semantic_equiv= |
+| 7 | [[file:delegation-recovery-and-rely-guarantee.org][Track VII: Delegation Attenuation, Recovery Persistence & Rely-Guarantee]] | Dimensions XV–XVII (transitive ancestor revocation & hierarchical sub-budgets, fail-closed quarantine & history-preserving compensation, semantic shared-state rely-guarantee composition) | Dennis & Van Horn (CACM'66), Gray (LNCS'78), Jones (TOPLAS'83), Pnueli (1985), Hardy (OSR'88), Lampson et al. (TOCS'92), Mohan et al. (TODS'92), Abadi & Lamport (TOPLAS'93, '95), Aura (LNCS'99), Giannakopoulou et al. (ASE'02), Cobleigh et al. (TACAS'03), Butler et al. (LNCS'05), Shapiro et al. (SSS'11), Birgisson et al. (NDSS'14) | =LineageOf=, =AncestorRevocationLaw=, =HierarchicalBudgetLaw=, =QuarantineLaw=, =CompensablePairLaw=, =RelyGuaranteeContract= & =BusinessSpec.composeRelyGuarantee= |
+| 8 | [[file:quorum-leases-and-sagas.org][Track VIII: Threshold Quorums, Bounded-Skew Leases & Pivot-Split Sagas]] | Dimensions XVIII–XX (weighted distinct-principal quorums & intersection, physical clock-skew lease envelopes & zero-staleness margins, compensable–pivot–retriable saga closure) | Lamport (CACM'78), Shamir (CACM'79), Gifford (SOSP'79), Gray & Cheriton (SOSP'89), Mehrotra et al. (ICDCS'92), Gray & Reuter (1993), Berenson et al. (SIGMOD'95), Alonso et al. (ICDE'96), Malkhi & Reiter (DC'98), Adya et al. (ICDE'00), Crampton (SACMAT'03), Helland (CIDR'07), Li et al. (TISSEC'07), Corbett et al. (OSDI'12) | =WeightedQuorumLaw=, =quorum_intersection_of_majority=, =BoundedLeaseLaw=, =StrictUncertaintyLeaseLaw=, =SagaPhase=, =PivotSagaLaw= |
+| 9 | [[file:reconfiguration-rounding-and-policy-lattices.org][Track IX: Reconfiguration, Directional Rounding & Policy Lattices]] | Dimensions XXI–XXIII (joint-consensus dual-quorum handover, multi-asset vector conservation & protocol-favorable rounding, Belnap four-valued policy conflict lattices) | Belnap (1977), Jajodia et al. (TODS'01), Bonatti et al. (TISSEC'02), Tschantz & Krishnamurthi (SACMAT'06), Lamport et al. (SIGACT News'10), Bruns & Huth (TISSEC'11), Ongaro & Ousterhout (USENIX ATC'14), Angeris et al. (2020), Daian et al. (S&P'20), Bartoletti et al. (FC'21), Qin et al. (S&P'22) | =JointQuorumLaw=, =intersects_old_and_new=, =MultiAssetConservationLaw=, =RoundingDirectionLaw=, =PolicyDecision=, =denyOverrides=, =infoJoin=, =PolicyLatticeLaw= |
+| 10 | [[file:challenge-engines-and-spec-mutation.org][Track X: Challenge Pipelines, Spec Vacuity & Anti-Translator Mutation]] | Dimensions XXIV–XXVI (vacuity & formal coverage, specification/design mutation & differential testing, prototype-extensible multi-depth refutation) | DeMillo et al. (Computer'78), McKeeman (DTJ'98), Black et al. (ASE'00), Claessen & Hughes (ICFP'00), Beer et al. (FMSD'01), Jackson (TOSEM'02), Kupferman & Vardi (STTT'03), Chockler et al. (STTT'06), Jia & Harman (TSE'11), Segura et al. (TSE'16) | =LeanPoo.Challenge= (=defaultPipeline=, =sealedExtend=, =nonVacuity=, =backwardRefute=, =mutation=, =PrototypeRegistry=, =applyJsonConfig=) |
+| 11 | [[file:mop-prototypes-vs-monads.org][Track XI-A: POO/CLOS MOP, Orthogonal Contracts & Lean Monads]] | Dimension XXVII (functional CLOS dispatch & orthogonal contract separation vs. monad-transformer effect stacks and algebraic effects) | Ungar & Smith (OOPSLA'87), Bobrow et al. (SIGPLAN'88), Bracha & Cook (OOPSLA'90), Kiczales et al. (MIT Press'91), Meyer (Computer'92), Wadler (POPL'92), Findler & Felleisen (ICFP'02), Swierstra (JFP'08), Cook (OOPSLA'09), Plotkin & Pretnar (ESOP'09), Oliveira et al. (OOPSLA'10), Kiselyov & Ishii (Haskell'15) | =LeanPoo.Object.MOP= (=MOP.Generic=, =MOP.SimpleGeneric=, =:around=/=:primary=/=:refine=) + orthogonal =DeclarativeMetadata.Contract= (=conjoin=, =refine*=) |
+| 12 | [[file:monad-transformers-vs-mop.org][Track XI-B: Monad Transformers vs. MOP & Process Scheduling]] | Dimension XXVII (stack-order semantics: audit-preserving =ExceptT (StateT ...)= vs. rollback =StateT (ExceptT ...)= in multi-backend Quint/TLC scheduling) | Wadler (POPL'92), Liang et al. (POPL'95), Swierstra (JFP'08), Plotkin & Pretnar (ESOP'09), Kiselyov & Ishii (Haskell'15) | =LeanPoo.Quint.Scheduler= (=DispatchM=, =TransactionalM=, =runStagesM=, =runFileM= polymorphic over =Id=/=IO=) |
+| 13 | [[file:agent-adversarial-refutation.org][Track XII-A: Agent Adversarial Refutation Synthesis]] | Dimension XXVIII (proof-carrying CEGIS counterexample synthesis, anti-translator discrimination, anti-spoofing sealed extension) | Andrews et al. (ICSE'05), Solar-Lezama et al. (ASPLOS'06), Jha et al. (ICSE'10), Jia & Harman (TSE'11), First et al. (ESEC/FSE'23), Wu et al. (ICLR'24), Endres et al. (FSE'24), Wen et al. (CAV'24), Ma et al. (ICSE'25) | =LeanPoo.Challenge.Synthesis= (=CheckedSystem=, =DiscriminationWitness=, =runSynthesisLoop=), =sealedExtend_cannot_mask_sealed_failure= |
+| 14 | [[file:spec-strengthening-and-oracles.org][Track XII-B: Monotonic Spec Strengthening & Counterexample Oracles]] | Dimension XXVIII (monotonic CEGIS specification tightening, hybrid backward-search completeness, zero-trust external ITF replay) | Clarke et al. (JACM'03), Alur et al. (FMCAD'13), Garg et al. (CAV'14), Padhi et al. (PLDI'16), Wu et al. (ASE'24) | =LeanPoo.Challenge.{Strengthening,Oracle}= (=Strengthening.verify_strict_progress=, =Strengthening.runLoop_sound=, =Oracle.fromBackwardSearch_sound=, =Oracle.verifyItf_disproves_safety=) |
+| 15 | [[file:references.org][Verified Academic Bibliography]] | Citation & BibTeX registry | All 115+ primary peer-reviewed citations | Verifiable academic grounding |
+
+* From Problem Space to Minimal Orthogonal Algebra                 :taxonomy:
+:PROPERTIES:
+:CUSTOM_ID: problem-to-algebra
+:END:
+
+A core scientific principle separates *symptom patching* from *language design*:
+seemingly disparate vulnerabilities across web payments, OAuth federation,
+database concurrency, and DeFi price feeds turn out to be *instances of the same
+underlying mathematical structures*.
+
+#+NAME: tbl:problem-algebra-matrix
+#+CAPTION: Mapping broad CS problem classes (academia + industry) to minimal orthogonal abstractions in =LeanPoo.Business=
+| Fundamental Mathematical Structure | Equivalence Class of Academic & Industrial Problems | Minimal Abstraction in =LeanPoo.Business= | Kernel-Checked Metatheory Guarantee |
+|------------------------------------+-----------------------------------------------------+-------------------------------------------+-------------------------------------|
+| *Effect–State Binary Relation* (\(\text{obs}(e) \mathrel{R} \text{ref}(s)\)) | Multi-party receipt binding (S&P'11), OAuth IdP/session binding (CCS'16), optimistic CAS version fencing (SIGMOD'17), replay non-membership, spot-vs-TWAP / FX tolerance envelopes (S&P'23, ICSE'24) | =ObservationLaw State Effect Obs Ref= + single =observation:= clause (with derived constructors =agreement=, =boundedDiff=, =toObservationLaw=) | =withObservation_rejects_inadmissible= & =withObservation_conservative= (zero re-proof) |
+| *Downward-Closed Lattice Complement* (\(\neg P(s, e)\)) | Forbid-dominates-permit authorization (Cedar OOPSLA'24), compliance/sanctions vetoes, anti-Liskov security red lines | =forbid_rule= / =withForbid= inside =SealedGuard= meet-semilattice | =forbid_dominates_any_refinement_stack= + semilattice laws (comm, assoc, idem) |
+| *Trace Potential / Lyapunov Bound* (\(\Phi(s_1) \le \Phi(s_0) + \delta\)) | Monotonic budgets, rate/quota ceilings, bounded slippage, non-positive Extractable Value (Clockwork Finance S&P'23), exact conservation (\(\delta = 0\) bidirectional) | =TracePotentialBound= / =NonIncreasingPotential= & =ConservationLaw= | =BusinessRefines.preserves_tracePotentialBound= (O(1) refinement transfer) |
+| *\(k\)-Safety Hyperproperties* (\(\forall \pi_1 \forall \pi_2.\, R(\pi_1,\pi_2)\)) | Split-order rounding/fee arbitrage, cross-tenant non-interference, order-fairness / commutativity (HyperLTL POST'14) | =TwoTraceProperty=, =SliceNonInterference=, =EconomicLaw= | =transfers_twoTrace_property= & =preserves_nonInterference= (O(1) transfer) |
+| *Finite-State Transition Automata* | Workflow step-skipping (NDSS'14), post-settlement phase regression, escrow/order lifecycles | =LifecycleLaw= (=lifecycle:=) + =BackwardSearch= | =withLifecycle_terminal_irreversible= & Prolog forward–backward duality |
+| *Open Assume–Guarantee Frontier* (\(A \setminus G\)) | Verified-system Reality Gap / unverified TCB & environment boundaries (EuroSys'17), microservice contract gaps | =openAssumptions= + =checkBusinessClosure= + in-process C11 FFI | =openAssumptions_empty_iff= (exact characterization of closed vs. external obligations) |
+| *Deterministic Kernel vs. Bounded Search Split* | SMT butterfly instability (Mariposa FMCAD'23), state-space explosion vs. nonlinear Z3 failure (TLA+/Apalache/Verus) | Zero-SMT Lean 4 kernel + =ConservativeMixin= + Zero-CLI Quint (=sim=/=tlc=/opt-in =apalache=) | =stackBusinessMixins_conservative= (provable immunity to context-pollution brittleness) |
+| *Functorial Parallel Product* (\(M_1 \otimes M_2\)) | Multi-service workflows & sagas (SIGMOD'87, POPL'05), reactive modules (FMSD'99), stateful API flows (ICSE'19, OWASP API6:2023) | =BusinessSpec.product= lifting =Protocol.product= + =business_refine= coupling | =BusinessRefines.product=, free bilateral =SliceNonInterference=, trace projection |
+| *Effect Commutativity & Mover Diamond* (\(e_1 \diamond e_2\)) | Lipton reduction (CACM'75), scalable commutativity (SOSP'13), Servois (TACAS'18), CIVL (CAV'18), CoSplit (PLDI'21), weak-isolation & order-fairness safety | =ObservationalCommutes=, =StateCommutes=, =DiamondCommutes= | =preserves_observationalCommutes=, =product_disjoint_diamond=, =diamondCommutes_trace_swap= |
+| *Certified Execution Monitor & Trace Validator* | Refinement mappings (TCS'91), security/edit automata (TISSEC'00, IJIS'05), TLA+ trace validation (2024), single-spec Lean verification (Veil CAV'25) | =RuntimeMonitor=, =enforceTrace=, =validateTrace=, =validateObservedTrace=, monitor combinators (=refineGuard=, =product=) | =enforceTrace_preserves_inv=, =enforceTrace_preserves_tracePotentialBound=, =validateTrace_sound=, =validateObservedTrace_sound= |
+| *Relational Unwinding & 2-Trace Confidentiality* (\(s_1 \approx_L s_2 \Rightarrow s_1' \approx_L s_2'\)) | Non-interference (S&P'82), robust & delimited declassification (CSFW'01, JCS'09), self-composition (CSFW'04), hyperproperties (JCS'10), OWASP BOLA/BOPLA | =StepNonInterference=, =RelationalNonInterference=, =AuthIndistinguishable= | =step_to_trace_nonInterference=, =preserves_relationalNonInterference=, =enforceTrace_preserves_relationalNonInterference= |
+| *Monotone Progression & Well-Founded Ranking* (\(\rho(s') < \rho(s)\)) | Temporal liveness (FOCS'77, TOPLAS'82), liveness-to-safety (POPL'18), stuck escrows, unrecoverable sagas, monotonic epochs/TTLs | =MonotoneProjection=, =WellFoundedProgress= | =monotoneProjection_trace=, =WellFoundedProgress.terminates= (constructive \(\le \rho(s_0)\) step bound) |
+| *Heterogeneous Stuttering Simulation* (\((S_c, E_c) \rightharpoonup (S_a, E_a)\)) | Stuttering refinement (TCS'91), forward simulations (I&C'95), Lean-to-Rust differential specs (OOPSLA'24), layered services with internal steps | =SimulationRefines= (=refl=, =trans=, =ofBusinessRefines=) | =trace_simulation=, =transfers_inv=, =transfers_tracePotentialBound=, =transfers_twoTrace_property= |
+| *Linear Capability Lifecycle* (\(\text{active} \cap \text{spent} = \emptyset\)) | Linear logic/types (TCS'87, IFIP'90), object capabilities (PhD'06), Obsidian (TOPLAS'20), Move Prover (CAV'22), voucher/ticket double-spend & resurrection | =CapabilityLifecycleLaw= | =capability_non_resurrection=, =capability_no_double_consume=, =preserves_capabilityLifecycle= |
+| *Fair-Step Convergence & Windowed Budget Potential* | Liveness & fairness (IPL'85, Springer'86, TOPLAS'94), Sagas (SIGMOD'87), fixed-window 2× boundary bursts (OWASP API4/API6:2023) | =FairStepProgress=, =WindowBudgetLaw= | =converges_under_helpful_budget=, =to_nonIncreasingPotential=, =windowBudget_span_bound=, =windowBudget_adjacent_window_bound= |
+| *Policy Equivalence & History Separation* (\(\text{Ref}_1 \wedge \text{Ref}_2\), \(A \cap B = \emptyset\)) | RBAC/SoD (Computer'96, CSFW'97, S&P'98), RT (S&P'02), Margrave change-impact (ICSE'05), Zanzibar (ATC'19), maker-checker & policy refactoring | =PolicyEquiv=, =HistorySeparationLaw= | =withSealedGuards_semantic_equiv=, =withSealedGuards_mem_equiv=, =historySeparation_no_self_pair= |
+| *Transitive Delegation & Hierarchical Sub-Budgets* (\(\text{anc} \preceq \text{leaf}\)) | Capabilities (CACM'66), Confused Deputy (OSR'88), speaks-for (TOCS'92), delegation certs (LNCS'99), Macaroons (NDSS'14), sub-allocation splitting | =LineageOf=, =AncestorRevocationLaw=, =HierarchicalBudgetLaw= | =blocks_descendant_trace=, =revocation_cascade_trace=, =descendant_bounded_by_initial_ancestor_cap= |
+| *Fail-Closed Quarantine & Compensable History* (\(\text{obs}(s_2)=\text{obs}(s_0) \wedge s_0 \le_H s_2\)) | WAL/ARIES recovery (LNCS'78, TODS'92), compensating LRTs (LNCS'05), monotone CRDT latches (SSS'11), crash-restart containment | =QuarantineLaw=, =CompensablePairLaw= | =persists_trace=, =blocks_restricted_trace=, =pair_restores_obs_preserves_history=, =embedded_compensation_preserves_obs= |
+| *Semantic Shared-State Rely-Guarantee* (\(G_1 \Rightarrow R_2 \wedge G_2 \Rightarrow R_1\)) | Rely-Guarantee (TOPLAS'83), modular temporal reasoning (1985), conjoining specs (TOPLAS'93,'95), assumption generation (ASE'02, TACAS'03) | =RelyGuaranteeContract=, =RelyGuaranteeDischarge=, =BusinessSpec.composeRelyGuarantee= | =composeRelyGuarantee_trace_sound=, =composeRelyGuarantee_preserves_shared_preorder=, =BusinessRefines.composeRelyGuarantee=, =RuntimeMonitor.composeRelyGuarantee= |
+| *Weighted Threshold Quorum* (\(\text{Nodup}(Q) \wedge \sum_{p \in Q} w(p) \ge T\)) | Threshold sharing (CACM'79), weighted voting (SOSP'79), Byzantine quorums (DC'98), RBAC/SoD constraints (CSFW'97, SACMAT'03, TISSEC'07) | =WeightedQuorumLaw=, =weightedQuorumGuard=, =totalWeight= | =weightedQuorum_blocks_single_below_threshold=, =quorum_intersection_of_majority=, =preserves_weightedQuorum= |
+| *Bounded-Skew Lease Envelope* (\(|t_L - t_A| \le \epsilon\)) | Distributed clocks (CACM'78), cache leases (SOSP'89), TrueTime uncertainty bounds (OSDI'12), geo-replicated revocation caches | =BoundedLeaseLaw=, =StrictUncertaintyLeaseLaw=, =leaseValidityGuard= | =boundedLease_auth_envelope=, =boundedLease_trace_rejects_past_envelope=, =strictLease_zero_staleness= |
+| *Three-Phase Pivot Saga Closure* (\(\text{Comp} \to \text{Pivot} \to \text{Done}\)) | Multidatabase sagas (ICDCS'92, ICDE'96), TP models (1993), weak isolation (SIGMOD'95, ICDE'00), beyond-2PC services (CIDR'07) | =SagaPhase=, =PivotSagaLaw= | =pivot_never_reverts_trace=, =pivot_commitment_persists_trace=, =abort_trace_restores_obs_preserves_history= |
+| *Joint-Consensus Handover* (\(w_{\text{old}}(Q) \ge T_{\text{old}} \wedge w_{\text{new}}(Q) \ge T_{\text{new}}\)) | State-machine reconfiguration (SIGACT News'10), Raft joint consensus (USENIX ATC'14), live signer/validator rotation | =JointQuorumLaw=, =jointQuorumGuard= | =JointQuorumLaw.intersects_old_and_new=, =blocks_below_old=, =blocks_below_new= |
+| *Multi-Asset Vector Conservation & Directional Rounding* (\(\Delta \text{surplus} \ge 0\)) | AMM/lending pools (2020, FC'21), deterministic MEV/BEV extraction (S&P'20, S&P'22), multi-currency clearing dust | =MultiAssetConservationLaw=, =RoundingDirectionLaw= | =trace_conserved=, =trace_no_rounding_extraction=, =to_nonIncreasingPotential= |
+| *Four-Valued Policy Composition Lattice* (\(\{N, T, F, B\}\)) | Belnap four-valued logic (1977), multi-policy access control (TODS'01, TISSEC'02, SACMAT'06, TISSEC'11) | =PolicyDecision=, =denyOverrides=, =infoJoin=, =PolicyLatticeLaw= | =denyOverrides_assoc=, =evalPolicies_denyOverrides_mem_deny=, =PolicyLatticeLaw.conflict_blocks= |
+| *Prototype-Extensible Challenge Contract* (open POO =self [...]=) | Vacuity & coverage (FMSD'01, STTT'03, STTT'06), spec/code mutation (Computer'78, ASE'00, TSE'11), small-scope & differential testing (DTJ'98, ICFP'00, TOSEM'02, TSE'16) | =LeanPoo.Challenge= (=defaultPipeline=, =sealedExtend=, =nonVacuity=, =backwardRefute=, =mutation=, =PrototypeRegistry=, =applyJsonConfig=) | =sealedExtend_preserves_sealed=, =defaultPipeline_rejects_vacuous_spec=, =defaultPipeline_rejects_translator_trap=, =applyJsonConfig_rejects_sealed_override= |
+| *Functional CLOS MOP + Orthogonal Contracts & Monad-Transformer Scheduling* | Prototype/mixin inheritance (OOPSLA'87,'90), CLOS MOP (SIGPLAN'88, MIT'91), Monads & transformers (POPL'92,'95), Effect handlers (ESOP'09, Haskell'15), Contracts (Computer'92, ICFP'02) | =LeanPoo.Object.MOP= (=MOP.Generic=, =MOP.SimpleGeneric=), orthogonal =DeclarativeMetadata.Contract.conjoin=, =LeanPoo.Quint.Scheduler= (=DispatchM= vs. =TransactionalM=) | =Generic.eval_eq_referenceCall=, =evalItems_all_eq_true_iff=, =Contract.conjoin_accepts=, =dispatchM_preserves_log_on_fatal_error=, =runStagesM_violation_skips_tail_id= |
+| *Proof-Carrying Agent Adversarial Synthesis, Strengthening & Oracles* | CEGAR/SyGuS/ICE/PIE (JACM'03, FMCAD'13, CAV'14, PLDI'16), Mutation/CEGIS (ICSE'05,'10, ASPLOS'06, TSE'11), neuro-symbolic LLM verification & BMC (FSE'23,'24, ICLR'24, CAV'24, ASE'24, ICSE'25) | =LeanPoo.Challenge.{Synthesis,Strengthening,Oracle}= (=CheckedSystem=, =runSynthesisLoop=, =Strengthening.runLoop=, =Oracle.fromBackwardSearch=, =Oracle.verifyItf=) | =verifyAttackTrace_disproves_safety=, =mechanical_translator_cannot_discriminate=, =runSynthesisLoop_sound=, =Strengthening.verify_strict_progress=, =Strengthening.runLoop_sound=, =Oracle.fromBackwardSearch_sound=, =Oracle.verifyItf_disproves_safety= |
+
+* Open Research Frontiers (Active Unsolved Problems)              :frontiers:
+:PROPERTIES:
+:CUSTOM_ID: open-frontiers
+:END:
+
+Scientific honesty requires distinguishing what an algebraic DSL solves
+structurally from what remains an *active open research frontier* across
+academia and industry:
+
+1. *Specification & Intent Formalization ("The Specification Gap")* ::
+   Formal verification proves conformance to a formal specification, /not/
+   whether the engineer forgot to specify a business requirement. Recent
+   multimodal invariant-inference work (e.g., SmartInv S&P'24) explores using
+   foundation models to propose candidate invariants from prose and code; how to
+   systematically couple probabilistic invariant synthesis with deterministic
+   proof-carrying kernels and counterexample-guided refinement remains an active
+   frontier.
+2. *Weak-Memory & Arbitrary Database Isolation Semantics* ::
+   Optimistic version fencing (=ObservationLaw.agreement= on a monotonic
+   version) eliminates stale-snapshot races /assuming/ atomic compare-and-swap at
+   the storage boundary. Formally verifying arbitrary SQL/ORM transaction
+   interleavings under heterogeneous weak isolation levels (`READ COMMITTED`,
+   Snapshot Isolation, causal consistency) without requiring full serializability
+   remains an active database + PL research area.
+3. *Quantitative, Probabilistic & Game-Theoretic Equilibria* ::
+   While =TracePotentialBound= and =TwoTraceProperty= prove deterministic worst-case
+   bounds, reasoning about *expected-value* attacks, stochastic latency/liquidity
+   dynamics, and multi-agent Nash/incentive-compatibility equilibria in open
+   markets requires bridging formal verification with probabilistic model
+   checking and mechanism design.
+4. *Continuous Formal-to-Runtime Conformance Across Polyglot Stacks* ::
+   Even with an explicit =openAssumptions= frontier and an in-process C11 FFI
+   boundary, host applications still perform I/O, serialization, and external
+   API calls. Automating differential conformance testing and runtime monitor
+   synthesis (extending Cedar's differential testing and Fonseca's PK boundary
+   testing) across polyglot host languages remains an ongoing engineering and
+   research challenge.

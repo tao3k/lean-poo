@@ -2,6 +2,8 @@
 import Std
 
 namespace LeanPoo.Object.ClosAdmission
+set_option genSizeOf false
+set_option genInjectivity false
 
 structure Signature where
   hasKey : Bool

@@ -3,6 +3,8 @@ import LeanPoo.Prototype.DictionaryBridge
 /-! Canonical packing of the existing slot-observation scope. The host supplies
 lexical parameterization and faithful frame/callback identities. No VM timing,
 thread scheduler, collector or arbitrary continuation semantics are inferred. -/
+set_option genSizeOf false
+
 namespace LeanPoo.Object
 universe u v w
 

@@ -6,14 +6,11 @@ scope and delegates to it. Parsing is not Org execution, link-target validation,
 or an assertion of an identical Emacs AST. The independent paper audit stays in
 just check-docs. JSON is discarded, not saved as a generated repository artifact.
 """
+from concurrent.futures import ThreadPoolExecutor
+import os
 from pathlib import Path
 import subprocess
 import sys
-
-try:
-    from .process_guard import collect
-except ImportError:
-    from process_guard import collect
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -26,14 +23,33 @@ def org_documents(root):
             'Tests/README.org', 'Benchmarks/README.org')] + sorted((root / 'docs').rglob('*.org'))
 
 
-def parse_documents(paths, command='pandoc', seconds=90):
-    """Use independent file scopes and the existing bounded process-group guard."""
-    command = [command, '--sandbox', '--from=org', '--to=json', '--file-scope',
-               '--output=/dev/null', *map(str, paths)]
-    process = subprocess.Popen(command, stdout=subprocess.PIPE,
-                               stderr=subprocess.STDOUT, start_new_session=True)
-    code, _ = collect(process, lambda line: sys.stdout.buffer.write(line), seconds)
-    return code
+def _parse_batch(paths, command='pandoc', seconds=90):
+    """Run one bounded Pandoc batch with independent file scopes."""
+    cmd = [command, '--sandbox', '--from=org', '--to=json', '--file-scope',
+           '--output=/dev/null', *map(str, paths)]
+    try:
+        result = subprocess.run(cmd, timeout=seconds)
+        return result.returncode
+    except subprocess.TimeoutExpired:
+        return 124
+
+
+def parse_documents(paths, command='pandoc', seconds=90, workers=None):
+    """Use independent file scopes across bounded parallel Pandoc workers."""
+    paths = list(paths)
+    if not paths:
+        return 0
+    max_workers = workers if workers is not None else min(8, os.cpu_count() or 1)
+    if max_workers <= 1 or len(paths) < 16:
+        return _parse_batch(paths, command=command, seconds=seconds)
+    batch_count = min(max_workers, len(paths))
+    batches = [paths[i::batch_count] for i in range(batch_count)]
+    with ThreadPoolExecutor(max_workers=batch_count) as pool:
+        codes = list(pool.map(lambda batch: _parse_batch(batch, command=command, seconds=seconds), batches))
+    for code in codes:
+        if code != 0:
+            return code
+    return 0
 
 
 def main():

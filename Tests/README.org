@@ -693,3 +693,23 @@ publication. The corresponding guides describe universal proof boundaries.
 
 - [[file:QueueSelection.lean][QueueSelection]] checks 96 scenarios across four cost profiles, exact reference
   counters, both candidate ceilings, scalar oracles and topology-based engines.
+
+- [[file:ProtocolRefinement.lean][ProtocolRefinement]] checks reusable record-style ~Protocol~ traits (ownership
+  transfer, monotonic publication, atomic reference counting), stuttering-or-step forward
+  simulations (~ProtocolRefinement~), transitive 2-hop refinement, product refinements,
+  composable guard mixins, and single-key / multi-key batch ~ProofObject~ registry reuse.
+
+- [[file:MopDispatch.lean][MopDispatch]] validates ~LeanPoo.Object.MOP~ and ~LeanPoo.Proof.DispatchProtocol~
+  with six kernel-checked Red-Team / Blue-Team adversarial proofs over Lean 4 native
+  ~structure extends~ + ~C4Dispatch~ hierarchies: shape-cache poisoning vs invalidation,
+  ~register~ overwrite vs monotonic ~contribute~ / ~registerWhen~, rogue CLOS ~:before~
+  vs modular ~allCandidates~ soundness, flat dispatch vs C4 multi-axis inheritance,
+  warm-cache value-guard enforcement, ~DispatchTable~ arity refusal / ~Sound~, and
+  ~derive_dictionary~ ~MOP.stackProto~ bridge commutation.
+
+- [[file:QuintProjection.lean][QuintProjection]] checks ~LeanPoo.Quint.Spec~ and ~LeanPoo.Quint.Emit~: automatic
+  frame-condition disjointness and total variable coverage, monotonic conjunctive
+  invariant stacking, ~derive_dictionary~ ~QntSpec~ bridge commutation, oracle
+  preservation across single-action red-team negative mutants (~deriveMutant~),
+  ~C4Dispatch~ layered spec composition (~composeSpecByC4~), unbounded
+  ~BoundedQuintProjection.trace_sound~, and standalone ~.qnt~ emission guards.

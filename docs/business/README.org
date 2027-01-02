@@ -1,0 +1,119 @@
+#+TITLE: LeanPoo.Business
+#+SUBTITLE: Prototype-Oriented Business-Logic Formal Verification & Adversarial Refutation
+#+CATEGORY: leanpoo-business
+#+STARTUP: overview indent align
+#+OPTIONS: toc:2 num:t ^:nil
+#+PROPERTY: header-args :eval no
+#+LANGUAGE: en
+
+#+begin_quote
+*Architectural Thesis:* Business logic is not a monolithic imperative heap; it is
+a /layered policy algebra/ over immutable domain states. By combining
+prototype-oriented mixins (=LeanPoo.Prototype.Proto=), conjunctive C4 security
+inheritance (=contract-and=), Horn-clause declarative rules, and non-SMT
+multi-engine refutation, =LeanPoo.Business= achieves constructive unbounded
+proofs inside the Lean 4 kernel (=0 sorryAx=, zero SMT in the TCB), constructive
+multi-step & 2-trace refutation offline, and zero-serialization C11 FFI
+enforcement at runtime.
+#+end_quote
+
+* Verification Architecture Overview                                 :overview:
+:PROPERTIES:
+:CUSTOM_ID: overview
+:RFC:      https://github.com/tao3k/lean-poo/issues/18
+:AXIOMS:   0 sorryAx, 0 native_decide, 0 SMT in proof TCB
+:END:
+
+=LeanPoo.Business= enforces a strict three-pillar separation of concerns:
+
+- Constructive Unbounded Proofs (Lean 4 Kernel) ::
+  Every conservation law, non-bypassable =SealedGuard=, idempotency invariant,
+  and DSL metatheorem is checked strictly by the Lean 4 kernel without invoking
+  Z3 or Boogie.
+- Offline Multi-Engine Refutation (Non-SMT by Default) ::
+  A single =BusinessSpec= prototype projects into Quint (=sim= Rust concrete
+  simulator and =tlc= explicit-state BFS with =includeApalache := false=),
+  =BackwardSearch= (goal-directed reverse BFS from =threat_query ?-=),
+  =AlgorithmicRefutation= (2-trace economic hyperproperties), and
+  =ContractClosureModel= (acyclic Assume-Guarantee DAGs).
+- In-Process Production Runtime (C11 FFI) ::
+  Host languages (C/C++, Rust, Go, Python, TypeScript, Gerbil Scheme) call
+  =LeanPoo.FFI.BusinessExports= directly in-process—zero serialization, zero
+  JVM, and zero duplication of business verification inside native POO runtimes
+  such as =gerbil-poo=.
+
+* Modular Documentation Map                                        :index:nav:
+:PROPERTIES:
+:CUSTOM_ID: module-map
+:END:
+
+#+NAME: tbl:doc-modules
+#+CAPTION: Modular documentation suite under =docs/business/=
+| # | Module | Primary Focus | Key Anchors |
+|---+--------+---------------+-------------|
+| 1 | [[file:dafny-pain-points.org][Dafny Community Pain Points]] | Empirical survey of open =dafny-lang/dafny= issues & structural root causes | [[file:dafny-pain-points.org::#brittleness][Brittleness]], [[file:dafny-pain-points.org::#dynamic-frames][Dynamic Frames]], [[file:dafny-pain-points.org::#liskov-hazard][Liskov Hazard]] |
+| 2 | [[file:interface-design.org][Interface & Prototype Design]] | =BusinessSpec= law algebra, =BusinessMixin= combinators, O(1) reuse, Dafny comparison | [[file:interface-design.org::#law-primitives][Law Primitives]], [[file:interface-design.org::#dafny-comparison][Dafny Comparison]] |
+| 3 | [[file:lean-prolog-dsl.org][Lean-Prolog Declarative DSL]] | Scoped Horn clauses (=sealed_rule :-=), Prolog goals (=threat_query ?-=), =business_refine= | [[file:lean-prolog-dsl.org::#prolog-paradigm][Prolog Paradigm]], [[file:lean-prolog-dsl.org::#dsl-walkthrough][Walkthrough]] |
+| 4 | [[file:dsl-metatheory.org][DSL Scientific Foundation & Formal Metatheory]] | Kernel-proved semilattice laws, trace simulation, zero-brittleness, Prolog duality, non-vacuity | [[file:dsl-metatheory.org::#refinement-preorder][Refinement Preorder]], [[file:dsl-metatheory.org::#semilattice-laws][Semilattice]], [[file:dsl-metatheory.org::#prolog-duality][Prolog Duality]] |
+| 5 | [[file:amplification-pipeline.org][Vulnerability Amplification Pipeline]] | Quint =sim=/=tlc= + =BackwardSearch= + =AlgorithmicRefutation= + =AttackReplay= (5-vuln benchmark) | [[file:amplification-pipeline.org::#quint-smt-discipline][SMT Discipline]], [[file:amplification-pipeline.org::#five-vuln-benchmark][5-Vuln Matrix]] |
+| 6 | [[file:ffi-runtime-boundary.org][Runtime C11 FFI vs Offline Check Boundary]] | Strict separation between in-process C11 ABI and offline Quint/TLC runners; host purity | [[file:ffi-runtime-boundary.org::#two-zone-boundary][Two-Zone Boundary]], [[file:ffi-runtime-boundary.org::#c11-abi][C11 ABI Table]] |
+| 7 | [[file:paper-research/README.org][CS Problem-Space Research Suite]] | 28-dimensional academic + industrial problem space (PL, Security, DB, Systems, FM), minimal algebraic unification, MOP-vs-Monad-Transformer reflection, agent adversarial synthesis & open frontiers | [[file:paper-research/README.org::#problem-space][Problem Space]], [[file:paper-research/README.org::#problem-to-algebra][Algebra Map]], [[file:paper-research/README.org::#open-frontiers][Open Frontiers]] |
+| 8 | [[file:ai-amplification-evidence.org][AI Defect Amplification & Non-Hardcoded Evidence]] | Kernel-proved evidence of unconstrained LLM bug amplification (=prototypes+=) and non-hardcoded open JSON-POO / POO-mixin scheduling | [[file:ai-amplification-evidence.org::#unconstrained-amplification][Unconstrained Amplification]], [[file:ai-amplification-evidence.org::#non-hardcoded-architecture][Non-Hardcoded Proof]] |
+
+* Verified Implementation & Audit Inventory                        :inventory:
+:PROPERTIES:
+:CUSTOM_ID: inventory
+:END:
+
+** Core Library Modules [23/23]
+
+- [X] [[file:../../LeanPoo/Object/MOP.lean][LeanPoo/Object/MOP.lean]] :: Modular canonical C4 MOP package (=LeanPoo/Object/MOP/{Core,Generic,SimpleGeneric}.lean=) unifying monad-free CLOS multiple dispatch (=MOP.Generic=, =MOP.SimpleGeneric=, =:around=/=:primary=/=:refine=, =SimplePolicy=) with effectful =standard1=/=standard2=, strictly orthogonal to =Contract= wrappers.
+
+- [X] [[file:../../LeanPoo/Business/Interface.lean][LeanPoo/Business/Interface.lean]] :: Orthogonal law algebra (=ConservationLaw=, =LifecycleLaw=, =SealedGuard=, =IdempotencyLaw=, =ObservationLaw= with derived =agreement=/=boundedDiff=, =ThreatGoal=, =EconomicLaw=), =BusinessSpec= (=derive_dictionary=), =BusinessMixin=, =TwoTraceProperty=, =SliceNonInterference=, =TracePotentialBound= / =NonIncreasingPotential=, =toContractNode=.
+- [X] [[file:../../LeanPoo/Business/Combinators.lean][LeanPoo/Business/Combinators.lean]] :: Monotonic POO combinators (=withSealedGuard=, =withForbid=, =withIdempotency=, =withObservation=, =withConservation=, =withLifecycle=, =withThreat=, =withAssumeGuarantee=) + kernel nonlinear accounting (=exactBasisPointSplit=, =ceilDiv_subadditive=, =proRataDustDistribution=).
+- [X] [[file:../../LeanPoo/Business/Projection.lean][LeanPoo/Business/Projection.lean]] :: =refuteBusinessThreats=, =refuteEconomicLaw=, =checkBusinessClosure=, =openAssumptions= (assume–guarantee \(A \setminus G\) frontier), =projectThreatInvariants=, =strictNonSmtQuintProfile= preset.
+- [X] [[file:../../LeanPoo/Business/Syntax.lean][LeanPoo/Business/Syntax.lean]] :: Lexically scoped Lean-Prolog DSL (=sealed_rule=, =forbid_rule=, =threat_query=, =economic_law=, 7-clause orthogonal =business_refine=).
+- [X] [[file:../../LeanPoo/Business/Metatheory.lean][LeanPoo/Business/Metatheory.lean]] :: Formal scientific metatheory of the DSL (kernel-checked theorems covering conservative extension, 2-trace / non-interference / trace-potential O(1) transfer, and downward-closed forbid dominance).
+- [X] [[file:../../LeanPoo/Business/Composition.lean][LeanPoo/Business/Composition.lean]] :: Functorial parallel product (=BusinessSpec.product=), trace projections, free bilateral slice non-interference, and effect commutativity (=ObservationalCommutes=, =StateCommutes=, =DiamondCommutes=).
+- [X] [[file:../../LeanPoo/Business/Monitor.lean][LeanPoo/Business/Monitor.lean]] :: Certified executable suppression monitors (=RuntimeMonitor=, =enforceTrace=) and full/partial-observation trace validators (=validateTrace=, =validateObservedTrace=).
+- [X] [[file:../../LeanPoo/Business/Relational.lean][LeanPoo/Business/Relational.lean]] :: Heterogeneous stuttering simulation (=SimulationRefines=), 2-trace relational non-interference & local unwinding (=StepNonInterference=, =RelationalNonInterference=, =AuthIndistinguishable=), monotone progression (=MonotoneProjection=), and constructive bounded progress (=WellFoundedProgress=).
+- [X] [[file:../../LeanPoo/Business/Algebra.lean][LeanPoo/Business/Algebra.lean]] :: Reusable policy equivalence & zero-regression guard-stack refactoring (=PolicyEquiv=, =withSealedGuards_semantic_equiv=, =withSealedGuards_mem_equiv=), linear capability lifecycles (=CapabilityLifecycleLaw=, =capabilityActiveGuard=), multi-step history separation (=HistorySeparationLaw=, =historySeparationGuard=), windowed budget envelopes (=WindowBudgetLaw=, =windowBudgetGuard=), and fair-step convergence (=FairStepProgress=).
+- [X] [[file:../../LeanPoo/Business/Modular.lean][LeanPoo/Business/Modular.lean]] :: Reusable transitive delegation & ancestor revocation (=LineageOf=, =AncestorRevocationLaw=, =ancestorRevocationGuard=), hierarchical lineage budgets (=HierarchicalBudgetLaw=, =hierarchicalBudgetGuard=), fail-closed quarantine persistence (=QuarantineLaw=, =quarantineGuard=), history-preserving compensable pairs (=CompensablePairLaw=), and semantic shared-state Rely-Guarantee composition (=RelyGuaranteeContract=, =RelyGuaranteeDischarge=, =BusinessSpec.composeRelyGuarantee=, =RuntimeMonitor.composeRelyGuarantee=).
+- [X] [[file:../../LeanPoo/Business/Governance.lean][LeanPoo/Business/Governance.lean]] :: Reusable weighted threshold quorum governance (=WeightedQuorumLaw=, =weightedQuorumGuard=, =quorum_intersection_of_majority=), bounded-skew & zero-staleness lease envelopes (=BoundedLeaseLaw=, =StrictUncertaintyLeaseLaw=, =leaseValidityGuard=), and three-phase compensable–pivot–retriable saga closure (=SagaPhase=, =PivotSagaLaw=).
+- [X] [[file:../../LeanPoo/Business/Reconfiguration.lean][LeanPoo/Business/Reconfiguration.lean]] :: Reusable joint-consensus epoch handover (=JointQuorumLaw=, =jointQuorumGuard=, =JointQuorumLaw.intersects_old_and_new=), multi-asset vector conservation & directional rounding safety (=MultiAssetConservationLaw=, =RoundingDirectionLaw=, =trace_no_rounding_extraction=), and four-valued policy composition lattices (=PolicyDecision=, =denyOverrides=, =infoJoin=, =PolicyLatticeLaw=, =policyLatticeGuard=).
+- [X] [[file:../../LeanPoo/Business/Strategy.lean][LeanPoo/Business/Strategy.lean]] :: Agent-driven dynamic JSON-POO verification strategy (=business-fast-sim=, =business-state-race=, =business-symbolic-arith=, =business-full-audit=) with C4 =$sealed=/=$min= guardrails and IR-adaptive routing (=sim=/=tlc=/=apalache=).
+- [X] [[file:../../LeanPoo/Challenge/Contract.lean][LeanPoo/Challenge/Contract.lean]] :: Top-level prototype-extensible challenge contract (=Budget=, =Verdict=, =Stage=, =Pipeline=, =Mixin=, =sealedExtend=) dual to =LeanPoo.Proof=, with open JSON parameters, open stage categories, and kernel-proved fail-closed conjunction and monotonic sealed-stage preservation.
+- [X] [[file:../../LeanPoo/Challenge/Refutation.lean][LeanPoo/Challenge/Refutation.lean]] :: Open refutation & anti-translator challenge prototypes (=Target=, =nonVacuity=, =backwardRefute=, =mutation=, =relational=, =differential=, =addStage=) defeating vacuous specs and mechanical 1-to-1 translation.
+- [X] [[file:../../LeanPoo/Challenge/Audit.lean][LeanPoo/Challenge/Audit.lean]] :: Open registry-driven audit orchestration (=quintEscalation=, =boundaryFrontier=, =PrototypeRegistry=, =defaultPipeline=, =fullAuditPipeline=) and C4-guarded JSON dynamic scheduling (=applyJsonConfig=).
+- [X] [[file:../../LeanPoo/Challenge/Synthesis.lean][LeanPoo/Challenge/Synthesis.lean]] :: Verifier-guided adversarial refutation synthesis (=CheckedSystem=, =DiscriminationWitness=, =runSynthesisLoop=) proving untrusted counterexample soundness, anti-translator impossibility, and unforgeable CEGIS certification inside Lean's kernel.
+- [X] [[file:../../LeanPoo/Challenge/Strengthening.lean][LeanPoo/Challenge/Strengthening.lean]] :: Monotonic counterexample-guided specification strengthening (=Strengthening.verify_strict_progress=, =Strengthening.runLoop_sound=) tightening under-constrained specs via =$appendOnly= =withThreat= without vacuity or kill regression.
+- [X] [[file:../../LeanPoo/Challenge/Oracle.lean][LeanPoo/Challenge/Oracle.lean]] :: Constructive counterexample oracles (=Oracle.fromBackwardSearch_sound=, =Oracle.verifyItf_disproves_safety=) bridging =BackwardSearch= and zero-trust external Quint/TLC/Apalache ITF traces into Lean's kernel.
+- [X] [[file:../../LeanPoo/Quint/Scheduler.lean][LeanPoo/Quint/Scheduler.lean]] :: Polymorphic Monad Transformer process & multi-backend scheduler (=DispatchM= vs. =TransactionalM=, =runStagesM=, =runFileM=) proving log preservation across fatal errors and early-exit skipping of TLC/Apalache at =m := Id= while executing live processes at =m := IO=.
+- [X] [[file:../../LeanPoo/Quint/Ir.lean][LeanPoo/Quint/Ir.lean]] :: Official =quint typecheck --out= typed & effect-checked JSON IR parser, frame-aware static business-logic effect auditor, and complexity feature extractor.
+- [X] [[file:../../LeanPoo/Quint/Itf.lean][LeanPoo/Quint/Itf.lean]] :: Standard ITF (=--out-itf=) counterexample trace parser, per-step state diff extractor, and =leanpoo.counterexample.v1= replay bridge.
+
+** Library vs. Vertical Consumer Boundary
+
+~LeanPoo~ is strictly a general-purpose formal verification library providing
+reusable public interfaces, algebraic combinators, metatheory, and self-contained
+core tests ([[file:../../Tests/BusinessSyntax.lean][Tests/BusinessSyntax.lean]], [[file:../../Tests/BusinessMetatheory.lean][Tests/BusinessMetatheory.lean]],
+[[file:../../Tests/BusinessComposition.lean][Tests/BusinessComposition.lean]], [[file:../../Tests/BusinessRelational.lean][Tests/BusinessRelational.lean]],
+[[file:../../Tests/BusinessAlgebra.lean][Tests/BusinessAlgebra.lean]], [[file:../../Tests/BusinessModular.lean][Tests/BusinessModular.lean]],
+[[file:../../Tests/BusinessGovernance.lean][Tests/BusinessGovernance.lean]],
+[[file:../../Tests/BusinessReconfiguration.lean][Tests/BusinessReconfiguration.lean]],
+[[file:../../Tests/ChallengePipeline.lean][Tests/ChallengePipeline.lean]],
+[[file:../../Tests/ChallengeSynthesis.lean][Tests/ChallengeSynthesis.lean]],
+[[file:../../Tests/ChallengeStrengthening.lean][Tests/ChallengeStrengthening.lean]],
+[[file:../../Tests/MopDispatch.lean][Tests/MopDispatch.lean]],
+[[file:../../Tests/QuintIrAndStrategy.lean][Tests/QuintIrAndStrategy.lean]],
+[[file:../../Tests/QuintScheduler.lean][Tests/QuintScheduler.lean]],
+[[file:../../Tests/FFIBusinessRoundtrip.lean][Tests/FFIBusinessRoundtrip.lean]]). Vertical-industry policy, authorization, and business-logic
+specifications live in downstream consumer repositories such as
+~hardenedlinux/vertical-poo-spec~, and computer-engineering subdomains live in
+~tao3k/deterministic-engineering~.
+
+#+begin_tip
+*Recommended reading order:* Start with [[file:dafny-pain-points.org][Dafny Pain Points]] for empirical
+motivation, proceed through [[file:interface-design.org][Interface Design]] and [[file:lean-prolog-dsl.org][Lean-Prolog DSL]], then study
+[[file:dsl-metatheory.org][DSL Scientific Metatheory]] for the formal proofs of why the DSL works.
+#+end_tip

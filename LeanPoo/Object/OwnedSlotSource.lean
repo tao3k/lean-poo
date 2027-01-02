@@ -5,6 +5,8 @@ import LeanPoo.Object.SourcePreparation
 not notify a source, advance its revision, or repair its private marker. -/
 namespace LeanPoo.Object.OwnedSlotSource
 
+set_option genSizeOf false
+
 open SlotPreparation SourcePreparation
 
 structure Source (Self Value : Type) where

@@ -1,0 +1,161 @@
+#+TITLE: Track IX: Dynamic Reconfiguration, Directional Rounding & Policy Lattices
+#+SUBTITLE: Dimensions XXI–XXIII — Joint-Consensus Handover, Multi-Asset Value Extraction & Four-Valued Policy Composition
+#+CATEGORY: leanpoo-paper-research
+#+STARTUP: overview indent align
+#+OPTIONS: toc:2 num:t ^:nil
+#+PROPERTY: header-args :eval no
+#+LANGUAGE: en
+
+[[file:README.org][← Problem-Space Research Index]] · [[file:quorum-leases-and-sagas.org][← Track VIII: Quorums, Leases & Pivot Sagas]] · [[file:challenge-engines-and-spec-mutation.org][Next: Track X — Challenge Engines & Spec Mutation →]]
+
+#+begin_quote
+*Scope:* Track VIII formalized fixed-weight threshold quorums, bounded-skew
+lease envelopes, and three-phase pivot-split sagas. Track IX closes three
+closely related distributed-governance and economic-safety frontiers observed
+across consensus reconfiguration, multi-asset clearing/AMM engines, and
+multi-authority authorization systems:
+1. *Live quorum reconfiguration & joint-consensus handover* (Dimension XXI),
+2. *Multi-asset vector conservation & directional rounding safety* (Dimension XXII), and
+3. *Four-valued policy conflict resolution & deny-overrides lattices* (Dimension XXIII).
+Each dimension maps directly to constructive, domain-neutral algebraic laws in
+=LeanPoo.Business.Reconfiguration=.
+#+end_quote
+
+* Dimension XXI: Dynamic Quorum Reconfiguration & Joint Consensus    :dim21:
+:PROPERTIES:
+:CUSTOM_ID: dim21-reconfiguration
+:LITERATURE: Lamport/Malkhi/Zhou SIGACT News'10, Ongaro & Ousterhout USENIX ATC'14
+:ABSTRACTION: JointQuorumLaw, jointQuorumGuard, JointQuorumLaw.intersects_old_and_new
+:END:
+
+** Empirical & Academic Failure Pattern
+
+Rotating signers, validators, or governance keys in a live distributed system
+cannot switch every node atomically from old configuration \(C_{\text{old}}\) to
+new configuration \(C_{\text{new}}\):
+
+1. *Split-Brain Dual Majorities During Cutover* ::
+   If a subset of nodes still enforces \(C_{\text{old}}\) while another subset
+   independently switches to \(C_{\text{new}}\), disjoint majorities can form
+   concurrently under the two configurations—allowing conflicting decisions
+   (double-release, dual leaders, or conflicting policy roots) with zero shared
+   witness principal (Lamport, Malkhi & Zhou SIGACT News'10; Ongaro & Ousterhout
+   USENIX ATC'14).
+2. *Old-Only or New-Only Premature Finalization* ::
+   When a handover endpoint validates only the incoming weight table (or only
+   the outgoing weight table), a minority under the opposite epoch can push
+   through an uncoordinated transition while the other epoch remains active.
+
+** Minimal Algebraic Abstraction (=JointQuorumLaw=)
+
+Rather than encoding Raft logs or specific consensus RPCs, =LeanPoo.Business.Reconfiguration=
+captures the pure quorum-handover invariant:
+
+- =JointQuorumLaw=: during any step where =inHandover s e= holds, approvers must
+  be distinct (=Nodup=), dynamically eligible, and simultaneously reach *both*
+  =oldThreshold= under =oldWeight= and =newThreshold= under =newWeight=.
+- =JointQuorumLaw.intersects_old_and_new=: constructively proves (with zero
+  =Classical.choice=) that every joint-consensus approval bundle shares at least
+  one explicit principal with *every* old-epoch majority quorum =qOld= and at
+  least one explicit principal with *every* new-epoch majority quorum =qNew=.
+- =blocks_below_old=, =blocks_below_new=, =JointQuorumLaw.ofRefines=,
+  and =RuntimeMonitor.enforceTrace_preserves_jointQuorum=: O(1) refinement and
+  runtime-monitor preservation across arbitrary mixin stacks.
+
+* Dimension XXII: Multi-Asset Conservation & Directional Rounding    :dim22:
+:PROPERTIES:
+:CUSTOM_ID: dim22-rounding
+:LITERATURE: Angeris et al. Cryptoeconomic Systems'20, Daian et al. S&P'20, Bartoletti et al. FC'21, Qin/Zhou/Gervais S&P'22
+:ABSTRACTION: MultiAssetConservationLaw, RoundingDirectionLaw, trace_no_rounding_extraction
+:END:
+
+** Empirical & Academic Failure Pattern
+
+Scalar single-currency conservation (=ConservationLaw=) misses two pervasive
+production financial and clearing vulnerabilities:
+
+1. *Cross-Asset Imbalance in Multi-Currency Baskets* ::
+   Multi-asset clearinghouses, liquidity pools, and multi-currency ledgers
+   update multiple asset coordinates simultaneously; preserving only a single
+   aggregate or checking one leg lets value leak on an untracked asset index
+   (Angeris et al. 2020; Bartoletti et al. FC'21).
+2. *Split-and-Merge Rounding Dust Extraction* ::
+   When integer division rounds in favor of the caller instead of the protocol,
+   an adversary can split one large order into \(N\) dust operations (or loop
+   deposit/redeem cycles) to extract unbounded fractional value across traces—a
+   classic deterministic extractable-value vector (Daian et al. S&P'20;
+   Qin, Zhou & Gervais S&P'22).
+
+** Minimal Algebraic Abstraction (=MultiAssetConservationLaw= & =RoundingDirectionLaw=)
+
+- =MultiAssetConservationLaw State Effect Asset=: lifts conservation to an
+  arbitrary asset index type (=total : State → Asset → Int=, =bound : State → Asset → Prop=),
+  proving =trace_conserved= and =trace_bound= universally across all assets and
+  projecting any individual asset back to scalar =ConservationLaw=.
+- =RoundingDirectionLaw State Effect=: requires every authorized step to move
+  cumulative protocol rounding surplus monotonically (=protocolSurplus s' ≥ protocolSurplus s=),
+  proving:
+  - =trace_surplus_monotone=: monotone surplus across arbitrary traces,
+  - =trace_no_rounding_extraction=: net counterparty extraction
+    \(\text{protocolSurplus}(s_0) - \text{protocolSurplus}(s_1) \le 0\), and
+  - =to_nonIncreasingPotential=: direct embedding into =NonIncreasingPotential=
+    over negated surplus.
+
+* Dimension XXIII: Four-Valued Policy Composition & Conflict Lattices :dim23:
+:PROPERTIES:
+:CUSTOM_ID: dim23-policy-lattice
+:LITERATURE: Belnap 1977, Jajodia et al. TODS'01, Bonatti et al. TISSEC'02, Tschantz & Krishnamurthi SACMAT'06, Bruns & Huth TISSEC'11
+:ABSTRACTION: PolicyDecision, denyOverrides, infoJoin, PolicyLatticeLaw, policyLatticeGuard
+:END:
+
+** Empirical & Academic Failure Pattern
+
+Boolean authorization predicates conflate *"no rule matched"* with *"explicitly
+forbidden"* and silently mask contradictions when multiple administrative
+domains compose policies:
+
+1. *Silent Abstention-as-Permit or First-Match Ordering Bugs* ::
+   Composing multi-authority policies with ad-hoc sequential =if/else= chains
+   makes decisions sensitive to rule registration order and lets an inapplicable
+   module accidentally pass or shadow a downstream prohibition (Jajodia et al.
+   TODS'01; Bonatti, De Capitani di Vimercati & Samarati TISSEC'02; Tschantz &
+   Krishnamurthi SACMAT'06).
+2. *Unrecorded Contradictions Across Authorities* ::
+   Following Belnap's four-valued logic (Belnap 1977; Bruns & Huth TISSEC'11),
+   authorization systems need four explicit values—=abstain= (\(N\)), =permit=
+   (\(T\)), =deny= (\(F\)), and =conflict= (\(B\))—so contradictions are
+   explicitly represented and resolved fail-closed rather than exploding or
+   leaking permission.
+
+** Minimal Algebraic Abstraction (=PolicyDecision= & =PolicyLatticeLaw=)
+
+- =PolicyDecision=: four-valued inductive (=abstain | permit | deny | conflict=).
+- =denyOverrides= & =infoJoin=: kernel-proved associative, commutative,
+  idempotent operators (=denyOverrides_assoc=, =denyOverrides_comm=,
+  =denyOverrides_idem=, =infoJoin_assoc=, =infoJoin_comm=, =infoJoin_idem=),
+  with exact absorption laws (=evalPolicies_denyOverrides_mem_deny=,
+  =evalPolicies_denyOverrides_mem_conflict_ne_permit=).
+- =failClosedAdmits= & =PolicyLatticeLaw=: lifts four-valued composition into
+  =SealedGuard= (=policyLatticeGuard=), guaranteeing =deny_blocks=,
+  =conflict_blocks=, =abstain_blocks=, O(1) =BusinessRefines= transfer, and
+  =RuntimeMonitor.enforceTrace_preserves_policyLattice=.
+
+* Open Frontiers Highlighted by Track IX                         :frontiers:
+:PROPERTIES:
+:CUSTOM_ID: track9-frontiers
+:END:
+
+1. *Multi-Epoch Chained Reconfigurations* ::
+   =JointQuorumLaw= certifies safe two-epoch overlap (\(C_{\text{old}} \to C_{\text{old,new}} \to C_{\text{new}}\)).
+   Verifying liveness and progress across pipelined chains of overlapping
+   reconfigurations remains an active distributed-consensus research frontier.
+2. *Nonlinear Invariant Coupling Across Multi-Asset Pools* ::
+   =MultiAssetConservationLaw= and =RoundingDirectionLaw= certify linear
+   vector conservation and monotonic surplus. Pairing them with general convex
+   trading-function invariants (e.g., constant-product and concentrated-liquidity
+   curves under bounded discretization error) remains a rich quantitative-FM area.
+3. *Policy Change-Impact & Conflict Localization* ::
+   =infoJoin= detects contradictions explicitly as =.conflict=. Synthesizing
+   minimal culprit policy subsets explaining *why* a composed multi-authority
+   rule set produced =.conflict= connects formal policy lattices with diagnostic
+   change-impact analysis.

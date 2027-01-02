@@ -1,6 +1,7 @@
 import LeanPoo.Object.Builder
 import LeanPoo.Object.StrictBuilder
 import LeanPoo.Object.Memo
+import LeanPoo.Object.Instantiation
 
 /-!
 Lean-native construction for the paper's object expression. `do` builds the
@@ -149,5 +150,12 @@ def Memoized.extendStrict {Key : Type u} {Value : Key → Type v}
     (program : Declaration.StrictBuilder Key Value PUnit) :
     Except (DefinitionError Key) (Memoized Key Value) :=
   parent.defineStrictWith name [parent.plan.root] program
+
+instance {Key : Type} {Value : Key → Type} : C4Dispatch (Plan Key Value) where
+  precedence p := p.precedence
+
+instance {Key : Type} {Value : Key → Type} [BEq Key] [LawfulBEq Key] [Hashable Key] :
+    C4Dispatch (Memoized Key Value) where
+  precedence m := m.plan.precedence
 
 end LeanPoo.Object

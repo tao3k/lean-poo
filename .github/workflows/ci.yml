@@ -2,7 +2,7 @@ name: Lean CI
 
 on:
   push:
-    branches: [main, feat/lean-native-poo]
+    branches: [main, feat/lean-native-poo, feat/protocol-refinement-and-dsl]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -11,9 +11,9 @@ permissions:
   contents: read
 
 jobs:
-  library:
+  lean-build-and-check:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: taiki-e/install-action@just
@@ -30,74 +30,52 @@ jobs:
           lint: false
           use-github-cache: false
       - uses: actions/cache/restore@v5
-        id: library-cache
+        id: lake-cache
         with:
-          path: .lake/build
-          key: lean-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lakefile.toml', 'lake-manifest.json') }}-${{ github.sha }}
+          path: |
+            .lake/build
+            Examples/Business/.lake/build
+          key: lake-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lakefile.toml', 'lakefile.dev.toml', 'lake-manifest.json', 'Examples/Business/lakefile.toml') }}-${{ github.sha }}
           restore-keys: |
-            lean-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lakefile.toml', 'lake-manifest.json') }}-
-      - name: Build public library, proofs and shared pressure implementation
-        run: lake build LeanPoo LeanPoo:shared Examples.Support.GeneralizedFork:dynlib Examples indexedRegistryScale scopedTransactionScale keyIndexScale cachedPreparationScale contextSlotScale resultIndexScale cyclicClosureScale closureLayoutScale hybridClosureScale
-      - name: Check standalone C4 types
-        run: lake env lean LeanPoo/C4/Types.lean
-      - name: Check validation supervisors
-        run: python3 -m unittest discover -s tools/tests -p 'test_*.py'
+            lake-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lakefile.toml', 'lakefile.dev.toml', 'lake-manifest.json', 'Examples/Business/lakefile.toml') }}-
+      - name: Verify public library-only Lake package (lakefile.toml)
+        run: lake build LeanPoo leanpoo-verify
+      - name: Build LeanPoo, Tests, Examples, and native controls via Lake dev config
+        run: |
+          lake -f lakefile.dev.toml build \
+            LeanPoo Tests Examples \
+            indexedRegistryScale scopedTransactionScale keyIndexScale \
+            cachedPreparationScale contextSlotScale resultIndexScale \
+            cyclicClosureScale closureLayoutScale hybridClosureScale dataflowObject
+      - name: Verify standalone C4 types, negative timeout, native controls, tools, and decoupled business examples
+        run: |
+          just check-types
+          just check-negative
+          just check-native
+          just check-business-examples
+          just check-tools
       - uses: actions/cache/save@v5
-        if: steps.library-cache.outputs.cache-hit != 'true'
+        if: steps.lake-cache.outputs.cache-hit != 'true'
         with:
-          path: .lake/build
-          key: ${{ steps.library-cache.outputs.cache-primary-key }}
-      - name: Package this run's compiler and build
+          path: |
+            .lake/build
+            Examples/Business/.lake/build
+          key: ${{ steps.lake-cache.outputs.cache-primary-key }}
+      - name: Package LeanPoo build for source-differential job
         run: |
           cp lean-toolchain lean-toolchain-source.txt
           lake env lean --version > lean-toolchain-version.txt
           lake env lean --print-prefix > lean-toolchain-prefix.txt
           toolchain_root="$(lake env lean --print-prefix)"
-          # Verify the complete producer compiler, including libraries and headers.
           (cd "$toolchain_root" && find . -type f -print0 | sort -z | xargs -0 sha256sum) > lean-toolchain-sha256.txt
           tar -I 'zstd -T0 -3' -cf "lean-build-${GITHUB_SHA}.tar.zst" .lake/build \
             lean-toolchain-source.txt lean-toolchain-version.txt lean-toolchain-prefix.txt lean-toolchain-sha256.txt
-          # Keep archive/manifest sizes visible without uploading the release twice.
-          du -sh "$toolchain_root" "lean-build-${GITHUB_SHA}.tar.zst" lean-toolchain-sha256.txt
       - uses: actions/upload-artifact@v7
         with:
-          # For a raw artifact GitHub uses the file name as the artifact name.
           path: lean-build-${{ github.sha }}.tar.zst
           archive: false
           if-no-files-found: error
           retention-days: 1
-
-  lean-checks:
-    name: lean shard ${{ matrix.shard }}
-    needs: library
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      max-parallel: 12
-      matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: taiki-e/install-action@just
-      - uses: ./.github/actions/restore-lean
-        with:
-          artifact: lean-build-${{ github.sha }}.tar.zst
-      - name: Check independent file shard
-        run: lake env python3 tools/check_atoms.py --shard ${{ matrix.shard }} --shards 12 --jobs 1
-
-  diagnostics:
-    needs: library
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - uses: taiki-e/install-action@just
-      - uses: ./.github/actions/restore-lean
-        with:
-          artifact: lean-build-${{ github.sha }}.tar.zst
-      - name: Check bounded diagnostics
-        run: lake env just --set lean lean _check-diagnostics _check-native-registry _check-native-scoped _check-native-key-index _check-native-cached _check-native-context _check-native-result-index
 
   docs:
     runs-on: ubuntu-latest
@@ -105,14 +83,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: taiki-e/install-action@just
-      # Use the official precompiled Org reader; no editor installation.
       - name: Install Org reader
         uses: pandoc/actions/setup@v1
       - name: Parse maintained Org documents
         run: just check-docs
 
   source-differential:
-    needs: library
+    needs: lean-build-and-check
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -120,7 +97,6 @@ jobs:
       - uses: ./.github/actions/restore-lean
         with:
           artifact: lean-build-${{ github.sha }}.tar.zst
-      # The source runner needs racket/list, json and srfi/1, not GUI or docs.
       - name: Install the source evaluator
         uses: Bogdanp/setup-racket@8889db76ff6cdc86df8aa09fdd1729cd090b7144 # v1.16
         with:
@@ -136,24 +112,18 @@ jobs:
           path: source-differential.json
           if-no-files-found: error
 
-  # Preserve the existing required-check context. Failure, cancellation, or a
-  # skipped prerequisite must never turn this aggregate green.
   check:
     if: ${{ always() }}
-    needs: [library, lean-checks, diagnostics, docs, source-differential]
+    needs: [lean-build-and-check, docs, source-differential]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: Require every atom to succeed
+      - name: Require all checks to succeed
         env:
-          LIBRARY: ${{ needs.library.result }}
-          LEAN_CHECKS: ${{ needs.lean-checks.result }}
-          DIAGNOSTICS: ${{ needs.diagnostics.result }}
+          LEAN_BUILD: ${{ needs.lean-build-and-check.result }}
           DOCS: ${{ needs.docs.result }}
           SOURCE_DIFFERENTIAL: ${{ needs.source-differential.result }}
         run: |
-          test "$LIBRARY" = success
-          test "$LEAN_CHECKS" = success
-          test "$DIAGNOSTICS" = success
+          test "$LEAN_BUILD" = success
           test "$DOCS" = success
           test "$SOURCE_DIFFERENTIAL" = success

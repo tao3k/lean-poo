@@ -1143,3 +1143,76 @@ law. The ordinary compiler's ~computeNode~ and ~resolveNode~ have not yet been
 proved to establish this invariant. Binding ~mostSpecificSuffix~ selection,
 parent deduplication, reachable validation, and recursive table population to
 ~GraphTrace~ remains open, as does ordinary graph compiler completeness.
+
+* Metaobject protocol (MOP) and proof-carrying protocol refinement
+
+~LeanPoo.Object.MOP~ integrates Lean 4's native OOP mechanisms
+(~structure ... extends ...~, typeclasses, ~derive_dictionary~, and dot-notation
+methods) with ~LeanPoo~'s C4 single- and multiple-dispatch ~Multimethod~,
+~MethodCombination~, ~QualifiedMethods~, and ~DispatchTable~. Implement
+~C4Dispatch~ for any Lean hierarchy to construct typeclass-driven generics
+(~MOP.standard1~, ~MOP.standard2~, ~MOP.simple1~, ~MOP.simple2~,
+~MOP.qualified1~, ~MOP.qualified2~), compose record-style ~derive_dictionary~
+mixins via ~MOP.stackProto~, and certify table-wide ~DispatchTable.Sound~ and
+~DispatchTable.call_correct~.
+
+~LeanPoo.Proof.Protocol~ packages state-transition invariants as a
+~derive_dictionary~ record class with composable ~guardMixin~,
+~strengthenInvMixin~, ~stackMixins~, and independent ~Protocol.product~
+combinators over ~EffectSystem~ traces. ~LeanPoo.Proof.Refinement~ adds
+stuttering-or-step forward simulations (~ProtocolRefinement~) with pullback
+~trace_sound~, transitive ~compose~, ~withGuard~, and ~product~.
+~LeanPoo.Proof.Registry~ lifts single-key obligations (~singleKeyObligation~,
+~registryObligations~) to universal single-key (~registry_patch_preserves_certificate~)
+and batch (~registry_batch_preserves_certificate~) certificate reuse.
+
+~LeanPoo.Proof.DispatchProtocol~ connects C4 single- and multiple-dispatch
+generics directly to ~LeanPoo.Proof.Protocol~ and ~LeanPoo.Proof.Refinement~:
+- ~IndexAll~ / ~allCandidates~ certify method-index invariants modularly so adding
+  a specialization checks only the new contribution.
+- ~conjunctivePolicy~ / ~conjunctivePolicy1~ / ~conjunctivePolicy2~
+  (~SimplePolicy.all~) prove monotonic policy tightening under ~contribute~ and
+  ~registerWhen~ (~conjunctive_contribute_refines~,
+  ~conjunctive_registerWhen_refines~, ~conjunctivePolicyRefinement~).
+- ~cachedPolicyProtocol~ certifies joint domain-invariant and ~CacheSound~
+  preservation across live shape-cache-warming traces.
+- ~standardDispatchProtocol~ lifts invariant-preserving CLOS
+  ~:around~ / ~:before~ / ~:primary~ / ~:after~ contributions directly into a
+  certified ~Protocol~.
+See [[file:../Examples/ProtocolComposition.lean][ProtocolComposition.lean]],
+[[file:../Examples/MopProtocol.lean][MopProtocol.lean]],
+[[file:../Examples/QuintProjection.lean][QuintProjection.lean]],
+[[file:../Tests/ProtocolRefinement.lean][ProtocolRefinement.lean]],
+[[file:../Tests/MopDispatch.lean][MopDispatch.lean]], and
+[[file:../Tests/QuintProjection.lean][QuintProjection.lean]].
+
+* Prototype-oriented Quint (QNT) bounded projection (~LeanPoo.Quint~)
+
+~LeanPoo.Quint.Spec~ and ~LeanPoo.Quint.Emit~ lift Quint bounded concurrent
+state-machine specifications into ~LeanPoo~'s ~derive_dictionary~ /
+~MOP.stackProto~ / ~C4Dispatch~ prototype algebra without duplicating Quint's
+checker or adding custom syntax macros:
+- ~QntSpec~ is a ~derive_dictionary~ prototype supporting typed ~QntImport~,
+  ~QntTypeAlias~, ~QntConst~, ~QntVar~ (including ~Map~, ~Set~, ~List~, records,
+  tuples, and sum types), ~QntPureDef~, ~QntAction~ (with local ~lets~,
+  block-scoped ~nondet~ step arms, and ~includeInStep~ toggles), ~QntInv~, and
+  deterministic ~QntRun~ traces. Its mixins (~addVars~, ~addActions~,
+  ~addInvariants~, ~addPureDefs~, ~addTypeAliases~, ~addRuns~,
+  ~extendActionGuards~, ~overrideAction~, ~setActionInStep~, ~dropActionGuard~,
+  ~dropActionUpdate~, ~replaceActionUpdate~) compose via ~QntSpec.stack~ /
+  ~composeSpecByC4~ and commute with ~QntSpec.dictionaryBridge~.
+- Untouched state variables are framed automatically (~v' = v~) with
+  kernel-checked disjointness (~frameVars_disjoint_updates~), total coverage
+  (~frameVars_cover_all_vars~), and cross-subsystem product framing soundness
+  (~product_left_action_frames_right~ / ~product_right_action_frames_left~),
+  eliminating manual cross-subsystem frame-keeper boilerplate.
+- ~QntSpec.deriveMutant~ derives standalone red-team negative mutant modules as
+  child prototypes while proving identical state-schema and invariant-oracle
+  preservation (~deriveMutant_preserves_oracle~).
+- ~BoundedQuintProjection~ binds one unbounded ~LeanPoo.Proof.Protocol~ (carrying
+  ~trace_sound~) to its bounded ~QntSpec~ positive and mutant modules, while
+  ~emitDeltaSuite~ emits large multi-mutant suites compactly via native Quint
+  ~import <base>.*~ module inheritance (zero ~QNT101~ collisions and zero
+  unchanged-action duplication). ~QntArtifact~ / ~LeanPoo.Quint.runCli~
+  (~--list~, ~--emit~, ~--check~, ~--print~) provide drift-zero deterministic
+  ~.qnt~ emission and CI verification (demonstrated by ~lake exe quintProjection~).

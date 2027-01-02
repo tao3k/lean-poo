@@ -1,0 +1,263 @@
+#+TITLE: Track VI: Linear Resources, Temporal Fairness & Policy Equivalence
+#+SUBTITLE: Capability Lifecycles, Windowed Quotas, Fair-Scheduling Convergence, Separation of Duties & Zero-Regression Policy Refactoring
+#+CATEGORY: leanpoo-paper-research
+#+STARTUP: overview indent align
+#+OPTIONS: toc:2 num:t ^:nil
+#+PROPERTY: header-args :eval no
+#+LANGUAGE: en
+
+[[file:information-flow-progress-and-simulation.org][← Track V: Information Flow, Progress & Simulation]] · [[file:README.org][Paper Research Hub]] · [[file:delegation-recovery-and-rely-guarantee.org][Next: Track VII — Delegation, Recovery & Rely-Guarantee →]]
+
+#+begin_quote
+*Problem-Space Scope:* Tracks I–V addressed cross-boundary alignment,
+concurrency, quantitative trace bounds, modular policy lattices, functorial
+products, commutativity, runtime monitors, 2-trace non-interference, bounded
+reachability, and stuttering simulation. Across production financial, treasury,
+API-gateway, and enterprise authorization systems, three further foundational
+computer-science problem classes recur systematically: (1) *linear resource and
+capability lifecycles* (preventing voucher/token double-consumption and
+post-revocation resurrection); (2) *fair-scheduling convergence and windowed
+budget envelopes* (proving progress under adversarial interleaving and bounding
+cumulative consumption across epoch-window boundaries); and (3) *history-based
+separation of duties and behavioral policy equivalence* (blocking multi-step
+maker-checker bypasses and certifying zero-regression policy refactoring).
+#+end_quote
+
+* Dimension XII: Linear Resources, Ownership & Capability Lifecycles :resources:
+:PROPERTIES:
+:CUSTOM_ID: linear-resources-capabilities
+:DOMAIN:    Vouchers, Settlement Tickets, Object Capabilities, Digital Assets, Non-Duplicable Tokens
+:EVIDENCE:  Girard (TCS'87), Wadler (IFIP'90), Miller (PhD'06), Coblenz et al. (TOPLAS'20), Dill et al. (CAV'22)
+:END:
+
+Ordinary state invariants (such as total balance conservation) check *aggregate
+quantities* but do not by themselves prevent an individual authorization handle,
+voucher, settlement ticket, or ownership capability from being *consumed twice*
+or *resurrected after revocation*.
+
+** Academic Lineage & Industrial Failure Modes
+- *Linear Logic (Girard, TCS 1987)* ::
+  Removed the structural rules of /contraction/ (duplicating a hypothesis) and
+  /weakening/ (discarding a hypothesis), turning logical propositions into
+  *single-use resources* whose consumption permanently changes the ambient
+  state.
+- *Linear Types Can Change the World! (Wadler, IFIP 1990)* ::
+  Connected linear logic directly to functional programming, showing that
+  strict single-use typing enables safe destructive state transitions without
+  aliasing ambiguity.
+- *Object-Capability Security & Robust Composition (Miller, PhD 2006)* ::
+  Demonstrated that ambient authority and unrevoked capability handles enable
+  confused-deputy attacks across mutually suspicious components, motivating
+  unforgeable, attenuable, and cleanly revocable capability lifecycles.
+- *Typestate and Linear Assets (Obsidian, Coblenz et al., ACM TOPLAS 2020)* ::
+  Combined typestate protocols with linear asset ownership so smart contracts
+  and stateful financial workflows cannot double-spend, accidentally discard,
+  or invoke actions on already-consumed assets.
+- *Resource-Oriented Formal Verification (Move Prover, Dill et al., CAV 2022)* ::
+  Showed that pairing an alias-free linear resource model with fine-grained
+  invariant verification makes asset-integrity checking both fast and reliable
+  in industrial deployment.
+- *Industrial Failure Modes* ::
+  Double-redemption of promotional vouchers or gift cards across retries;
+  post-refund resurrection of settlement tickets; dangling reservation handles
+  reused after expiration; self-transfer balance duplication (`from == to`)
+  when debit/credit updates do not preserve resource linearity.
+
+** Minimal Orthogonal Abstraction: Capability Lifecycle Algebra
+Rather than hardcoding "vouchers", "coupons", or "NFTs" as bespoke DSL
+keywords, =LeanPoo.Business.Algebra= captures the underlying resource-state
+invariant via a single domain-general structure over arbitrary key types =Key=:
+
+- *Definition (=CapabilityLifecycleLaw spec active spent consumeKey=)* ::
+  Relates two key predicates =active spent : State → Key → Prop= and an effect
+  extractor =consumeKey : Effect → Option Key= through four local obligations:
+  1. =disjoint=: on every valid state, no key is simultaneously =active= and
+     =spent=.
+  2. =spent_monotone=: once =spent s k= holds, every authorized step preserves
+     =spent s' k= (irreversible revocation / consumption).
+  3. =consume_requires_active=: any authorized effect consuming =k= requires
+     =active s k=.
+  4. =consume_marks_spent=: any authorized effect consuming =k= transitions into
+     =spent s' k=.
+- *Trace-Level Kernel Guarantees* ::
+  1. =capability_non_resurrection=: once =spent s0 k=, =k= remains =spent= and
+     =¬ active= at the end of /every/ =AuthorizedTrace= from =s0=.
+  2. =capability_no_double_consume=: along /any/ =AuthorizedTrace= from a valid
+     state, if an effect consumes =k=, no later effect anywhere in the trace
+     can ever consume =k= again (eliminating double-spend and post-revocation
+     replay across arbitrary intermediate steps).
+  3. =BusinessRefines.preserves_capabilityLifecycle= (O(1) refinement transfer)
+     and =RuntimeMonitor.enforceTrace_preserves_capability_spent= (certified
+     runtime enforcement).
+
+* Dimension XIII: Temporal Fairness & Windowed Budget Envelopes    :fairness:
+:PROPERTIES:
+:CUSTOM_ID: fairness-and-windowed-budgets
+:DOMAIN:    Rate Limiting, Quota Windows, Epoch-Boundary Bursts, Fair-Scheduling Convergence, Saga Recovery
+:EVIDENCE:  Alpern & Schneider (IPL'85), Francez (Springer'86), Garcia-Molina & Salem (SIGMOD'87), Lamport (TOPLAS'94), OWASP API4/API6 (2023)
+:END:
+
+Two temporal failure patterns repeatedly escape per-step invariant checkers:
+*window-boundary budget bursts* (where per-window counters reset cleanly yet
+allow excessive cumulative throughput across epoch boundaries) and *adversarial
+starvation* (where a goal path exists in principle, as certified by
+=WellFoundedProgress=, yet competing neutral traffic prevents convergence unless
+fairly scheduled).
+
+** Academic Lineage & Industrial Failure Modes
+- *Defining Liveness (Alpern & Schneider, IPL 1985)* ::
+  Established the topological decomposition of every behavioral property into
+  the intersection of a *safety property* (finite-prefix refutable) and a
+  *liveness property* (every finite prefix can be extended to a satisfying
+  execution).
+- *Fairness (Francez, Springer 1986)* ::
+  Systematized weak and strong fairness constraints governing when enabled
+  actions must eventually be scheduled in concurrent and nondeterministic
+  systems, showing how termination proofs couple well-founded ranking functions
+  with helpful-step scheduling assumptions.
+- *Sagas (Garcia-Molina & Salem, SIGMOD 1987)* ::
+  Demonstrated that long-lived multi-step workflows recover without global
+  locks via compensating sub-transactions—requiring both safety of partial
+  commits and eventual scheduling of forward or compensating completion steps.
+- *The Temporal Logic of Actions (Lamport, ACM TOPLAS 1994)* ::
+  Formalized action-level weak fairness (\(\text{WF}_v(A)\)) and strong
+  fairness (\(\text{SF}_v(A)\)) alongside stuttering invariance, turning
+  liveness under scheduling into structured refinement reasoning.
+- *Industrial Failure Modes (OWASP API4:2023 & API6:2023)* ::
+  Fixed-window rate limiters and treasury spending caps suffer deterministic
+  2× boundary-burst exploits (consuming the full limit immediately before and
+  after an epoch rollover); out-of-order timestamps retro-credit expired
+  quotas; background settlement or refund workers starve indefinitely under
+  continuous competing requests.
+
+** Minimal Orthogonal Abstractions: Fair-Step Convergence & Windowed Budgets
+=LeanPoo.Business.Algebra= introduces two orthogonal, constructive kernel laws:
+
+1. *Fair-Scheduling Convergence (=FairStepProgress spec isGoal isHelpful rank=)* ::
+   Complements Track V's existential =WellFoundedProgress= with a universal
+   interleaving law: once =isGoal= is reached it remains stable (=goal_stable=);
+   neutral competing actions (=isHelpful e = false=) never increase =rank=;
+   every helpful action (=isHelpful e = true=) while =¬ isGoal= strictly
+   decreases =rank=; and =rank s = 0 → isGoal s=.
+   - =FairStepProgress.converges_under_helpful_budget=: for /every/
+     =AuthorizedTrace= from a valid state =s0=—regardless of how many arbitrary
+     neutral/competing actions interleave—if the trace schedules at least
+     =rank s0= helpful actions, the final state /must/ satisfy =isGoal=.
+   - Because all four obligations are universal over authorized transitions,
+     =FairStepProgress= transfers in O(1) across =BusinessRefines= and lifts
+     directly to =RuntimeMonitor.enforceTrace=.
+2. *Windowed Budget Envelope (=WindowBudgetLaw spec window usedInWindow cumulativeUsed limit=)* ::
+   Models any monotonically advancing window/epoch counter (=window : State → Nat=),
+   per-window usage (=0 ≤ usedInWindow s ≤ limit=), and cumulative usage
+   (=cumulativeUsed : State → Int=) with per-step delta bounds on same-window
+   and window-advancing transitions.
+   - *Potential-Function Reduction (=to_nonIncreasingPotential=)* ::
+     Proves inside Lean 4 that
+     \(\Phi(s) = \text{cumulativeUsed}(s) - (\text{window}(s) \cdot \text{limit} + \text{usedInWindow}(s))\)
+     is a =NonIncreasingPotential= (unifying Track VI directly with Track II's
+     Lyapunov potential algebra!).
+   - *Exact Quantitative Multi-Window Bounds* ::
+     Derives =windowBudget_span_bound= (cumulative usage over any trace spanning
+     \(\Delta w = \text{window}(s_1) - \text{window}(s_0)\) windows is bounded
+     by \(\Delta w \cdot \text{limit} + (\text{limit} - \text{usedInWindow}(s_0))\)),
+     =windowBudget_same_window_bound= (strict \(\le \text{limit}\) within any
+     single window), and =windowBudget_adjacent_window_bound= (exact
+     \(\le 2 \cdot \text{limit}\) envelope across a single window rollover),
+     plus O(1) refinement and runtime-monitor preservation.
+
+* Dimension XIV: Separation of Duties & Behavioral Policy Equivalence :policy_algebra:
+:PROPERTIES:
+:CUSTOM_ID: separation-and-policy-equivalence
+:DOMAIN:    RBAC/ReBAC, Maker-Checker Dual Control, Policy Refactoring, Change-Impact Analysis
+:EVIDENCE:  Sandhu et al. (Computer'96), Simon & Zurko (CSFW'97), Gligor et al. (S&P'98), Li et al. (S&P'02), Fisler et al. (ICSE'05), Pang et al. (USENIX ATC'19)
+:END:
+
+Enterprise authorization and treasury workflows fail in two structurally
+distinct ways: *cross-step authority collusion* (a single principal exercising
+conflicting roles across separate workflow steps) and *silent refactoring
+regressions* (reorganizing, deduplicating, or rewriting policy stacks in a way
+that accidentally widens admitted transitions).
+
+** Academic Lineage & Industrial Failure Modes
+- *Role-Based Access Control Models (Sandhu et al., IEEE Computer 1996)* ::
+  Standardized the \(\text{RBAC}_{96}\) reference family, identifying
+  *constraints* (especially mutual exclusion and separation of duties) as a
+  first-class dimension orthogonal to role hierarchies.
+- *Separation of Duty in Role-Based Environments (Simon & Zurko, CSFW 1997)* ::
+  Taxonomized static, dynamic, object-based, and *history-based* Separation of
+  Duty (SoD), highlighting that real fraud prevention requires tracking which
+  principal performed prior steps on the same transaction object.
+- *Formal Composition of Separation-of-Duty Policies (Gligor, Gavrila & Ferraiolo, IEEE S&P 1998)* ::
+  Formalized compositional semantics for operational and history-based SoD,
+  showing how ad-hoc policy layering breaks global separation guarantees unless
+  history obligations are monotonic across compositions.
+- *Role-Based Trust Management (RT, Li, Mitchell & Winsborough, IEEE S&P 2002)* ::
+  Unified decentralized delegation credentials with logical policy inference,
+  demonstrating how indirect delegation chains complicate authorization audits.
+- *Policy Verification & Change-Impact Analysis (Margrave, Fisler et al., ICSE 2005)* ::
+  Pioneered semantic differencing and behavioral equivalence checking between
+  policy revisions so engineers can prove that a refactored policy neither
+  introduces privilege escalation nor drops intended denials.
+- *Consistent Global Relationship Authorization (Zanzibar, Pang et al., USENIX ATC 2019)* ::
+  Demonstrated planet-scale relationship-based access control (ReBAC) with
+  consistency tokens (Zookies) to prevent stale-ACL authorization races—linking
+  Dimension XIV directly back to Dimension I's =ObservationLaw= fencing.
+- *Industrial Failure Modes* ::
+  Maker-checker / dual-control bypass where the initiator of a payout or config
+  change approves their own request via a secondary role or delegated session;
+  policy-refactor regressions where reordering or factoring guard rules silently
+  drops a security check.
+
+** Minimal Orthogonal Abstractions: Policy Equivalence & History Separation
+=LeanPoo.Business.Algebra= adds two minimal algebraic layers over existing
+=BusinessSpec= primitives (requiring zero new syntax bloat):
+
+1. *Stateful Behavioral Policy Equivalence (=PolicyEquiv specA specB=)* ::
+   Defined as mutual refinement:
+   =BusinessRefines specA specB ∧ BusinessRefines specB specA=.
+   - Forms an equivalence relation (=refl=, =symm=, =trans=) that is a
+     congruence for =BusinessSpec.product= (=PolicyEquiv.product=) and induces
+     exact bijections on =AuthorizedTrace= (=trace_iff=), state invariants
+     (=inv_iff=), and active threats (=threat_iff=).
+   - *Semantic Guard-Stack Refactoring Theorem (=withSealedGuards_semantic_equiv=)* ::
+     Proves that replacing any =List (SealedGuard State Effect)= with any other
+     guard list whose conjunction is pointwise logically equivalent yields a
+     =PolicyEquiv= specification—with =withSealedGuards_mem_equiv= as an
+     immediate corollary certifying that arbitrary *reordering* and
+     *deduplication* of sealed guards is 100% behavior-preserving!
+2. *Multi-Step History Separation (=HistorySeparationLaw spec roleA roleB recordedA=)* ::
+   Parameterized over arbitrary =Principal : Type= and two role-principal
+   extractors =roleA roleB : Effect → Option Principal= against a monotone
+   state predicate =recordedA : State → Principal → Prop= (recording principals
+   who executed =roleA= and forbidding them from executing =roleB=).
+   - =historySeparation_blocks_roleB=: once =recordedA s0 p=, no step in any
+     subsequent =AuthorizedTrace= can authorize =roleB e = some p=.
+   - =historySeparation_no_self_pair=: in /any/ =AuthorizedTrace= from a valid
+     state, no principal who performs a =roleA= effect can ever perform a
+     =roleB= effect later in the same trace—even across arbitrary intervening
+     steps, role changes, or policy refinements.
+   - Transfers in O(1) across =BusinessRefines= and lifts directly onto
+     =RuntimeMonitor.enforceTrace=.
+
+* Open Frontiers Highlighted by Track VI                          :frontiers:
+:PROPERTIES:
+:CUSTOM_ID: track6-frontiers
+:END:
+
+1. *Sliding-Window & Token-Bucket Continuous-Time Envelopes* ::
+   =WindowBudgetLaw= gives exact, tight quantitative bounds for discrete
+   epoch/fixed-window budgets (including the exact \(2\times\) adjacent-window
+   burst envelope). Extending this algebra to continuous-time sliding-log and
+   leaky-bucket replenishment models requires coupling real/rational timestamps
+   with bounded queue history.
+2. *Quantitative \(k\)-of-\(n\) Quorum & Weighted Delegation Graphs* ::
+   =HistorySeparationLaw= certifies pairwise disjointness across arbitrary
+   multi-step traces (e.g., creator \(\neq\) approver, approver-1 \(\neq\)
+   approver-2 via repeated instantiation). Formalizing dynamic weighted-threshold
+   quorums over cyclic delegation graphs (extending RT / Zanzibar) with
+   revocation latency bounds remains an active policy-algebra frontier.
+3. *Strong Fairness & Infinite-Trace Temporal Synthesis* ::
+   =FairStepProgress= constructively proves convergence on every finite trace
+   meeting a helpful-step scheduling budget. Coupling this constructive kernel
+   abstraction with coinductive infinite-trace weak/strong fairness proofs over
+   asynchronous multi-service products remains a rich formal-methods frontier.

@@ -4,11 +4,14 @@ import Std
 These are source-count laws, not a compiler, dyld or physical-GC verification. -/
 namespace LeanPoo.Prototype.Representation
 
+set_option genSizeOf false
+set_option genInjectivity false
+
 /-- Declared test-package allocation; standard make still owns every job. -/
 structure BuildAllocation where
   packages : Nat
   backends : Nat
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- One GXC process plus its bounded GSC executor capacity per package. This is
 not an OS thread count. The waiting CLI is included in the heap envelope. -/
@@ -184,7 +187,7 @@ image. This is a ghost state, not a Scheme-side cache or output registry. -/
 structure BuildOutputs where
   declaredFresh : Bool
   runtimeReady : Bool
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- Standard clean invalidates declared freshness; it need not erase every
 numbered runtime object. Successful cleanup is a premise of this transition. -/
@@ -249,7 +252,7 @@ not verify Gambit's floating-point measurements or assign wall residuals to dyld
 structure ProcessCounters where
   cpu : Nat
   gcCpu : Nat
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- GC work is included in total process CPU, rather than an additional cost. -/
 def ProcessCounters.Valid (stats : ProcessCounters) : Prop := stats.gcCpu ≤ stats.cpu
@@ -277,7 +280,7 @@ structure CheckPhaseTimes where
   testExited : Nat
   eof : Nat
   finished : Nat
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- Missing/reversed boundaries cannot be repaired by clamping elapsed time. -/
 def CheckPhaseTimes.Valid (times : CheckPhaseTimes) : Prop :=

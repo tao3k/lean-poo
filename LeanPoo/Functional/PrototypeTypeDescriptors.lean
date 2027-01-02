@@ -6,6 +6,7 @@ import LeanPoo.Functional.FunctionSignature
 identity is retained separately from interval observations; byte length is not
 an integer value conversion. Host recognizers and serialization are premises. -/
 namespace LeanPoo.Functional.PrototypeTypes
+set_option genSizeOf false
 
 /-- Existing runtime descriptor families, with immutable width metadata. -/
 inductive Intrinsic where

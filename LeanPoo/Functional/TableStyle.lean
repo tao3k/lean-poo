@@ -6,6 +6,9 @@ atomic staged updates and dynamic ownership, not static linear types or rollback
 of arbitrary callback effects. -/
 namespace LeanPoo.Functional.OrderedDictionary
 
+set_option genSizeOf false
+set_option genInjectivity false
+
 /-- Pure values, stable mutable identities, and consume-old/return-new references. -/
 inductive TableStyle where
   | pure | mutable | linear
@@ -101,7 +104,7 @@ theorem styleStep_linear_existing (before : A) (update : A → Except String A) 
 structure TableGeneration (A : Type) where
   version : Nat
   value : Option A
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- Installation checks a captured generation before applying any staged result. -/
 def installStyle (style : TableStyle) (current : TableGeneration A) (expected : Nat)
@@ -200,7 +203,7 @@ structure TableReceiver (A : Type) where
   style : ReceiverStyle
   identity : Nat
   value : Option A
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
 
 /-- Receiver-bound dispatch reuses staged style execution. A posh successor uses
 an externally fresh host identity; classy returns the same host identity. -/

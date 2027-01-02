@@ -1,0 +1,133 @@
+#+TITLE: Track III: Proof Stability, the Formal-to-Runtime Reality Gap & Multi-Engine Verification
+#+SUBTITLE: Dimension V of the Business-Logic Problem Space (SMT Reliability, Systems TCB & Hybrid Model Checking)
+#+CATEGORY: leanpoo-paper-research
+#+STARTUP: overview indent align
+#+OPTIONS: toc:2 num:t ^:nil
+#+PROPERTY: header-args :eval no
+#+LANGUAGE: en
+
+[[file:defi-hyperproperties-and-policy-dsls.org][← Track II: Hyperproperties, Quantitative Bounds & Policy Algebra]] · [[file:README.org][Problem-Space Hub]] · [[file:composition-commutativity-and-conformance.org][Next: Track IV — Composition, Commutativity & Conformance →]]
+
+#+begin_quote
+*Problem-Space Thesis:* Industrial adoption of formal verification rarely fails
+because mathematicians cannot write proofs; it fails on two systemic engineering
+phenomena documented in top-tier systems and formal-methods venues:
+*(1) proof brittleness in SMT-first verifiers* (Mariposa, FMCAD'23) and
+*(2) unchecked environment/TCB assumptions crossing the boundary between
+verified models and production runtimes* (Fonseca et al., EuroSys'17).
+#+end_quote
+
+* Verification Ergonomics & SMT Proof Brittleness (Zhou et al., FMCAD 2023) :dimension5:smt:
+:PROPERTIES:
+:CUSTOM_ID: mariposa-fmcad-2023
+:AUTHORS:   Yi Zhou, Jay Bosamiya, Yoshiki Takashima, Jessica G. Li, Marijn Heule, Bryan Parno
+:VENUE:     Formal Methods in Computer-Aided Design (FMCAD)
+:YEAR:      2023
+:CORPUS:    17,000+ real-world SMT queries from verified software projects
+:END:
+
+Automated SMT-first verifiers (Dafny, F*, Boogie, Verus) delegate proof
+obligations to heuristic solvers (Z3, cvc5). Zhou et al. (*"Mariposa: Measuring
+SMT Instability in Automated Program Verification"*, FMCAD'23) systematically
+quantified the resulting "butterfly effect" across *over 17,000 real-world SMT
+queries* by applying semantics-preserving syntactic mutations (symbol renaming,
+assertion permutation, seed variation):
+
+1. *Widespread Sensitivity to Irrelevant Edits* ::
+   Semantically identical queries frequently flip between `unsat`, `unknown`,
+   and timeout purely due to syntactic perturbations.
+2. *Non-Monotonic Solver Upgrades* ::
+   Upgrading to newer SMT solver releases can /degrade/ stability on previously
+   verified codebases.
+3. *Context-Pollution Interference* ::
+   Subsequent work (*Context Pruning*, *Cazamariposas*) demonstrated that adding
+   unrelated assertions into a shared SMT context destabilizes distant proofs
+   through quantifier-instantiation interference—a fatal friction point for
+   business policies that evolve weekly.
+
+** Architectural Answer: Deterministic Kernel + Conservative Extension
+
+=LeanPoo.Business= addresses verification instability structurally rather than
+via solver-hint tuning:
+
+- Deterministic Proof TCB ::
+  All core invariants, nonlinear accounting theorems, and DSL metatheorems are
+  type-checked strictly by the Lean 4 kernel (zero SMT, zero random seeds, zero
+  quantifier-trigger heuristics).
+- Provable Context-Pollution Immunity ::
+  =stackBusinessMixins_conservative= proves inside the kernel that stacking
+  arbitrary conservative mixins (=withSealedGuard=, =withForbid=,
+  =withIdempotency=, =withObservation=, =withThreat=, =withAssumeGuarantee=)
+  leaves `protocol.inv` and `protocol.transition` definitionally unchanged,
+  eliminating cross-rule proof breakage by construction.
+
+* The Formal-Verification Reality Gap (Fonseca et al., EuroSys 2017) :dimension5:tcb:
+:PROPERTIES:
+:CUSTOM_ID: fonseca-eurosys-2017
+:AUTHORS:   Pedro Fonseca, Kaiyuan Zhang, Xi Wang, Arvind Krishnamurthy
+:VENUE:     ACM European Conference on Computer Systems (EuroSys)
+:YEAR:      2017
+:SYSTEMS:   IronFleet (Dafny/TLA), Verdi (Coq), Chapar (Coq)
+:METRICS:   16 severe bugs across 3 formally verified systems; PK boundary tester detected 13/16
+:END:
+
+Fonseca et al. (*"An Empirical Study on the Correctness of Formally Verified
+Distributed Systems"*, EuroSys'17) evaluated three flagship verified distributed
+systems and uncovered *16 serious production-impacting bugs* causing crashes,
+data corruption, and safety violations.
+
+#+begin_important
+*Central Lesson:* The mathematical core proofs were almost never wrong. The bugs
+resided in *implicit, unchecked environment assumptions* at the boundary between
+verified components and unverified runtimes (serialization mismatches, socket
+and clock semantics, OS/library glue). Simply targeting those explicit boundary
+assumptions with a lightweight testing harness (*PK*) uncovered *13 of the 16
+bugs*.
+#+end_important
+
+** Compositional Formalization: The Open-Assumption Frontier (\(A \setminus G\))
+
+In compositional Assume–Guarantee reasoning, checking that a service graph is
+acyclic is necessary but insufficient: any assumption \(a \in A_i\) not
+discharged by some component's guarantee \(G_j\) sits directly on the external
+TCB/environment boundary.
+
+=LeanPoo.Business.Projection= exposes this boundary mathematically via
+=openAssumptions= (computing \(A \setminus G\) across any list of
+=ContractNodeSpec=s) together with the constructive iff theorem
+=openAssumptions_empty_iff=. Every surviving open premise becomes an explicit
+engineering obligation—to be enforced via in-process C11 FFI checks, CBMC
+contracts, or differential boundary testing rather than silently trusted.
+
+* Multi-Engine Verification Synthesis (PLDI'13, CACM'15, OOPSLA'19, OOPSLA'23) :dimension5:engines:
+:PROPERTIES:
+:CUSTOM_ID: multi-engine-lineage
+:EVIDENCE:  P (Desai PLDI'13); AWS TLA+ (Newcombe CACM'15); Apalache (Konnov OOPSLA'19); Verus (Lattuada OOPSLA'23)
+:END:
+
+A decade of industrial formal-methods deployments converges on a clear lesson:
+*no single backend dominates across unbounded proofs, fast bug-finding, and wide
+symbolic arithmetic*.
+
+#+NAME: tbl:multi-engine-lineage
+#+CAPTION: Positioning =LeanPoo='s multi-engine architecture against industrial formal verification milestones
+| System / Paper | Venue / Year | Primary Engine | Industrial Milestone | Core Trade-Off | Architectural Integration in =LeanPoo= |
+|----------------+--------------+----------------+----------------------+----------------+----------------------------------------|
+| *P* (Desai et al.) | PLDI 2013 | Communicating state machines + systematic explicit exploration | Windows USB 3.0 stack & AWS protocols | Bounded exploration; no unbounded kernel proofs | Explicit concrete simulation & goal-directed =BackwardSearch= for rapid bug discovery |
+| *AWS TLA+* (Newcombe et al.) | CACM 2015 | TLA+ + TLC explicit-state BFS | Deep pre-production bug discovery in DynamoDB, S3, EBS | State-space explosion on large numeric domains | First-class Quint/TLC execution with early-exit on concrete violation |
+| *Apalache* (Konnov et al.) | OOPSLA 2019 | Symbolic TLA+ model checking via quantifier-free SMT (Z3) | Wide numeric/symbolic state spaces beyond explicit TLC | JVM startup cost + nonlinear SMT limits | Lazy pooled Apalache server + IR-adaptive gating (bypassed on nonlinear arithmetic or early-exit) |
+| *Verus* (Lattuada et al.) | OOPSLA 2023 | Rust linear ghost types + SMT (Z3) | High-performance verified Rust systems code | Inherits SMT instability; coupled to Rust | Zero-SMT Lean kernel proofs + language-neutral C11 FFI runtime boundary |
+
+* Open Research Problems in Track III                            :frontiers:
+:PROPERTIES:
+:CUSTOM_ID: track3-open
+:END:
+
+- Automated Boundary-Test Synthesis From Open Assumptions ::
+  Generating targeted PK-style fault-injection and differential tests
+  automatically from every item returned by =openAssumptions= across polyglot
+  FFI host languages remains an open engineering-science challenge.
+- End-to-End Verified Lowering From Domain Spec to Execution ::
+  Eliminating the remaining gap between a verified Lean =BusinessSpec= and its
+  projected Quint specification (formal bisimulation proof of the projection
+  pass itself) is a high-value next frontier.

@@ -1,0 +1,1275 @@
+#+TITLE: Verified Academic Bibliography & BibTeX Registry
+#+SUBTITLE: Primary Peer-Reviewed Citations Grounding LeanPoo.Business Research & DSL Evolution
+#+CATEGORY: leanpoo-paper-research
+#+STARTUP: overview indent align
+#+OPTIONS: toc:2 num:t ^:nil
+#+PROPERTY: header-args :eval no
+#+LANGUAGE: en
+
+[[file:information-flow-progress-and-simulation.org][← Track V: Information Flow, Progress & Simulation]] · [[file:README.org][Paper Research Hub]]
+
+#+begin_quote
+*Verification Discipline:* Every entry below corresponds to an exact, verified
+peer-reviewed publication. Citation keys match section anchors across
+[[file:multi-party-and-concurrency-flaws.org][Track I]],
+[[file:defi-hyperproperties-and-policy-dsls.org][Track II]],
+[[file:solver-instability-and-reality-gap.org][Track III]],
+[[file:composition-commutativity-and-conformance.org][Track IV]], and
+[[file:information-flow-progress-and-simulation.org][Track V]].
+#+end_quote
+
+* Track I: Multi-Party Workflows, OAuth & Database Concurrency  :bib:track1:
+:PROPERTIES:
+:CUSTOM_ID: bib-track1
+:END:
+
+#+NAME: bib:track1-entries
+#+CAPTION: Verified BibTeX entries for Track I (Web, Payment, OAuth, and DB Concurrency Flaws)
+#+begin_src bibtex
+@inproceedings{wang2011shopfree,
+  author    = {Rui Wang and Shuo Chen and XiaoFeng Wang and Shaz Qadeer},
+  title     = {How to Shop for Free Online -- Security Analysis of Cashier-as-a-Service Based Web Stores},
+  booktitle = {Proceedings of the 2011 IEEE Symposium on Security and Privacy (S\&P)},
+  year      = {2011},
+  note      = {Best Practical Paper Award}
+}
+
+@inproceedings{pellegrino2014logicflaws,
+  author    = {Giancarlo Pellegrino and Davide Balzarotti},
+  title     = {Toward Black-Box Detection of Logic Flaws in Web Applications},
+  booktitle = {Proceedings of the Network and Distributed System Security Symposium (NDSS)},
+  year      = {2014}
+}
+
+@inproceedings{fett2016oauth,
+  author    = {Daniel Fett and Ralf K{\"u}sters and Guido Schmitz},
+  title     = {A Comprehensive Formal Security Analysis of OAuth 2.0},
+  booktitle = {Proceedings of the 2016 ACM SIGSAC Conference on Computer and Communications Security (CCS)},
+  year      = {2016}
+}
+
+@inproceedings{warszawski2017acidrain,
+  author    = {Todd Warszawski and Peter Bailis},
+  title     = {ACIDRain: Concurrency-Related Attacks on Database-Backed Web Applications},
+  booktitle = {Proceedings of the 2017 ACM International Conference on Management of Data (SIGMOD)},
+  year      = {2017}
+}
+#+end_src
+
+* Track II: Hyperproperties, DeFi Economic Security & Policy DSLs :bib:track2:
+:PROPERTIES:
+:CUSTOM_ID: bib-track2
+:END:
+
+#+NAME: bib:track2-entries
+#+CAPTION: Verified BibTeX entries for Track II (Hyperproperties, DeFi Logic, Move Prover, and Cedar)
+#+begin_src bibtex
+@inproceedings{clarkson2014hyperltl,
+  author    = {Michael R. Clarkson and Bernd Finkbeiner and Masoud Koleini and Kristopher K. Micinski and Markus N. Rabe and C{\'e}sar S{\'a}nchez},
+  title     = {Temporal Logics for Hyperproperties},
+  booktitle = {Proceedings of the 3rd International Conference on Principles of Security and Trust (POST)},
+  year      = {2014}
+}
+
+@inproceedings{permenev2020verx,
+  author    = {Anton Permenev and Dimitar Dimitrov and Petar Tsankov and Dana Drachsler-Cohen and Martin Vechev},
+  title     = {VerX: Safety Verification of Smart Contracts},
+  booktitle = {Proceedings of the 2020 IEEE Symposium on Security and Privacy (S\&P)},
+  year      = {2020}
+}
+
+@inproceedings{zhong2020moveprover,
+  author    = {Jingyi Emma Zhong and Kevin Cheang and Shaz Qadeer and Wolfgang Grieskamp and Sam Blackshear and Junkil Park and Yoni Zohar and Clark Barrett and David L. Dill},
+  title     = {The Move Prover},
+  booktitle = {Proceedings of the 32nd International Conference on Computer Aided Verification (CAV)},
+  year      = {2020}
+}
+
+@inproceedings{zhou2023sokdefi,
+  author    = {Liyi Zhou and Xihan Xiong and Jens Ernstberger and Stefanos Chaliasos and Zhipeng Wang and Ye Wang and Kaihua Qin and Roger Wattenhofer and Dawn Song and Arthur Gervais},
+  title     = {SoK: Decentralized Finance (DeFi) Attacks},
+  booktitle = {Proceedings of the 2023 IEEE Symposium on Security and Privacy (S\&P)},
+  year      = {2023}
+}
+
+@inproceedings{babel2023clockwork,
+  author    = {Kushal Babel and Philip Daian and Mahimna Kelkar and Ari Juels},
+  title     = {Clockwork Finance: Automated Analysis of Economic Security in Smart Contracts},
+  booktitle = {Proceedings of the 2023 IEEE Symposium on Security and Privacy (S\&P)},
+  year      = {2023}
+}
+
+@inproceedings{kong2023defitainter,
+  author    = {Queping Kong and Jiachi Chen and Yanlin Wang and Zigui Jiang and Zibin Zheng},
+  title     = {DeFiTainter: Detecting Price Manipulation Vulnerabilities in DeFi Protocols},
+  booktitle = {Proceedings of the 32nd ACM SIGSOFT International Symposium on Software Testing and Analysis (ISSTA)},
+  year      = {2023}
+}
+
+@inproceedings{chen2024flashsyn,
+  author    = {Zhiyang Chen and Sidi Mohamed Beillahi and Fan Long},
+  title     = {FlashSyn: Flash Loan Attack Synthesis via Counter Example Driven Approximation},
+  booktitle = {Proceedings of the 46th IEEE/ACM International Conference on Software Engineering (ICSE)},
+  year      = {2024}
+}
+
+@inproceedings{wang2024smartinv,
+  author    = {Sally Junsong Wang and Kexin Pei and Junfeng Yang},
+  title     = {SmartInv: Multimodal Learning for Smart Contract Invariant Inference},
+  booktitle = {Proceedings of the 2024 IEEE Symposium on Security and Privacy (S\&P)},
+  year      = {2024}
+}
+
+@article{cutler2024cedar,
+  author    = {Joseph W. Cutler and Craig Disselkoen and Aaron Eline and Shaobo He and Kyle Headley and Michael Hicks and Kesha Hietala and Eleftherios Ioannidis and John Kastner and Anwar Mamat and Darin McAdams and Matt McCutchen and Neha Rungta and Emina Torlak and Andrew M. Wells},
+  title     = {Cedar: A New Language for Expressive, Fast, Safe, and Analyzable Authorization},
+  journal   = {Proceedings of the ACM on Programming Languages (OOPSLA)},
+  year      = {2024}
+}
+#+end_src
+
+* Track III: SMT Instability, Reality Gap & Multi-Engine Verification :bib:track3:
+:PROPERTIES:
+:CUSTOM_ID: bib-track3
+:END:
+
+#+NAME: bib:track3-entries
+#+CAPTION: Verified BibTeX entries for Track III (P, AWS TLA+, Verified Systems Reality Gap, Apalache, Verus, Mariposa)
+#+begin_src bibtex
+@inproceedings{desai2013p,
+  author    = {Ankush Desai and Vivek Gupta and Ethan K. Jackson and Shaz Qadeer and Sriram K. Rajamani and Damien Zufferey},
+  title     = {P: Safe Asynchronous Event-Driven Programming},
+  booktitle = {Proceedings of the 34th ACM SIGPLAN Conference on Programming Language Design and Implementation (PLDI)},
+  year      = {2013}
+}
+
+@article{newcombe2015aws,
+  author    = {Chris Newcombe and Tim Rath and Fan Zhang and Bogdan Munteanu and Marc Brooker and Michael Deardeuff},
+  title     = {How Amazon Web Services Uses Formal Methods},
+  journal   = {Communications of the ACM},
+  volume    = {58},
+  number    = {4},
+  pages     = {66--73},
+  year      = {2015}
+}
+
+@inproceedings{fonseca2017empirical,
+  author    = {Pedro Fonseca and Kaiyuan Zhang and Xi Wang and Arvind Krishnamurthy},
+  title     = {An Empirical Study on the Correctness of Formally Verified Distributed Systems},
+  booktitle = {Proceedings of the Twelfth European Conference on Computer Systems (EuroSys)},
+  year      = {2017}
+}
+
+@article{konnov2019apalache,
+  author    = {Igor Konnov and Jure Kukovec and Thanh-Hai Tran},
+  title     = {TLA+ Model Checking Made Symbolic},
+  journal   = {Proceedings of the ACM on Programming Languages (OOPSLA)},
+  year      = {2019}
+}
+
+@article{lattuada2023verus,
+  author    = {Andrea Lattuada and Travis Hance and Chanhee Cho and Matthias Brun and Isitha Subasinghe and Yi Zhou and Jon Howell and Bryan Parno and Chris Hawblitzel},
+  title     = {Verus: Verifying Rust Programs using Linear Ghost Types},
+  journal   = {Proceedings of the ACM on Programming Languages (OOPSLA)},
+  year      = {2023}
+}
+
+@inproceedings{zhou2023mariposa,
+  author    = {Yi Zhou and Jay Bosamiya and Yoshiki Takashima and Jessica G. Li and Marijn Heule and Bryan Parno},
+  title     = {Mariposa: Measuring SMT Instability in Automated Program Verification},
+  booktitle = {Proceedings of the 23rd Conference on Formal Methods in Computer-Aided Design (FMCAD)},
+  year      = {2023}
+}
+#+end_src
+
+* Track IV: Compositional Workflows, Commutativity & Conformance  :bib:track4:
+:PROPERTIES:
+:CUSTOM_ID: bib-track4
+:END:
+
+#+NAME: bib:track4-entries
+#+CAPTION: Verified BibTeX entries for Track IV (Sagas, Reactive Modules, Commutativity, Execution Monitors, Trace Validation, and Veil)
+#+begin_src bibtex
+@article{lipton1975reduction,
+  author    = {Richard J. Lipton},
+  title     = {Reduction: A Method of Proving Properties of Parallel Programs},
+  journal   = {Communications of the ACM},
+  volume    = {18},
+  number    = {12},
+  pages     = {717--721},
+  year      = {1975}
+}
+
+@inproceedings{garciamolina1987sagas,
+  author    = {Hector Garcia-Molina and Kenneth Salem},
+  title     = {Sagas},
+  booktitle = {Proceedings of the 1987 ACM SIGMOD International Conference on Management of Data (SIGMOD)},
+  year      = {1987}
+}
+
+@article{abadi1991refinement,
+  author    = {Mart{\'i}n Abadi and Leslie Lamport},
+  title     = {The Existence of Refinement Mappings},
+  journal   = {Theoretical Computer Science},
+  volume    = {82},
+  number    = {2},
+  pages     = {253--284},
+  year      = {1991}
+}
+
+@article{alur1999reactive,
+  author    = {Rajeev Alur and Thomas A. Henzinger},
+  title     = {Reactive Modules},
+  journal   = {Formal Methods in System Design},
+  volume    = {15},
+  number    = {1},
+  pages     = {7--48},
+  year      = {1999}
+}
+
+@article{schneider2000enforceable,
+  author    = {Fred B. Schneider},
+  title     = {Enforceable Security Policies},
+  journal   = {ACM Transactions on Information and System Security (TISSEC)},
+  volume    = {3},
+  number    = {1},
+  pages     = {30--50},
+  year      = {2000}
+}
+
+@inproceedings{bruni2005compensations,
+  author    = {Roberto Bruni and Hern{\'a}n Melgratti and Ugo Montanari},
+  title     = {Theoretical Foundations for Compensations in Flow Composition Languages},
+  booktitle = {Proceedings of the 32nd ACM SIGPLAN-SIGACT Symposium on Principles of Programming Languages (POPL)},
+  year      = {2005}
+}
+
+@article{ligatti2005editautomata,
+  author    = {Jay Ligatti and Lujo Bauer and David Walker},
+  title     = {Edit Automata: Enforcement Mechanisms for Run-time Security Policies},
+  journal   = {International Journal of Information Security},
+  volume    = {4},
+  number    = {1--2},
+  pages     = {2--16},
+  year      = {2005}
+}
+
+@inproceedings{clements2013commutativity,
+  author    = {Austin T. Clements and M. Frans Kaashoek and Nickolai Zeldovich and Robert T. Morris and Eddie Kohler},
+  title     = {The Scalable Commutativity Rule: Designing Scalable Software for Multicore Processors},
+  booktitle = {Proceedings of the 24th ACM Symposium on Operating Systems Principles (SOSP)},
+  year      = {2013}
+}
+
+@inproceedings{hawblitzel2015ironfleet,
+  author    = {Chris Hawblitzel and Jon Howell and Manos Kapritsos and Jacob R. Lorch and Bryan Parno and Michael L. Roberts and Srinath Setty and Brian Zill},
+  title     = {IronFleet: Proving Practical Distributed Systems Correct},
+  booktitle = {Proceedings of the 25th Symposium on Operating Systems Principles (SOSP)},
+  year      = {2015}
+}
+
+@inproceedings{bansal2018servois,
+  author    = {Kshitij Bansal and Eric Koskinen and Omer Tripp},
+  title     = {Automatic Generation of Precise and Useful Commutativity Conditions},
+  booktitle = {Proceedings of the 24th International Conference on Tools and Algorithms for the Construction and Analysis of Systems (TACAS)},
+  year      = {2018}
+}
+
+@inproceedings{kragl2018civl,
+  author    = {Bernhard Kragl and Shaz Qadeer},
+  title     = {Layered Concurrent Programs},
+  booktitle = {Proceedings of the 30th International Conference on Computer Aided Verification (CAV)},
+  year      = {2018}
+}
+
+@inproceedings{atlidakis2019restler,
+  author    = {Vaggelis Atlidakis and Patrice Godefroid and Marina Polishchuk},
+  title     = {RESTler: Stateful REST API Fuzzing},
+  booktitle = {Proceedings of the 41st International Conference on Software Engineering (ICSE)},
+  year      = {2019}
+}
+
+@inproceedings{pirlea2021cosplit,
+  author    = {George P{\^i}rlea and Amrit Kumar and Ilya Sergey},
+  title     = {Practical Smart Contract Sharding with Ownership and Commutativity Analysis},
+  booktitle = {Proceedings of the 42nd ACM SIGPLAN International Conference on Programming Language Design and Implementation (PLDI)},
+  year      = {2021}
+}
+
+@misc{cirstea2024tracevalidation,
+  author       = {Horatiu Cirstea and Markus A. Kuppe and Benjamin Loillier and Stephan Merz},
+  title        = {Validating Traces of Distributed Programs Against TLA+ Specifications},
+  year         = {2024},
+  eprint       = {2404.16075},
+  archivePrefix = {arXiv},
+  primaryClass = {cs.PL}
+}
+
+@inproceedings{pirlea2025veil,
+  author    = {George P{\^i}rlea and Vladimir Gladshtein and Elad Kinsbruner and Qiyuan Zhao and Ilya Sergey},
+  title     = {Veil: A Framework for Automated and Interactive Verification of Transition Systems},
+  booktitle = {Proceedings of the 37th International Conference on Computer Aided Verification (CAV)},
+  year      = {2025}
+}
+#+end_src
+
+* Track V: Information Flow, Constructive Progress & Simulation :bib:track5:
+:PROPERTIES:
+:CUSTOM_ID: bib-track5
+:END:
+
+#+NAME: bib:track5-entries
+#+CAPTION: Verified BibTeX entries for Track V (Non-Interference, Declassification, Liveness, Simulation Refinement & Foundational Testing)
+#+begin_src bibtex
+@inproceedings{pnueli1977temporal,
+  author    = {Amir Pnueli},
+  title     = {The Temporal Logic of Programs},
+  booktitle = {Proceedings of the 18th Annual IEEE Symposium on Foundations of Computer Science (FOCS)},
+  pages     = {46--57},
+  year      = {1977}
+}
+
+@inproceedings{goguen1982noninterference,
+  author    = {Joseph A. Goguen and Jos{\'e} Meseguer},
+  title     = {Security Policies and Security Models},
+  booktitle = {Proceedings of the 1982 IEEE Symposium on Security and Privacy (S\&P)},
+  pages     = {11--20},
+  year      = {1982}
+}
+
+@article{owicki1982liveness,
+  author    = {Susan Owicki and Leslie Lamport},
+  title     = {Proving Liveness Properties of Concurrent Programs},
+  journal   = {ACM Transactions on Programming Languages and Systems (TOPLAS)},
+  volume    = {4},
+  number    = {3},
+  pages     = {455--495},
+  year      = {1982}
+}
+
+@article{lynch1995simulations,
+  author    = {Nancy A. Lynch and Frits W. Vaandrager},
+  title     = {Forward and Backward Simulations. I. Untimed Systems},
+  journal   = {Information and Computation},
+  volume    = {121},
+  number    = {2},
+  pages     = {214--233},
+  year      = {1995}
+}
+
+@inproceedings{zdancewic2001robust,
+  author    = {Steve Zdancewic and Andrew C. Myers},
+  title     = {Robust Declassification},
+  booktitle = {Proceedings of the 14th IEEE Computer Security Foundations Workshop (CSFW)},
+  pages     = {15--23},
+  year      = {2001}
+}
+
+@article{sabelfeld2003infoflow,
+  author    = {Andrei Sabelfeld and Andrew C. Myers},
+  title     = {Language-Based Information-Flow Security},
+  journal   = {IEEE Journal on Selected Areas in Communications (JSAC)},
+  volume    = {21},
+  number    = {1},
+  pages     = {5--19},
+  year      = {2003}
+}
+
+@inproceedings{barthe2004selfcomp,
+  author    = {Gilles Barthe and Pedro R. D'Argenio and Tamara Rezk},
+  title     = {Secure Information Flow by Self-Composition},
+  booktitle = {Proceedings of the 17th IEEE Computer Security Foundations Workshop (CSFW)},
+  pages     = {100--114},
+  year      = {2004}
+}
+
+@article{sabelfeld2009declassification,
+  author    = {Andrei Sabelfeld and David Sands},
+  title     = {Declassification: Dimensions and Principles},
+  journal   = {Journal of Computer Security},
+  volume    = {17},
+  number    = {5},
+  pages     = {517--548},
+  year      = {2009}
+}
+
+@article{clarkson2010hyperproperties,
+  author    = {Michael R. Clarkson and Fred B. Schneider},
+  title     = {Hyperproperties},
+  journal   = {Journal of Computer Security},
+  volume    = {18},
+  number    = {6},
+  pages     = {1157--1210},
+  year      = {2010}
+}
+
+@inproceedings{paraskevopoulou2015quickchick,
+  author    = {Zoe Paraskevopoulou and C{\u{a}}t{\u{a}}lin Hri{\c{t}}cu and Maxime D{\'e}n{\`e}s and Leonidas Lampropoulos and Benjamin C. Pierce},
+  title     = {Foundational Property-Based Testing},
+  booktitle = {Proceedings of the 6th International Conference on Interactive Theorem Proving (ITP)},
+  pages     = {325--343},
+  year      = {2015}
+}
+
+@inproceedings{padon2016ivy,
+  author    = {Oded Padon and Kenneth L. McMillan and Aurojit Panda and Mooly Sagiv and Sharon Shoham},
+  title     = {Ivy: Safety Verification by Interactive Generalization},
+  booktitle = {Proceedings of the 37th ACM SIGPLAN Conference on Programming Language Design and Implementation (PLDI)},
+  pages     = {614--630},
+  year      = {2016}
+}
+
+@article{padon2018liveness,
+  author    = {Oded Padon and Jochen Hoenicke and Giuliano Losa and Andreas Podelski and Mooly Sagiv and Sharon Shoham},
+  title     = {Reducing Liveness to Safety in First-Order Logic},
+  journal   = {Proceedings of the ACM on Programming Languages (PACMPL)},
+  volume    = {2},
+  number    = {POPL},
+  year      = {2018}
+}
+#+end_src
+
+* Track VI: Linear Resources, Fairness & Policy Equivalence :bib:track6:
+:PROPERTIES:
+:CUSTOM_ID: bib-track6
+:END:
+
+#+NAME: bib:track6-entries
+#+CAPTION: Verified BibTeX entries for Track VI (Linear Resources, Capabilities, Fairness, Liveness, RBAC, Separation of Duties & Policy Analysis)
+#+begin_src bibtex
+@article{alpern1985liveness,
+  author    = {Bowen Alpern and Fred B. Schneider},
+  title     = {Defining Liveness},
+  journal   = {Information Processing Letters},
+  volume    = {21},
+  number    = {4},
+  pages     = {181--185},
+  year      = {1985}
+}
+
+@book{francez1986fairness,
+  author    = {Nissim Francez},
+  title     = {Fairness},
+  series    = {Texts and Monographs in Computer Science},
+  publisher = {Springer},
+  year      = {1986}
+}
+
+@article{girard1987linear,
+  author    = {Jean-Yves Girard},
+  title     = {Linear Logic},
+  journal   = {Theoretical Computer Science},
+  volume    = {50},
+  number    = {1},
+  pages     = {1--102},
+  year      = {1987}
+}
+
+@inproceedings{wadler1990linear,
+  author    = {Philip Wadler},
+  title     = {Linear Types Can Change the World!},
+  booktitle = {Programming Concepts and Methods (IFIP TC 2 Working Conference)},
+  year      = {1990}
+}
+
+@article{lamport1994tla,
+  author    = {Leslie Lamport},
+  title     = {The Temporal Logic of Actions},
+  journal   = {ACM Transactions on Programming Languages and Systems (TOPLAS)},
+  volume    = {16},
+  number    = {3},
+  pages     = {872--923},
+  year      = {1994}
+}
+
+@article{sandhu1996rbac,
+  author    = {Ravi S. Sandhu and Edward J. Coyne and Hal L. Feinstein and Charles E. Youman},
+  title     = {Role-Based Access Control Models},
+  journal   = {IEEE Computer},
+  volume    = {29},
+  number    = {2},
+  pages     = {38--47},
+  year      = {1996}
+}
+
+@inproceedings{simon1997sod,
+  author    = {Richard T. Simon and Mary Ellen Zurko},
+  title     = {Separation of Duty in Role-Based Environments},
+  booktitle = {Proceedings of the 10th IEEE Computer Security Foundations Workshop (CSFW)},
+  pages     = {183--194},
+  year      = {1997}
+}
+
+@inproceedings{gligor1998sod,
+  author    = {Virgil D. Gligor and Serban I. Gavrila and David F. Ferraiolo},
+  title     = {On the Formal Definition of Separation-of-Duty Policies and their Composition},
+  booktitle = {Proceedings of the 1998 IEEE Symposium on Security and Privacy (S\&P)},
+  pages     = {172--183},
+  year      = {1998}
+}
+
+@inproceedings{li2002rt,
+  author    = {Ninghui Li and John C. Mitchell and William H. Winsborough},
+  title     = {Design of a Role-Based Trust-Management Framework},
+  booktitle = {Proceedings of the 2002 IEEE Symposium on Security and Privacy (S\&P)},
+  pages     = {114--130},
+  year      = {2002}
+}
+
+@inproceedings{fisler2005margrave,
+  author    = {Kathi Fisler and Shriram Krishnamurthi and Leo A. Meyerovich and Michael Carl Tschantz},
+  title     = {Verification and Change-Impact Analysis of Access-Control Policies},
+  booktitle = {Proceedings of the 27th International Conference on Software Engineering (ICSE)},
+  pages     = {196--205},
+  year      = {2005}
+}
+
+@phdthesis{miller2006robust,
+  author    = {Mark Samuel Miller},
+  title     = {Robust Composition: Towards a Unified Approach to Access Control and Concurrency Control},
+  school    = {Johns Hopkins University},
+  year      = {2006}
+}
+
+@inproceedings{pang2019zanzibar,
+  author    = {Ruoming Pang and Ram{\'o}n C{\'a}ceres and Mike Burrows and Zhifeng Chen and Pratik Dave and Nathan Germer and Alexander Golynski and Kevin Graney and Nina Kang and Lea Kissner and Jeffrey L. Korn and Abhishek Parmar and Christina D. Richards and Mengzhi Wang},
+  title     = {Zanzibar: Google's Consistent, Global Authorization System},
+  booktitle = {Proceedings of the 2019 USENIX Annual Technical Conference (USENIX ATC)},
+  pages     = {33--46},
+  year      = {2019}
+}
+
+@article{coblenz2020obsidian,
+  author    = {Michael Coblenz and Reed Oei and Tyler Etzel and Paulette Koronkevich and Miles Baker and Yannick Bloem and Brad A. Myers and Joshua Sunshine and Jonathan Aldrich},
+  title     = {Obsidian: Typestate and Assets for Safer Blockchain Programming},
+  journal   = {ACM Transactions on Programming Languages and Systems (TOPLAS)},
+  volume    = {42},
+  number    = {3},
+  pages     = {14:1--14:82},
+  year      = {2020}
+}
+
+@inproceedings{dill2022moveprover,
+  author    = {David Dill and Wolfgang Grieskamp and Junkil Park and Shaz Qadeer and Meng Xu and Emma Zhong},
+  title     = {Fast and Reliable Formal Verification of Smart Contracts with the Move Prover},
+  booktitle = {Proceedings of the 34th International Conference on Computer Aided Verification (CAV)},
+  year      = {2022}
+}
+#+end_src
+
+* Track VII: Delegation, Recovery & Rely-Guarantee           :bib:track7:
+:PROPERTIES:
+:CUSTOM_ID: bib-track7
+:END:
+
+#+NAME: bib:track7-entries
+#+CAPTION: Verified BibTeX entries for Track VII (Capabilities, Delegation Chains, Crash Recovery, Compensating Transactions & Rely-Guarantee Composition)
+#+begin_src bibtex
+@article{dennis1966capabilities,
+  author    = {Jack B. Dennis and Earl C. Van Horn},
+  title     = {Programming Semantics for Multiprogrammed Computations},
+  journal   = {Communications of the ACM (CACM)},
+  year      = {1966}
+}
+
+@incollection{gray1978notes,
+  author    = {Jim Gray},
+  title     = {Notes on Data Base Operating Systems},
+  booktitle = {Operating Systems, An Advanced Course},
+  series    = {Lecture Notes in Computer Science},
+  publisher = {Springer},
+  year      = {1978}
+}
+
+@article{jones1983relyguarantee,
+  author    = {Cliff B. Jones},
+  title     = {Tentative Steps Toward a Development Method for Interfering Programs},
+  journal   = {ACM Transactions on Programming Languages and Systems (TOPLAS)},
+  year      = {1983}
+}
+
+@incollection{pnueli1985modular,
+  author    = {Amir Pnueli},
+  title     = {In Transition from Global to Modular Temporal Reasoning about Programs},
+  booktitle = {Logics and Models of Concurrent Systems},
+  publisher = {Springer},
+  year      = {1985}
+}
+
+@article{hardy1988confused,
+  author    = {Norm Hardy},
+  title     = {The Confused Deputy: (or why capabilities might have been invented)},
+  journal   = {ACM SIGOPS Operating Systems Review},
+  volume    = {22},
+  number    = {4},
+  pages     = {36--38},
+  year      = {1988}
+}
+
+@article{lampson1992authentication,
+  author    = {Butler Lampson and Mart{\'i}n Abadi and Michael Burrows and Edward Wobber},
+  title     = {Authentication in Distributed Systems: Theory and Practice},
+  journal   = {ACM Transactions on Computer Systems (TOCS)},
+  volume    = {10},
+  number    = {4},
+  year      = {1992}
+}
+
+@article{mohan1992aries,
+  author    = {C. Mohan and Don Haderle and Bruce Lindsay and Hamid Pirahesh and Peter Schwarz},
+  title     = {ARIES: A Transaction Recovery Method Supporting Fine-Granularity Locking and Partial Rollbacks Using Write-Ahead Logging},
+  journal   = {ACM Transactions on Database Systems (TODS)},
+  year      = {1992}
+}
+
+@article{abadi1993composing,
+  author    = {Mart{\'i}n Abadi and Leslie Lamport},
+  title     = {Composing Specifications},
+  journal   = {ACM Transactions on Programming Languages and Systems (TOPLAS)},
+  year      = {1993}
+}
+
+@article{abadi1995conjoining,
+  author    = {Mart{\'i}n Abadi and Leslie Lamport},
+  title     = {Conjoining Specifications},
+  journal   = {ACM Transactions on Programming Languages and Systems (TOPLAS)},
+  year      = {1995}
+}
+
+@incollection{aura1999delegation,
+  author    = {Tuomas Aura},
+  title     = {Distributed Access-Rights Management with Delegation Certificates},
+  booktitle = {Secure Internet Programming: Security Issues for Distributed and Mobile Objects},
+  series    = {Lecture Notes in Computer Science},
+  volume    = {1603},
+  publisher = {Springer},
+  year      = {1999}
+}
+
+@inproceedings{giannakopoulou2002assumption,
+  author    = {Dimitra Giannakopoulou and Corina S. P{\u{a}}s{\u{a}}reanu and Howard Barringer},
+  title     = {Assumption Generation for Software Component Verification},
+  booktitle = {Proceedings of the 17th IEEE International Conference on Automated Software Engineering (ASE)},
+  year      = {2002}
+}
+
+@inproceedings{cobleigh2003learning,
+  author    = {Jamieson M. Cobleigh and Dimitra Giannakopoulou and Corina S. P{\u{a}}s{\u{a}}reanu},
+  title     = {Learning Assumptions for Compositional Verification},
+  booktitle = {Proceedings of the 9th International Conference on Tools and Algorithms for the Construction and Analysis of Systems (TACAS)},
+  year      = {2003}
+}
+
+@incollection{butler2005lrt,
+  author    = {Michael J. Butler and C. A. R. Hoare and Carla Ferreira},
+  title     = {A Trace Semantics for Long-Running Transactions},
+  booktitle = {Communicating Sequential Processes: The First 25 Years},
+  series    = {Lecture Notes in Computer Science},
+  volume    = {3525},
+  pages     = {133--150},
+  publisher = {Springer},
+  year      = {2005}
+}
+
+@inproceedings{shapiro2011crdt,
+  author    = {Marc Shapiro and Nuno Pregui{\c{c}}a and Carlos Baquero and Marek Zawirski},
+  title     = {Conflict-Free Replicated Data Types},
+  booktitle = {Proceedings of the 13th International Symposium on Stabilization, Safety, and Security of Distributed Systems (SSS)},
+  year      = {2011}
+}
+
+@inproceedings{birgisson2014macaroons,
+  author    = {Arnar Birgisson and Joe Gibbs Politz and {\'U}lfar Erlingsson and Ankur Taly and Michael Vrable and Mark Lentczner},
+  title     = {Macaroons: Cookies with Contextual Caveats for Decentralized Authorization in the Cloud},
+  booktitle = {Proceedings of the Network and Distributed System Security Symposium (NDSS)},
+  year      = {2014}
+}
+#+end_src
+
+* Track VIII: Threshold Quorums, Bounded-Skew Leases & Pivot Sagas :bib:track8:
+:PROPERTIES:
+:CUSTOM_ID: bib-track8
+:END:
+
+#+NAME: bib:track8-entries
+#+CAPTION: Verified BibTeX entries for Track VIII (Threshold Quorums, Separation of Duty, Physical Clocks/Leases, Weak Isolation & Multi-Stage Sagas)
+#+begin_src bibtex
+@article{lamport1978clocks,
+  author    = {Leslie Lamport},
+  title     = {Time, Clocks, and the Ordering of Events in a Distributed System},
+  journal   = {Communications of the ACM},
+  volume    = {21},
+  number    = {7},
+  pages     = {558--565},
+  year      = {1978}
+}
+
+@article{shamir1979secret,
+  author    = {Adi Shamir},
+  title     = {How to Share a Secret},
+  journal   = {Communications of the ACM},
+  volume    = {22},
+  number    = {11},
+  pages     = {612--613},
+  year      = {1979}
+}
+
+@inproceedings{gifford1979weighted,
+  author    = {David K. Gifford},
+  title     = {Weighted Voting for Replicated Data},
+  booktitle = {Proceedings of the 7th ACM Symposium on Operating Systems Principles (SOSP)},
+  pages     = {150--162},
+  year      = {1979}
+}
+
+@inproceedings{gray1989leases,
+  author    = {Cary G. Gray and David R. Cheriton},
+  title     = {Leases: An Efficient Fault-Tolerant Mechanism for Distributed File Cache Consistency},
+  booktitle = {Proceedings of the 12th ACM Symposium on Operating Systems Principles (SOSP)},
+  pages     = {202--210},
+  year      = {1989}
+}
+
+@inproceedings{mehrotra1992multidatabase,
+  author    = {Sharad Mehrotra and Rajeev Rastogi and Henry F. Korth and Abraham Silberschatz},
+  title     = {A Transaction Model for Multidatabase Systems},
+  booktitle = {Proceedings of the 12th International Conference on Distributed Computing Systems (ICDCS)},
+  year      = {1992}
+}
+
+@book{gray1993transaction,
+  author    = {Jim Gray and Andreas Reuter},
+  title     = {Transaction Processing: Concepts and Techniques},
+  publisher = {Morgan Kaufmann},
+  year      = {1993}
+}
+
+@inproceedings{berenson1995critique,
+  author    = {Hal Berenson and Phil Bernstein and Jim Gray and Jim Melton and Elizabeth O'Neil and Patrick O'Neil},
+  title     = {A Critique of ANSI SQL Isolation Levels},
+  booktitle = {Proceedings of the 1995 ACM SIGMOD International Conference on Management of Data},
+  pages     = {1--10},
+  year      = {1995}
+}
+
+@inproceedings{alonso1996workflow,
+  author    = {Gustavo Alonso and Divyakant Agrawal and Amr El Abbadi and Mohan Kamath and Roger G{\"u}nth{\"o}r and C. Mohan},
+  title     = {Advanced Transaction Models in Workflow Contexts},
+  booktitle = {Proceedings of the 12th International Conference on Data Engineering (ICDE)},
+  year      = {1996}
+}
+
+@article{malkhi1998byzantine,
+  author    = {Dahlia Malkhi and Michael K. Reiter},
+  title     = {Byzantine Quorum Systems},
+  journal   = {Distributed Computing},
+  volume    = {11},
+  number    = {4},
+  pages     = {203--213},
+  year      = {1998}
+}
+
+@inproceedings{adya2000isolation,
+  author    = {Atul Adya and Barbara Liskov and Patrick O'Neil},
+  title     = {Generalized Isolation Level Definitions},
+  booktitle = {Proceedings of the 16th International Conference on Data Engineering (ICDE)},
+  year      = {2000}
+}
+
+@inproceedings{crampton2003rbac,
+  author    = {Jason Crampton},
+  title     = {Specifying and Enforcing Constraints in Role-Based Access Control},
+  booktitle = {Proceedings of the 8th ACM Symposium on Access Control Models and Technologies (SACMAT)},
+  pages     = {43--50},
+  year      = {2003}
+}
+
+@inproceedings{helland2007beyond,
+  author    = {Pat Helland},
+  title     = {Life beyond Distributed Transactions: an Apostate's Opinion},
+  booktitle = {Proceedings of the 3rd Biennial Conference on Innovative Data Systems Research (CIDR)},
+  year      = {2007}
+}
+
+@article{li2007sod,
+  author    = {Ninghui Li and Mahesh V. Tripunitara and Ziad Bizri},
+  title     = {On Mutually Exclusive Roles and Separation-of-Duty},
+  journal   = {ACM Transactions on Information and System Security (TISSEC)},
+  year      = {2007}
+}
+
+@inproceedings{corbett2012spanner,
+  author    = {James C. Corbett and Jeffrey Dean and Michael Epstein and Andrew Fikes and Christopher Frost and J. J. Furman and Sanjay Ghemawat and Andrey Gubarev and Christopher Heiser and Peter Hochschild and Wilson Hsieh and Sebastian Kanthak and Eugene Kogan and Hongyi Li and Alexander Lloyd and Sergey Melnik and David Mwaura and David Nagle and Sean Quinlan and Rajesh Rao and Lindsay Rolig and Yasushi Saito and Michal Szymaniak and Christopher Taylor and Ruth Wang and Dale Woodford},
+  title     = {Spanner: Google's Globally-Distributed Database},
+  booktitle = {Proceedings of the 10th USENIX Symposium on Operating Systems Design and Implementation (OSDI)},
+  year      = {2012}
+}
+
+@incollection{belnap1977fourvalued,
+  author    = {Nuel D. Belnap},
+  title     = {A Useful Four-Valued Logic},
+  booktitle = {Modern Uses of Multiple-Valued Logic},
+  editor    = {J. Michael Dunn and George Epstein},
+  publisher = {D. Reidel Publishing Company},
+  pages     = {5--37},
+  year      = {1977}
+}
+
+@article{jajodia2001flexible,
+  author    = {Sushil Jajodia and Pierangela Samarati and Maria Luisa Sapino and V. S. Subrahmanian},
+  title     = {Flexible Support for Multiple Access Control Policies},
+  journal   = {ACM Transactions on Database Systems (TODS)},
+  volume    = {26},
+  number    = {2},
+  pages     = {214--260},
+  year      = {2001}
+}
+
+@article{bonatti2002algebra,
+  author    = {Piero A. Bonatti and Sabrina De Capitani di Vimercati and Pierangela Samarati},
+  title     = {An Algebra for Composing Access Control Policies},
+  journal   = {ACM Transactions on Information and System Security (TISSEC)},
+  volume    = {5},
+  number    = {1},
+  pages     = {1--35},
+  year      = {2002}
+}
+
+@inproceedings{tschantz2006reasonability,
+  author    = {Michael Carl Tschantz and Shriram Krishnamurthi},
+  title     = {Towards Reasonability Properties for Access-Control Policy Languages},
+  booktitle = {Proceedings of the 11th ACM Symposium on Access Control Models and Technologies (SACMAT)},
+  year      = {2006}
+}
+
+@article{lamport2010reconfiguring,
+  author    = {Leslie Lamport and Dahlia Malkhi and Lidong Zhou},
+  title     = {Reconfiguring a State Machine},
+  journal   = {ACM SIGACT News},
+  volume    = {41},
+  number    = {1},
+  pages     = {63--73},
+  year      = {2010}
+}
+
+@article{bruns2011belnap,
+  author    = {Glenn Bruns and Michael Huth},
+  title     = {Access Control via Belnap Logic: Intuitive, Expressive, and Analyzable Policy Composition},
+  journal   = {ACM Transactions on Information and System Security (TISSEC)},
+  volume    = {14},
+  number    = {1},
+  year      = {2011}
+}
+
+@inproceedings{ongaro2014raft,
+  author    = {Diego Ongaro and John Ousterhout},
+  title     = {In Search of an Understandable Consensus Algorithm},
+  booktitle = {Proceedings of the 2014 USENIX Annual Technical Conference (USENIX ATC)},
+  pages     = {305--319},
+  year      = {2014}
+}
+
+@article{angeris2020uniswap,
+  author    = {Guillermo Angeris and Hsien-Tang Kao and Rei Chiang and Charlie Noyes and Tarun Chitra},
+  title     = {An Analysis of Uniswap Markets},
+  journal   = {Cryptoeconomic Systems},
+  year      = {2020}
+}
+
+@inproceedings{daian2020flashboys,
+  author    = {Philip Daian and Steven Goldfeder and Tyler Kell and Yunqi Li and Xueyuan Zhao and Iddo Bentov and Lorenz Breidenbach and Ari Juels},
+  title     = {Flash Boys 2.0: Frontrunning in Decentralized Exchanges, Miner Extractable Value, and Consensus Instability},
+  booktitle = {Proceedings of the 2020 IEEE Symposium on Security and Privacy (S\&P)},
+  year      = {2020}
+}
+
+@inproceedings{bartoletti2021lending,
+  author    = {Massimo Bartoletti and James Hsin-yu Chiang and Alberto Lluch-Lafuente},
+  title     = {SoK: Lending Pools in Decentralized Finance},
+  booktitle = {Proceedings of the 25th International Conference on Financial Cryptography and Data Security (FC)},
+  year      = {2021}
+}
+
+@inproceedings{qin2022bev,
+  author    = {Kaihua Qin and Liyi Zhou and Arthur Gervais},
+  title     = {Quantifying Blockchain Extractable Value: How Dark Is the Forest?},
+  booktitle = {Proceedings of the 2022 IEEE Symposium on Security and Privacy (S\&P)},
+  year      = {2022}
+}
+#+end_src
+
+* Track X: Challenge Engines, Spec Vacuity & Mutation Verification :bib:track10:
+:PROPERTIES:
+:CUSTOM_ID: bib-track10
+:END:
+
+#+NAME: bib:track10-entries
+#+CAPTION: Verified BibTeX entries for Track X (Specification Vacuity, Formal Coverage, Mutation Testing, Differential/Metamorphic Oracles & Small-Scope Falsification)
+#+begin_src bibtex
+@article{demillo1978hints,
+  author    = {Richard A. DeMillo and Richard J. Lipton and Fred G. Sayward},
+  title     = {Hints on Test Data Selection: Help for the Practicing Programmer},
+  journal   = {IEEE Computer},
+  volume    = {11},
+  number    = {4},
+  pages     = {34--41},
+  year      = {1978},
+  doi       = {10.1109/C-M.1978.218136}
+}
+
+@article{mckeeman1998differential,
+  author    = {William M. McKeeman},
+  title     = {Differential Testing for Software},
+  journal   = {Digital Technical Journal},
+  volume    = {10},
+  number    = {1},
+  pages     = {100--107},
+  year      = {1998}
+}
+
+@inproceedings{black2000mutation,
+  author    = {Paul E. Black and Vadim Okun and Yaacov Yesha},
+  title     = {Mutation Operators for Specifications},
+  booktitle = {Proceedings of the 15th IEEE International Conference on Automated Software Engineering (ASE)},
+  pages     = {81--88},
+  year      = {2000},
+  doi       = {10.1109/ASE.2000.873653}
+}
+
+@inproceedings{claessen2000quickcheck,
+  author    = {Koen Claessen and John Hughes},
+  title     = {QuickCheck: A Lightweight Tool for Random Testing of Haskell Programs},
+  booktitle = {Proceedings of the 5th ACM SIGPLAN International Conference on Functional Programming (ICFP)},
+  pages     = {268--279},
+  year      = {2000},
+  doi       = {10.1145/351240.351266}
+}
+
+@article{beer2001vacuity,
+  author    = {Ilan Beer and Shoham Ben-David and Cindy Eisner and Yoav Rodeh},
+  title     = {Efficient Detection of Vacuity in Temporal Model Checking},
+  journal   = {Formal Methods in System Design (FMSD)},
+  volume    = {18},
+  number    = {2},
+  pages     = {141--163},
+  year      = {2001},
+  doi       = {10.1023/A:1008779610539}
+}
+
+@article{jackson2002alloy,
+  author    = {Daniel Jackson},
+  title     = {Alloy: A Lightweight Object Modelling Notation},
+  journal   = {ACM Transactions on Software Engineering and Methodology (TOSEM)},
+  volume    = {11},
+  number    = {2},
+  pages     = {256--290},
+  year      = {2002},
+  doi       = {10.1145/505145.505149}
+}
+
+@article{kupferman2003vacuity,
+  author    = {Orna Kupferman and Moshe Y. Vardi},
+  title     = {Vacuity Detection in Temporal Model Checking},
+  journal   = {International Journal on Software Tools for Technology Transfer (STTT)},
+  volume    = {4},
+  number    = {2},
+  pages     = {224--233},
+  year      = {2003},
+  doi       = {10.1007/s100090100062}
+}
+
+@article{chockler2006coverage,
+  author    = {Hana Chockler and Orna Kupferman and Moshe Y. Vardi},
+  title     = {Coverage Metrics for Formal Verification},
+  journal   = {International Journal on Software Tools for Technology Transfer (STTT)},
+  volume    = {8},
+  number    = {4--5},
+  pages     = {373--386},
+  year      = {2006},
+  doi       = {10.1007/s10009-004-0175-4}
+}
+
+@article{jia2011mutation,
+  author    = {Yue Jia and Mark Harman},
+  title     = {An Analysis and Survey of the Development of Mutation Testing},
+  journal   = {IEEE Transactions on Software Engineering (TSE)},
+  volume    = {37},
+  number    = {5},
+  pages     = {649--678},
+  year      = {2011},
+  doi       = {10.1109/TSE.2010.62}
+}
+
+@article{segura2016metamorphic,
+  author    = {Sergio Segura and Gordon Fraser and Ana B. S{\'a}nchez and Antonio Ruiz-Cort{\'e}s},
+  title     = {A Survey on Metamorphic Testing},
+  journal   = {IEEE Transactions on Software Engineering (TSE)},
+  volume    = {42},
+  number    = {9},
+  pages     = {805--824},
+  year      = {2016},
+  doi       = {10.1109/TSE.2016.2532875}
+}
+#+end_src
+
+* Track XI: POO/CLOS MOP, Prototypes, Monads & Algebraic Effects :bib:track11:
+:PROPERTIES:
+:CUSTOM_ID: bib-track11
+:END:
+
+#+NAME: bib:track11-entries
+#+CAPTION: Verified BibTeX entries for Track XI (Prototypes, Mixins, CLOS MOP, Monads, Monad Transformers, Algebraic Effects & Data Abstraction)
+#+begin_src bibtex
+@inproceedings{ungar1987self,
+  author    = {David Ungar and Randall B. Smith},
+  title     = {SELF: The Power of Simplicity},
+  booktitle = {Proceedings of the Conference on Object-Oriented Programming Systems, Languages and Applications (OOPSLA)},
+  pages     = {227--242},
+  year      = {1987},
+  doi       = {10.1145/38765.38828}
+}
+
+@article{bobrow1988clos,
+  author    = {Daniel G. Bobrow and Linda G. DeMichiel and Richard P. Gabriel and Sonya E. Keene and Gregor Kiczales and David A. Moon},
+  title     = {Common Lisp Object System Specification},
+  journal   = {ACM SIGPLAN Notices},
+  volume    = {23},
+  number    = {SI},
+  pages     = {1.1--2.94},
+  year      = {1988},
+  doi       = {10.1145/885631.885632}
+}
+
+@inproceedings{bracha1990mixin,
+  author    = {Gilad Bracha and William R. Cook},
+  title     = {Mixin-Based Inheritance},
+  booktitle = {Proceedings of the European Conference on Object-Oriented Programming on Object-Oriented Programming Systems, Languages, and Applications (OOPSLA/ECOOP)},
+  pages     = {303--311},
+  year      = {1990},
+  doi       = {10.1145/97946.97982}
+}
+
+@book{kiczales1991amop,
+  author    = {Gregor Kiczales and Jim des Rivi{\`e}res and Daniel G. Bobrow},
+  title     = {The Art of the Metaobject Protocol},
+  publisher = {MIT Press},
+  year      = {1991},
+  isbn      = {978-0-262-61074-2}
+}
+
+@inproceedings{wadler1992essence,
+  author    = {Philip Wadler},
+  title     = {The Essence of Functional Programming},
+  booktitle = {Proceedings of the 19th ACM SIGPLAN-SIGACT Symposium on Principles of Programming Languages (POPL)},
+  pages     = {1--14},
+  year      = {1992},
+  doi       = {10.1145/143165.143169}
+}
+
+@inproceedings{liang1995monad,
+  author    = {Sheng Liang and Paul Hudak and Mark P. Jones},
+  title     = {Monad Transformers and Modular Interpreters},
+  booktitle = {Proceedings of the 22nd ACM SIGPLAN-SIGACT Symposium on Principles of Programming Languages (POPL)},
+  pages     = {333--343},
+  year      = {1995},
+  doi       = {10.1145/199448.199528}
+}
+
+@inproceedings{cook2009data,
+  author    = {William R. Cook},
+  title     = {On Understanding Data Abstraction, Revisited},
+  booktitle = {Proceedings of the 24th ACM SIGPLAN Conference on Object-Oriented Programming Systems Languages and Applications (OOPSLA)},
+  pages     = {557--572},
+  year      = {2009},
+  doi       = {10.1145/1640089.1640133}
+}
+
+@inproceedings{plotkin2009handlers,
+  author    = {Gordon Plotkin and Matija Pretnar},
+  title     = {Handlers of Algebraic Effects},
+  booktitle = {Proceedings of the 18th European Symposium on Programming (ESOP)},
+  series    = {Lecture Notes in Computer Science},
+  volume    = {5502},
+  pages     = {80--94},
+  publisher = {Springer},
+  year      = {2009},
+  doi       = {10.1007/978-3-642-00590-9_7}
+}
+
+@inproceedings{oliveira2010typeclasses,
+  author    = {Bruno C. d. S. Oliveira and Adriaan Moors and Martin Odersky},
+  title     = {Type Classes as Objects and Implicits},
+  booktitle = {Proceedings of the 25th ACM SIGPLAN Conference on Object-Oriented Programming Systems Languages and Applications (OOPSLA)},
+  pages     = {341--360},
+  year      = {2010},
+  doi       = {10.1145/1869459.1869489}
+}
+
+@article{meyer1992dbc,
+  author    = {Bertrand Meyer},
+  title     = {Applying ``Design by Contract''},
+  journal   = {Computer},
+  volume    = {25},
+  number    = {10},
+  pages     = {40--51},
+  year      = {1992},
+  doi       = {10.1109/2.161279}
+}
+
+@inproceedings{findler2002contracts,
+  author    = {Robert Bruce Findler and Matthias Felleisen},
+  title     = {Contracts for Higher-Order Functions},
+  booktitle = {Proceedings of the Seventh ACM SIGPLAN International Conference on Functional Programming (ICFP)},
+  pages     = {48--59},
+  year      = {2002},
+  doi       = {10.1145/581478.581484}
+}
+
+@article{swierstra2008alacarte,
+  author    = {Wouter Swierstra},
+  title     = {Data Types {\`a} la Carte},
+  journal   = {Journal of Functional Programming},
+  volume    = {18},
+  number    = {4},
+  pages     = {423--436},
+  year      = {2008},
+  doi       = {10.1017/S0956796808006758}
+}
+
+@inproceedings{kiselyov2015freer,
+  author    = {Oleg Kiselyov and Hiromi Ishii},
+  title     = {Freer Monads, More Extensible Effects},
+  booktitle = {Proceedings of the 2015 ACM SIGPLAN Symposium on Haskell (Haskell '15)},
+  pages     = {94--105},
+  year      = {2015},
+  doi       = {10.1145/2804302.2804319}
+}
+
+@inproceedings{andrews2005mutation,
+  author    = {James H. Andrews and Lionel C. Briand and Yvan Labiche},
+  title     = {Is Mutation an Appropriate Tool for Testing Experiments?},
+  booktitle = {Proceedings of the 27th International Conference on Software Engineering (ICSE '05)},
+  pages     = {402--411},
+  year      = {2005},
+  doi       = {10.1145/1062455.1062530}
+}
+
+@inproceedings{solarlezama2006sketching,
+  author    = {Armando Solar-Lezama and Liviu Tancau and Rastislav Bod{\'\i}k and Sanjit A. Seshia and Vijay A. Saraswat},
+  title     = {Combinatorial Sketching for Finite Programs},
+  booktitle = {Proceedings of the 12th International Conference on Architectural Support for Programming Languages and Operating Systems (ASPLOS XII)},
+  pages     = {404--415},
+  year      = {2006},
+  doi       = {10.1145/1168857.1168907}
+}
+
+@inproceedings{jha2010oracle,
+  author    = {Susmit Jha and Sumit Gulwani and Sanjit A. Seshia and Ashish Tiwari},
+  title     = {Oracle-Guided Component-Based Program Synthesis},
+  booktitle = {Proceedings of the 32nd ACM/IEEE International Conference on Software Engineering (ICSE '10)},
+  pages     = {215--224},
+  year      = {2010},
+  doi       = {10.1145/1806799.1806833}
+}
+
+@inproceedings{first2023baldur,
+  author    = {Emily First and Markus N. Rabe and Talia Ringer and Yuriy Brun},
+  title     = {Baldur: Whole-Proof Generation and Repair with Large Language Models},
+  booktitle = {Proceedings of the 31st ACM Joint European Software Engineering Conference and Symposium on the Foundations of Software Engineering (ESEC/FSE '23)},
+  pages     = {1229--1241},
+  year      = {2023},
+  doi       = {10.1145/3611643.3616243}
+}
+
+@inproceedings{wu2024lemur,
+  author    = {Haoze Wu and Clark Barrett and Nina Narodytska},
+  title     = {Lemur: Integrating Large Language Models in Automated Program Verification},
+  booktitle = {Proceedings of the Twelfth International Conference on Learning Representations (ICLR 2024)},
+  year      = {2024},
+  eprint    = {2310.04870},
+  archivePrefix = {arXiv}
+}
+
+@article{endres2024postconditions,
+  author    = {Madeline Endres and Sarah Fakhoury and Saikat Chakraborty and Shuvendu K. Lahiri},
+  title     = {Can Large Language Models Transform Natural Language Intent into Formal Method Postconditions?},
+  journal   = {Proceedings of the ACM on Software Engineering},
+  volume    = {1},
+  number    = {FSE},
+  year      = {2024},
+  doi       = {10.1145/3660791}
+}
+
+@inproceedings{wen2024autospec,
+  author    = {Cheng Wen and Jialun Cao and Jie Su and Zhiwu Xu and Shengchao Qin and Mengda He and Haokun Li and Shing-Chi Cheung and Cong Tian},
+  title     = {Enchanting Program Specification Synthesis by Large Language Models Using Static Analysis and Program Verification},
+  booktitle = {Proceedings of the 36th International Conference on Computer Aided Verification (CAV 2024)},
+  series    = {Lecture Notes in Computer Science},
+  volume    = {14682},
+  pages     = {302--328},
+  publisher = {Springer},
+  year      = {2024},
+  doi       = {10.1007/978-3-031-65630-9_16}
+}
+
+@inproceedings{ma2025specgen,
+  author    = {Lezhi Ma and Shangqing Liu and Yi Li and Xiaofei Xie and Lei Bu},
+  title     = {SpecGen: Automated Generation of Formal Program Specifications via Large Language Models},
+  booktitle = {Proceedings of the IEEE/ACM 47th International Conference on Software Engineering (ICSE 2025)},
+  year      = {2025},
+  doi       = {10.1109/ICSE55347.2025.00129}
+}
+
+@article{clarke2003cegar,
+  author    = {Edmund Clarke and Orna Grumberg and Somesh Jha and Yuan Lu and Helmut Veith},
+  title     = {Counterexample-Guided Abstraction Refinement for Symbolic Model Checking},
+  journal   = {Journal of the ACM},
+  volume    = {50},
+  number    = {5},
+  pages     = {752--794},
+  year      = {2003},
+  doi       = {10.1145/876638.876643}
+}
+
+@inproceedings{alur2013sygus,
+  author    = {Rajeev Alur and Rastislav Bod{\'{\i}}k and Garvit Juniwal and Milo M. K. Martin and Mukund Raghothaman and Sanjit A. Seshia and Rishabh Singh and Armando Solar-Lezama and Emina Torlak and Abhishek Udupa},
+  title     = {Syntax-Guided Synthesis},
+  booktitle = {Proceedings of Formal Methods in Computer-Aided Design (FMCAD 2013)},
+  pages     = {1--8},
+  publisher = {IEEE},
+  year      = {2013},
+  doi       = {10.1109/FMCAD.2013.6679385}
+}
+
+@inproceedings{garg2014ice,
+  author    = {Pranav Garg and Christof L{\"{o}}ding and P. Madhusudan and Daniel Neider},
+  title     = {ICE: A Robust Framework for Learning Invariants},
+  booktitle = {Proceedings of the 26th International Conference on Computer Aided Verification (CAV 2014)},
+  series    = {Lecture Notes in Computer Science},
+  volume    = {8559},
+  pages     = {69--87},
+  publisher = {Springer},
+  year      = {2014},
+  doi       = {10.1007/978-3-319-08867-9_5}
+}
+
+@inproceedings{padhi2016pie,
+  author    = {Saswat Padhi and Rahul Sharma and Todd Millstein},
+  title     = {Data-Driven Precondition Inference with Learned Features},
+  booktitle = {Proceedings of the 37th ACM SIGPLAN Conference on Programming Language Design and Implementation (PLDI 2016)},
+  pages     = {42--56},
+  publisher = {ACM},
+  year      = {2016},
+  doi       = {10.1145/2908080.2908099}
+}
+
+@inproceedings{wu2024lam4inv,
+  author    = {Guangyuan Wu and Weining Cao and Yuan Yao and Hengfeng Wei and Taolue Chen and Xiaoxing Ma},
+  title     = {LLM Meets Bounded Model Checking: Neuro-symbolic Loop Invariant Inference},
+  booktitle = {Proceedings of the 39th IEEE/ACM International Conference on Automated Software Engineering (ASE 2024)},
+  pages     = {406--417},
+  publisher = {ACM},
+  year      = {2024},
+  doi       = {10.1145/3691620.3695014}
+}
+#+end_src

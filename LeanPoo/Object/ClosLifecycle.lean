@@ -2,6 +2,9 @@
 
 namespace LeanPoo.Object.ClosLifecycle
 
+set_option genSizeOf false
+set_option genInjectivity false
+
 inductive Operation where
   | make | reinitialize | redefine | changeClass
   deriving DecidableEq, Repr

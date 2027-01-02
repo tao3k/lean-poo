@@ -1,0 +1,241 @@
+#+TITLE: Interface & Prototype Algebra Design
+#+SUBTITLE: Composable Business Specifications via POO Mixins, Pure State Transitions & Lean Kernel Certificates
+#+CATEGORY: leanpoo-business
+#+STARTUP: overview indent align
+#+OPTIONS: toc:2 num:t ^:nil
+#+PROPERTY: header-args :eval no
+#+LANGUAGE: en
+
+[[file:dafny-pain-points.org][← Dafny Pain Points]] · [[file:README.org][Business Hub]] · [[file:lean-prolog-dsl.org][Next: Lean-Prolog DSL →]]
+
+* Why Prototype Objects + Functional Transitions Fit Business Logic :architecture:poo:
+:PROPERTIES:
+:CUSTOM_ID: why-poo-functional
+:END:
+
+Real business domains are /layered policy stacks/ rather than monolithic state
+machines:
+
+#+NAME: fig:policy-stack
+#+CAPTION: Compositional business policy stack as a POO mixin chain
+#+begin_example
+BaseSettlement
+  ⊕ ConservationLaw        (exact accounting conservation)
+  ⊕ RiskCeilingSeal        (non-bypassable compliance guard)
+  ⊕ IdempotencyGuard       (monotonic request-key replay refusal)
+  ⊕ RegionPolicy           (jurisdictional constraints)
+  ⊕ ThreatSuite            ($appendOnly adversarial red-team goals)
+  ⊕ AssumeGuarantee        (cross-service DAG contract obligations)
+#+end_example
+
+Three structural properties of LeanPoo's prototype-oriented functional model
+align directly with this algebra:
+
+- Zero Heap Aliasing ⇒ Zero Dynamic Frames ::
+  Domain state is an immutable Lean record (=OrderState=). Updating
+  ={ s with phase := .shipped }= preserves every untouched field automatically
+  without =ghost var Repr=, =reads=, or =modifies=. When projected to Quint
+  (=QntSpec=), =frameVars_cover_all_vars= proves inside Lean's kernel that every
+  untouched state variable receives an explicit =v' = v= frame equation.
+- First-Class Prototype Mixins (=Proto= + =derive_dictionary=) ::
+  Every policy layer is an ordinary function
+  =BusinessMixin State Effect := Proto (BusinessSpec S E) (BusinessSpec S E) (BusinessSpec S E)=.
+  Mixin composition commutes with =BusinessSpec.dictionaryBridge=
+  (=businessMixin_dictionary_commutes=), keeping one single source of truth
+  across proofs, Quint emission, and C11 FFI projection.
+- Conjunctive Security Inheritance (=contract-and=) ::
+  Policy guards compose strictly via logical conjunction (=Protocol.guardMixin=).
+  A child prototype can *never* relax an inherited =SealedGuard= (formally proved
+  in [[file:dsl-metatheory.org::#refinement-preorder][=BusinessRefines.cannot_bypass_parent_sealedGuards=]]).
+
+* Core Interface Primitives                                  :interface:kernel:
+:PROPERTIES:
+:CUSTOM_ID: law-primitives
+:MODULE:    LeanPoo/Business/Interface.lean
+:THEOREMS:  BusinessSpec.trace_sound, BusinessSpec.compose_trace_sound
+:END:
+
+[[file:../../LeanPoo/Business/Interface.lean][LeanPoo/Business/Interface.lean]]
+factors business domain semantics into six orthogonal primitives bundled with a
+kernel-sound =Protocol State Effect= inside =BusinessSpec=:
+
+#+NAME: src:interface-primitives
+#+CAPTION: Six orthogonal business law primitives and =BusinessSpec= prototype
+#+begin_src lean
+structure ConservationLaw (State : Type) where
+  name  : String
+  total : State → Int
+  bound : State → Prop := fun _ => True
+
+structure LifecycleLaw (State Phase : Type) where
+  name       : String
+  phaseOf    : State → Phase
+  legalEdge  : Phase → Phase → Prop
+  isTerminal : Phase → Bool := fun _ => false
+
+structure SealedGuard (State Effect : Type) where
+  name   : String
+  admits : State → Effect → Prop
+  reason : String := ""
+
+structure IdempotencyLaw (State Effect Key : Type) where
+  name     : String
+  reqKey   : Effect → Option Key
+  seenKeys : State → Key → Prop
+
+structure ThreatGoal (State : Type) where
+  name     : String
+  isAttack : State → Bool
+  severity : String := "critical"
+
+structure EconomicLaw (Input : Type) where
+  name      : String
+  witnesses : List Input
+  holds     : Input → Bool
+
+structure BusinessSpec (State Effect : Type) where
+  name         : String
+  protocol     : Protocol State Effect
+  conservation : List (ConservationLaw State) := []
+  sealedGuards : List (SealedGuard State Effect) := []
+  threats      : List (ThreatGoal State) := []
+  assumptions  : List String := []
+  guarantees   : List String := []
+
+derive_dictionary BusinessSpec
+
+abbrev BusinessMixin (State Effect : Type) :=
+  Proto (BusinessSpec State Effect) (BusinessSpec State Effect) (BusinessSpec State Effect)
+#+end_src
+
+Every =BusinessSpec= inherits four zero-glue projections directly from its type:
+
+- =BusinessSpec.trace_sound= / =compose_trace_sound= ::
+  Preserves =protocol.inv= over arbitrary finite =AuthorizedTrace=s via =Protocol.trace_sound=.
+- =BusinessSpec.isSealedConsistent= ::
+  States that every authorized transition satisfies =allSealedGuardsHold spec.sealedGuards=.
+- =BusinessSpec.anyThreatActive= ::
+  Evaluates the disjunction of all inherited =$appendOnly= =ThreatGoal= predicates.
+- =BusinessSpec.toContractNode (rank : Nat) : ContractNodeSpec= ::
+  Projects directly into =LeanPoo.Verification.ContractClosureModel= without wrapper glue.
+
+* Monotonic Combinators & O(1) Incremental Proof Reuse     :combinators:reuse:
+:PROPERTIES:
+:CUSTOM_ID: combinators
+:MODULE:    LeanPoo/Business/Combinators.lean
+:THEOREMS:  withSealedGuard_cannot_bypass, withSealedGuard_trace_sound, withIdempotency_rejects_replay, withConservation_trace_sound
+:END:
+
+Each combinator is a pure =BusinessMixin= delegating directly to existing
+=LeanPoo.Proof.Protocol= primitives—zero duplicate transition engines:
+
+#+NAME: tbl:combinators
+#+CAPTION: Monotonic business combinators and their kernel-proved guarantees
+| Combinator | Delegates To | Kernel Guarantee | Metatheory Class |
+|------------+--------------+------------------+------------------|
+| =withSealedGuard g= | =Protocol.guardMixin g.admits= | =withSealedGuard_cannot_bypass=, =withSealedGuard_trace_sound= | =ConservativeMixin= |
+| =withSealedGuards gs= | =compose= fold of =withSealedGuard= | =withSealedGuards_trace_sound= | =ConservativeMixin= |
+| =withIdempotency law= | =withSealedGuard= on =law.admits= | =withIdempotency_rejects_replay= | =ConservativeMixin= |
+| =withThreat t= | =$appendOnly= list prepend | =withThreat_preserves_protocol= (=rfl=), =withThreat_anyThreatActive_monotone= | =ConservativeMixin= |
+| =withAssumeGuarantee as gs= | =$appendOnly= obligation append | =withAssumeGuarantee_preserves_protocol= (=rfl=) | =ConservativeMixin= |
+| =withConservation law tot= | =Protocol.strengthenInvMixin= | =withConservation_trace_sound= | =PolicyMixin= |
+
+#+begin_tip
+*O(1) Incremental Proof Reuse in Action:* In
+[[file:../../Examples/Business/OrderSettlement.lean][Examples/Business/OrderSettlement.lean]] (plus [[file:../../Examples/Business/NonlinearClearing.lean][NonlinearClearing.lean]] and [[file:../../Examples/Business/DeepPolicyEscrow.lean][DeepPolicyEscrow.lean]]),
+layering a new =vipAuditCapGuard= onto =safeOrderSpec= transfers the unbounded
+=Nat= conservation invariant across arbitrary traces in /one line/—zero base
+steps re-proved, zero solver calls, zero butterfly effect:
+#+end_tip
+
+#+NAME: src:o1-reuse
+#+CAPTION: One-line O(1) proof certificate transfer across a child policy mixin
+#+begin_src lean
+def vipAuditedOrderSpec : BusinessSpec OrderState OrderEffect :=
+  applyBusinessMixin (withSealedGuard vipAuditCapGuard) safeOrderSpec
+
+theorem vipAuditedOrderSpec_reuses_proof
+    {s0 s1 : OrderState} {tr : List OrderEffect}
+    (hInit : orderConservationInv s0)
+    (hTr : AuthorizedTrace vipAuditedOrderSpec.protocol.toEffectSystem s0 tr s1) :
+    orderConservationInv s1 :=
+  withSealedGuard_trace_sound safeOrderSpec vipAuditCapGuard hInit hTr
+#+end_src
+
+* Side-by-Side Comparison: Dafny vs =LeanPoo.Business=            :comparison:
+:PROPERTIES:
+:CUSTOM_ID: dafny-comparison
+:END:
+
+** Dafny: Imperative OOP + Dynamic Frames + Z3
+
+#+NAME: src:dafny-order
+#+CAPTION: Order settlement refund in Dafny requiring manual =Repr= framing and vulnerable to Liskov weakening
+#+begin_src dafny
+trait OrderSettlement {
+  ghost var Repr: set<object>
+  var userBal: int
+  var merchantBal: int
+  var feeBal: int
+  var totalSupply: int
+  var refundedKeys: set<nat>
+  var riskCeiling: int
+
+  ghost predicate Valid() reads this, Repr {
+    this in Repr && userBal >= 0 && merchantBal >= 0 && feeBal >= 0 &&
+    userBal + merchantBal + feeBal == totalSupply
+  }
+
+  // Structural hazards:
+  // 1. Manual Dynamic Frames (`modifies Repr`) threaded through every method & child.
+  // 2. Liskov subtyping permits a VIP subclass to WEAKEN `requires` (bypassing riskCeiling).
+  // 3. Z3 re-proves every VC from scratch; no multi-step trace or 2-trace hyperproperty.
+  method Refund(reqId: nat, amount: int, isVip: bool)
+    requires Valid() && amount > 0 && amount <= merchantBal
+    requires reqId !in refundedKeys && amount <= riskCeiling
+    modifies Repr
+    ensures Valid() && reqId in refundedKeys
+  { ... }
+}
+#+end_src
+
+** =LeanPoo.Business=: POO Mixins + Pure State + Lean Kernel
+
+#+NAME: src:leanpoo-order
+#+CAPTION: Order settlement policy stack in =LeanPoo.Business= with universal child non-bypassability
+#+begin_src lean
+def safeOrderSpec : BusinessSpec OrderState OrderEffect :=
+  stackBusinessMixins
+    [ withSealedGuard riskCeilingGuard      -- Conjunctive `contract-and`: NEVER weakenable by VIP child
+    , withIdempotency refundIdempotencyLaw  -- Structural replay refusal (`withIdempotency_rejects_replay`)
+    , withSealedGuard gatewayAuthGuard      -- Cross-service auth red line
+    , withAssumeGuarantee
+        ["gateway-auth-verified"]
+        ["order-conservation", "idempotent-refund", "risk-ceiling-enforced"]
+    ] baseOrderSpec
+
+-- Universal non-bypassability proved for EVERY possible child guard:
+theorem vuln1_sealed_guard_prevents_vip_bypass
+    (childGuard : SealedGuard OrderState OrderEffect)
+    (s : OrderState) (reqId amount : Nat) (hOver : s.riskCeiling < amount) :
+    ¬ (applyBusinessMixin (withSealedGuard childGuard) safeOrderSpec).protocol.authorized
+        s (.refund reqId amount true) := by
+  intro hAuth
+  have hCeiling : amount ≤ s.riskCeiling := hAuth.1.2
+  omega
+#+end_src
+
+** Six-Dimension Architectural Comparison
+
+#+NAME: tbl:six-dimensions
+#+CAPTION: Side-by-side comparison of Dafny and =LeanPoo.Business= across six engineering dimensions
+| Dimension | Dafny (Imperative OOP + Z3) | =LeanPoo.Business= (POO + Functional + Lean Kernel) |
+|-----------+-----------------------------+-----------------------------------------------------|
+| Inheritance safety | Liskov allows child =requires= weakening | Conjunctive C4 =contract-and= (=cannot_bypass_parent_sealedGuards=) |
+| State framing | Manual Dynamic Frames (=Repr=, =reads=, =modifies=) | Immutable records + kernel-proved =QntSpec= auto-framing |
+| Proof TCB & stability | Boogie + Z3 in critical path (brittle timeouts) | Lean 4 kernel (=0 sorryAx=, zero SMT in TCB) |
+| Proof reuse on policy edits | Re-discharges affected VCs through Z3 | O(1) certificate transfer (=stackBusinessMixins_conservative=) |
+| Refutation & hyperproperties | Unproven single-method SMT counterexamples | Shortest kernel-proved =AttackTrace= + 2-trace =AlgorithmicRefutation= + Quint =sim=/=tlc= |
+| Cross-language runtime | Translate/compile entire implementation | Direct in-process C11 FFI (=LeanPoo.FFI.BusinessExports=) |
+
+[[file:dafny-pain-points.org][← Dafny Pain Points]] · [[file:README.org][Business Hub]] · [[file:lean-prolog-dsl.org][Next: Lean-Prolog DSL →]]
