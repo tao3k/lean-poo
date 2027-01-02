@@ -1,4 +1,5 @@
 import LeanPoo.Challenge.Contract
+import LeanPoo.Challenge.Refutation
 import LeanPoo.Business.Quantitative
 
 /-!
@@ -628,5 +629,101 @@ def behavioralContract {Target : Type} (stageName : String)
       category := "behavioral-contract"
       sealed := true
       run := fun _ _ => evalBehavioralContract bundle }
+
+/-! ## 6. Higher-Dimension `prototypes+` Stages (`interleaving-schedule`, `state-migration`) -/
+
+private theorem findSome?_some_of_mem_quant {α β : Type} (f : α → Option β) :
+    ∀ (xs : List α) (x : α) (y : β), x ∈ xs → f x = some y → ∃ z, xs.findSome? f = some z
+  | [], _, _, hMem, _ => by cases hMem
+  | a :: xs, x, y, hMem, hFx => by
+      simp only [List.findSome?]
+      cases ha : f a with
+      | some z => exact ⟨z, rfl⟩
+      | none =>
+          rcases List.mem_cons.mp hMem with rfl | hTail
+          · rw [hFx] at ha; cases ha
+          · exact findSome?_some_of_mem_quant f xs x y hTail hFx
+
+/-- `interleaving-schedule` evaluator: detects adversarial action-reordering /
+MEV & concurrency order-dependence divergences. -/
+def evalInterleavingSchedule (_b : Budget) (target : Target) : Verdict :=
+  if target.interleavingProbes.isEmpty then
+    .vacuous s!"target '{target.name}' has zero interleaving-schedule probes"
+  else
+    match target.interleavingProbes.findSome? fun p =>
+        p.search.map fun witness => (p.label, witness) with
+    | some (lbl, witness) => .refuted s!"interleaving-schedule:{lbl}" witness
+    | none =>
+        .passed (Json.mkObj
+          [ ("interleavingProbesChecked", Lean.toJson target.interleavingProbes.length),
+            ("orderDivergencesFound", Lean.toJson (0 : Nat)) ])
+
+def interleavingScheduleStage : Stage Target where
+  name := "interleaving-schedule"
+  category := "higher-dim-interleaving"
+  sealed := false
+  run := evalInterleavingSchedule
+
+def interleavingSchedule : Mixin Target := addStage interleavingScheduleStage
+
+theorem interleavingScheduleStage_rejects_divergence
+    (b : Budget) (target : Target) (p : InterleavingProbe) (w : Json)
+    (hMem : p ∈ target.interleavingProbes) (hHit : p.search = some w) :
+    (interleavingScheduleStage.run b target).isPassed = false := by
+  unfold interleavingScheduleStage evalInterleavingSchedule
+  dsimp only
+  cases hEmp : target.interleavingProbes.isEmpty with
+  | true =>
+      have hNil : target.interleavingProbes = [] := List.isEmpty_iff.mp hEmp
+      rw [hNil] at hMem; cases hMem
+  | false =>
+      obtain ⟨⟨lbl, j⟩, hF⟩ := findSome?_some_of_mem_quant
+        (fun q : InterleavingProbe => q.search.map fun j => (q.label, j))
+        target.interleavingProbes p (p.label, w) hMem (by simp [hHit])
+      rw [hF]; rfl
+
+/-- `state-migration` evaluator: detects cross-version state migration breakages
+where valid prior-schema states violate new-schema invariants after migration. -/
+def evalStateMigration (_b : Budget) (target : Target) : Verdict :=
+  if target.migrationProbes.isEmpty then
+    .vacuous s!"target '{target.name}' has zero state-migration probes"
+  else
+    match target.migrationProbes.findSome? fun p =>
+        p.search.map fun witness => (p.label, witness) with
+    | some (lbl, witness) => .refuted s!"state-migration:{lbl}" witness
+    | none =>
+        .passed (Json.mkObj
+          [ ("migrationProbesChecked", Lean.toJson target.migrationProbes.length),
+            ("migrationBreakagesFound", Lean.toJson (0 : Nat)) ])
+
+def stateMigrationStage : Stage Target where
+  name := "state-migration"
+  category := "higher-dim-migration"
+  sealed := false
+  run := evalStateMigration
+
+def stateMigration : Mixin Target := addStage stateMigrationStage
+
+theorem stateMigrationStage_rejects_breakage
+    (b : Budget) (target : Target) (p : StateMigrationProbe) (w : Json)
+    (hMem : p ∈ target.migrationProbes) (hHit : p.search = some w) :
+    (stateMigrationStage.run b target).isPassed = false := by
+  unfold stateMigrationStage evalStateMigration
+  dsimp only
+  cases hEmp : target.migrationProbes.isEmpty with
+  | true =>
+      have hNil : target.migrationProbes = [] := List.isEmpty_iff.mp hEmp
+      rw [hNil] at hMem; cases hMem
+  | false =>
+      obtain ⟨⟨lbl, j⟩, hF⟩ := findSome?_some_of_mem_quant
+        (fun q : StateMigrationProbe => q.search.map fun j => (q.label, j))
+        target.migrationProbes p (p.label, w) hMem (by simp [hHit])
+      rw [hF]; rfl
+
+/-- Open registry extension exposing `interleaving-schedule` and `state-migration`
+for dynamic JSON-POO `"prototypes+"` scheduling. -/
+def orderAndMigrationRegistry : List (String × Mixin Target) :=
+  [ ("interleaving-schedule", interleavingSchedule),
+    ("state-migration", stateMigration) ]
 
 end LeanPoo.Challenge

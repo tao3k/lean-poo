@@ -299,6 +299,8 @@ structure Target where
   ctiProbes : List CtiProbe := []
   griefingProbes : List GriefingProbe := []
   assumptionStressProbes : List AssumptionStressProbe := []
+  interleavingProbes : List InterleavingProbe := []
+  migrationProbes : List StateMigrationProbe := []
   metadata : Json := Json.mkObj []
 
 /-! ## 2. Refutation & Self-Challenge Evaluators -/

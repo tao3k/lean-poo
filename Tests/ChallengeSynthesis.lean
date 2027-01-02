@@ -442,8 +442,118 @@ private def higherDimHardenedTarget : Target :=
       !rBad.overallPassed && badCount == 3 && rGood.overallPassed
   | .error _ => false
 
+/-! ## 5b. Order-Dependence (`interleaving-schedule`) & State-Migration (`state-migration`) Tests -/
+
+private def orderSensitiveStep (s : VaultState) : List (VaultAction × VaultState) :=
+  [ (.authenticate, { s with authenticated := true }),
+    (.lockVault, { s with locked := true }),
+    (.buggyUnlockBypass, { s with drainedWhileLocked := s.drainedWhileLocked || s.locked }) ]
+
+private def orderSafePred (s1 s2 : VaultState) : Bool :=
+  s1.drainedWhileLocked == s2.drainedWhileLocked
+
+private def interleavingHit? : Option (InterleavingWitness VaultState VaultAction) :=
+  searchInterleavingDivergence orderSensitiveStep orderSafePred
+    [{ initVault with authenticated := true }] [(.lockVault, .buggyUnlockBypass)]
+
+#guard interleavingHit?.isSome
+
+theorem vault_interleaving_divergence_disproved_in_kernel :
+    ¬ (∀ s a1 a2 m1 e1 m2 e2,
+        (a1, m1) ∈ orderSensitiveStep s → (a2, e1) ∈ orderSensitiveStep m1 →
+        (a2, m2) ∈ orderSensitiveStep s → (a1, e2) ∈ orderSensitiveStep m2 →
+        orderSafePred e1 e2 = true) := by
+  cases h : interleavingHit? with
+  | some w =>
+      refine verifyInterleavingDivergence_disproves_commutativity
+        (fun s a s' => (a, s') ∈ orderSensitiveStep s)
+        (fun s a s' => (orderSensitiveStep s).any fun p => p.1 == a && p.2 == s')
+        (fun s a s' hChk => by
+          obtain ⟨⟨a0, s0⟩, hMem, hEq⟩ := List.any_eq_true.mp hChk
+          simp only [Bool.and_eq_true, beq_iff_eq] at hEq
+          rcases hEq with ⟨rfl, rfl⟩; exact hMem)
+        orderSafePred w
+        (searchInterleavingDivergence_sound orderSensitiveStep orderSafePred
+          [{ initVault with authenticated := true }] [(.lockVault, .buggyUnlockBypass)] w h)
+  | none =>
+      have hSome : interleavingHit?.isSome = true := by decide
+      rw [h] at hSome; cases hSome
+
+private def buggyVaultMigrate (s : VaultState) : VaultState :=
+  { s with locked := false }
+
+private def v2Inv (s : VaultState) : Bool :=
+  !s.authenticated || s.locked
+
+private def migrationHit? : Option (StateMigrationWitness VaultState VaultState) :=
+  searchMigrationBreakage (fun s => !s.drainedWhileLocked) buggyVaultMigrate v2Inv
+    [{ initVault with authenticated := true, locked := true }]
+
+#guard migrationHit?.isSome
+
+theorem vault_migration_breakage_disproved_in_kernel :
+    ¬ (∀ s : VaultState, (!s.drainedWhileLocked) = true → v2Inv (buggyVaultMigrate s) = true) := by
+  cases h : migrationHit? with
+  | some w =>
+      exact verifyMigrationBreakage_disproves_preservation
+        (fun s : VaultState => !s.drainedWhileLocked) buggyVaultMigrate v2Inv w
+        (searchMigrationBreakage_sound (fun s : VaultState => !s.drainedWhileLocked) buggyVaultMigrate v2Inv
+          [{ initVault with authenticated := true, locked := true }] w h)
+  | none =>
+      have hSome : migrationHit?.isSome = true := by decide
+      rw [h] at hSome; cases hSome
+
+private def fullFiveHigherDimOverlayJson : Json :=
+  Json.mkObj
+    [ ("prototypes+", .arr #[
+        .str "inductive-gap",
+        .str "griefing-liveness",
+        .str "assumption-stress",
+        .str "interleaving-schedule",
+        .str "state-migration" ]) ]
+
+private def fiveDimBuggyTarget : Target :=
+  { higherDimBuggyTarget with
+    interleavingProbes :=
+      [InterleavingProbe.ofForwardStep "vault-lock-reorder" orderSensitiveStep orderSafePred
+        [{ initVault with authenticated := true }] [(.lockVault, .buggyUnlockBypass)]
+        encodeVaultState encodeVaultAction]
+    migrationProbes :=
+      [StateMigrationProbe.ofMigration "vault-v1-to-v2-unlock-bug"
+        (fun s => !s.drainedWhileLocked) buggyVaultMigrate v2Inv
+        [{ initVault with authenticated := true, locked := true }]
+        encodeVaultState encodeVaultState] }
+
+private def fiveDimHardenedTarget : Target :=
+  { higherDimHardenedTarget with
+    interleavingProbes :=
+      [InterleavingProbe.ofForwardStep "vault-safe-commute" safeStepFn orderSafePred
+        [initVault] [(.authenticate, .lockVault)] encodeVaultState encodeVaultAction]
+    migrationProbes :=
+      [StateMigrationProbe.ofMigration "vault-v1-to-v2-safe"
+        (fun s => !s.drainedWhileLocked && s.locked) id v2Inv
+        [{ initVault with authenticated := true, locked := true }]
+        encodeVaultState encodeVaultState] }
+
+#guard match applyJsonPrototypeChain defaultPipeline [fullFiveHigherDimOverlayJson] defaultScheduleRegistry "5d-test" with
+  | .ok (pipe, _) =>
+      let rBad := pipe.run fiveDimBuggyTarget
+      let rGood := pipe.run fiveDimHardenedTarget
+      !rBad.overallPassed &&
+      (rBad.results.filter fun s => !s.verdict.isPassed).length == 5 &&
+      rGood.overallPassed
+  | .error _ => false
+
 /-! ## 6. Kernel Axiom Hygiene Audit (`0 sorryAx`, `0 Lean.ofReduceBool`) -/
 
+#print axioms LeanPoo.Challenge.verifyInterleavingDivergence_disproves_commutativity
+#print axioms LeanPoo.Challenge.searchInterleavingDivergence_sound
+#print axioms LeanPoo.Challenge.verifyMigrationBreakage_disproves_preservation
+#print axioms LeanPoo.Challenge.searchMigrationBreakage_sound
+#print axioms LeanPoo.Challenge.interleavingScheduleStage_rejects_divergence
+#print axioms LeanPoo.Challenge.stateMigrationStage_rejects_breakage
+#print axioms Tests.ChallengeSynthesis.vault_interleaving_divergence_disproved_in_kernel
+#print axioms Tests.ChallengeSynthesis.vault_migration_breakage_disproved_in_kernel
 #print axioms LeanPoo.Challenge.verifyCti_disproves_inductiveness
 #print axioms LeanPoo.Challenge.searchCti_sound
 #print axioms LeanPoo.Challenge.verifyGriefingTrap_reaches_trap

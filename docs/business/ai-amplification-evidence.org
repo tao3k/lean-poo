@@ -1,0 +1,115 @@
+#+TITLE: AI Defect Amplification & Non-Hardcoded Challenge Evidence
+#+SUBTITLE: Unconstrained LLM Exploration Under Zero-Trust Lean 4 Kernel Adjudication & Open JSON-POO Prototypes
+#+CATEGORY: leanpoo-business
+#+STARTUP: overview indent align
+#+OPTIONS: toc:2 num:t ^:nil
+#+PROPERTY: header-args :eval no
+#+LANGUAGE: en
+
+[[file:amplification-pipeline.org][← Vulnerability Amplification Pipeline]] · [[file:README.org][Business Hub]] · [[file:ffi-runtime-boundary.org][Next: Runtime FFI vs Check Boundary →]]
+
+#+begin_quote
+*Core Engineering Thesis:* Effective AI-assisted formal verification does *not*
+restrain the model to a fixed menu of hardcoded bug checks, nor does it trust
+unverified model prose or 1-to-1 code translation. Instead, =LeanPoo.Challenge=
+separates *unconstrained upward exploration* (open JSON-POO prototype chains,
+open =PrototypeRegistry= mixins, late-bound =${self.*}= parameters, and
+multi-backend Quint/TLC/Apalache escalation) from *mathematically sealed
+downward anti-cheat floors* (C4 =$sealed=, =$min=, =$appendOnly=, and Lean 4
+kernel TCB verification with =0 sorryAx= and =0 native_decide=).
+#+end_quote
+
+* Where LLM Bug-Finding Capability Is Amplified Without Restraint :amplification:evidence:
+:PROPERTIES:
+:CUSTOM_ID: unconstrained-amplification
+:MODULES:   LeanPoo/Challenge/{Contract,Refutation,Audit,Synthesis,Quantitative,ProtocolConcurrency,JsonSchedule}.lean
+:AXIOMS:    0 sorryAx, 0 Lean.ofReduceBool, 0 native_decide, 0 SMT in proof TCB
+:END:
+
+** Principle: 100% Creative Exploration for the Agent, 100% Kernel Adjudication for Truth
+
+An untrusted LLM agent is free to propose arbitrary state transitions, split
+ratios, action reorderings, adversarial griefing prefixes, assumption-drop
+mutants, cross-version migrations, and multi-round overlay ladders. Because
+every candidate witness is replayed and checked inside Lean 4's kernel, there is
+zero need to cap or censor the agent's search creativity.
+
+#+NAME: tbl:amplification-evidence
+#+CAPTION: Concrete kernel-proved mechanisms amplifying LLM bug & business-logic discovery
+| # | Prototype Slot (=prototypes+=) | Defect Class Amplified | Kernel Soundness Theorem | Machine-Actionable Output |
+|---+--------------------------------+------------------------+--------------------------+---------------------------|
+| 1 | =design-challenge= | Split smurfing, sequence arbitrage, rounding dust, reentrancy callback bypass, ITF replay, workflow liveness | =ofRoundingArbitrage_refuted_disproves=, =ofReentrancyBypass_refuted_disproves=, =ofItfRefutation_refuted_disproves= | =leanpoo.counterexample.v1= |
+| 2 | =overlay-backward= | Multi-step reverse BFS with monotonic depth/expansion & =$appendOnly= threat catalogs + multi-round escalation ladders | =OverlayBackwardPolicy.join_monotone=, =extendSpecWithOverlayThreats_join_preserves=, =runOverlayBackwardLadder_refuted_disproves= | =leanpoo.reproducer.v1=, =leanpoo.overlay-ladder-frontier.v1= |
+| 3 | =inductive-gap= | 1-step Counterexamples-to-Induction (CTIs) exposing missing invariant clauses before unbounded proofs fail | =verifyCti_disproves_inductiveness=, =searchCti_sound=, =inductiveGapStage_rejects_cti= | =leanpoo.cti.v1= |
+| 4 | =griefing-liveness= | Adversarial progress-blocking / anti-starvation traps (e.g., push-refund DoS, irreversible lock griefing, dead-end allocators) | =verifyGriefingTrap_reaches_trap=, =griefingLivenessStage_rejects_trap= | =leanpoo.griefing.v1= (embeds =leanpoo.reproducer.v1=) |
+| 5 | =assumption-stress= | Fragile designs collapsing into safety exploits when environmental assumptions are dropped without fail-closed guards | =assumptionStress_ofCheckedDrop_disproves_dropped_safety=, =assumptionStressStage_rejects_collapse= | =leanpoo.assumption-collapse.v1= |
+| 6 | =interleaving-schedule= | Adversarial action reordering / MEV & concurrency order-dependence divergences | =verifyInterleavingDivergence_disproves_commutativity=, =searchInterleavingDivergence_sound= | =leanpoo.interleaving.v1= |
+| 7 | =state-migration= | Cross-version state migration breakages, privilege resurrection, and invariant drift across schema evolution | =verifyMigrationBreakage_disproves_preservation=, =searchMigrationBreakage_sound= | =leanpoo.migration-breakage.v1= |
+
+** Anti-Translator & Anti-Reward-Hacking Impossibility
+
+Standard LLM verification loops frequently degenerate into mechanical 1-to-1
+translation (re-stating buggy code as a matching spec) or silent floor
+weakening. =LeanPoo.Challenge= rules out both classes algebraically:
+
+- =mechanical_translator_cannot_discriminate= ([[file:../../LeanPoo/Challenge/Synthesis.lean][Synthesis.lean]]) ::
+  Proves that a 1-to-1 translated safe model without genuine fault
+  discrimination can never produce a passing =DiscriminationWitness=.
+- =runSynthesisLoop_sound= ([[file:../../LeanPoo/Challenge/Synthesis.lean][Synthesis.lean]]) ::
+  Proves unconditionally that no hallucinating or adversarial agent oracle can
+  forge a =.certified= certificate unless every non-vacuity and mutant-kill
+  obligation holds in the Lean 4 kernel.
+- =sealedExtend_cannot_mask_sealed_failure= ([[file:../../LeanPoo/Challenge/Contract.lean][Contract.lean]]) ::
+  Proves that no child prototype mixin can spoof, drop, or silence a failing
+  sealed stage.
+
+** Live Empirical Catches Demonstrated Across Downstream Consumers
+
+1. *Dead-end allocator catch (=deterministic-engineering= / =rust-backpressure-memory=):*
+   Activating =griefing-liveness= via =profiles/ai-challenge-overlay.json=
+   immediately caught a missing =release= transition in the abstract allocator
+   model where allocating =200= trapped the pool in an unrecoverable dead-end
+   state unable to reach target utilization.
+2. *Specification precision catch (=vertical-poo-spec= / =AuctionGriefing=):*
+   Activating =griefing-liveness= caught an early-finalization ambiguity where
+   honest early =finalize= made a higher-bid target unreachable, forcing the
+   anti-griefing predicate to be sharpened to universal clean settlement
+   (=s.finalized && !s.griefBlocked=).
+3. *Zero-trust witness integrity catch (=vertical-poo-spec= / =LendingLiquidation=):*
+   =AssumptionStressProbe.ofCheckedDrop= rejected an imprecise manual attack
+   trace (=debt = 20= instead of interest-accrued =debt = 21=) inside the Lean
+   kernel, demonstrating that approximate or hallucinated traces cannot pass.
+
+* Architectural Proof That Models & Scheduling Are Not Hardcoded :nonhardcoded:poo:
+:PROPERTIES:
+:CUSTOM_ID: non-hardcoded-architecture
+:MODULES:   LeanPoo/Challenge/JsonSchedule.lean, LeanPoo/Challenge/Audit.lean, LeanPoo/Challenge/Contract.lean
+:THEOREMS:  applyJsonPrototypeChain_rejects_sealed_override, applyJsonPrototypeChain_rejects_below_min, hydrateTargetWith_preserves_core
+:END:
+
+A core design invariant of =LeanPoo= is that *neither the domain model nor the
+agent's verification schedule is hardcoded*. Only the mathematical anti-cheat
+lower bounds are sealed; upward extensibility is completely open:
+
+#+NAME: tbl:non-hardcoded-proof
+#+CAPTION: Structural contrast between hardcoded verifiers and =LeanPoo='s open JSON-POO / POO-mixin architecture
+| Dimension | Hardcoded Anti-Pattern | =LeanPoo= Open Architecture & Source Proof |
+|-----------+------------------------+--------------------------------------------|
+| Configuration schema | Closed key allowlist (=struct Config=); new knobs require editing core code. | *Zero closed allowlists:* =composeConfigChainE= and =jsonCheckedMergeE= ([[file:../../LeanPoo/Challenge/JsonSchedule.lean][JsonSchedule.lean]]) merge arbitrary JSON-POO prototype layers with =${self.*}= / =${super.*}= late binding, ={"$ref": ...}=, and ={"$file": ...}=. Unconsumed custom slots flow untouched into =budget.params= and =target.metadata=. |
+| Stage / probe catalog | Closed =enum StageKind= or hardcoded =runAll()= switch. | *Open prototype registry & mixins:* =PrototypeRegistry Target := List (String × Mixin Target)= and =addStage= ([[file:../../LeanPoo/Challenge/Contract.lean][Contract.lean]]). Downstream domains prepend bespoke mixins freely; agents compose stages dynamically via additive ="prototypes+": [...]=. |
+| Search depth & backends | Fixed depth constants or hardcoded single solver. | *Monotonic dynamic scheduling:* =OverlayBackwardPolicy.join= and =orchestratorOfBudget= ([[file:../../LeanPoo/Challenge/Audit.lean][Audit.lean]]) read =minDepth=, =minExpanded=, =extraThreats+=, =enableTlc=, =enableApalache=, and =quintMaxSamples= dynamically from late-bound =self.budget.params=. C4 =$min= blocks weakening downward without ever capping upward escalation. |
+| Domain separation | Vertical rules baked into the verification library. | *Strict library boundary:* =tao3k/lean-poo= contains zero financial or kernel hardcoding. Financial verticals live in =hardenedlinux/vertical-poo-spec=; Rust/C11/Linux systems subdomains live in =tao3k/deterministic-engineering=, each consuming =LeanPoo= purely as a dependency. |
+| Detecting illegal hardcoding in host code | Fragile regex/AST grep easily bypassed by disguised constants. | *Semantic parametric-sensitivity contracts:* =backpressureParametricScaleLaw= and =BehavioralContractBundle= ([[file:../../LeanPoo/Challenge/Quantitative.lean][Quantitative.lean]]) distinguish legitimate domain constants from illegal hardcoded limits by refuting any implementation whose behavior fails to vary across parametric configurations. |
+
+#+begin_important
+*Upward Freedom vs. Downward Soundness:*
+- *Upward (Unconstrained):* An AI agent can dynamically add new =prototypes+=
+  layers, append new threat goals via =extraThreats+=, deepen search budgets,
+  enable TLC/Apalache escalation, attach custom JSON hydrators
+  (=HydratorRegistry=), and synthesize multi-step counterexamples across any
+  target domain.
+- *Downward (Mathematically Sealed):* Any overlay attempting to disable a
+  =$sealed= anti-translator requirement or lower a =$min= floor is rejected
+  fail-closed by =applyJsonPrototypeChain_rejects_sealed_override= and
+  =applyJsonPrototypeChain_rejects_below_min=—zero trust in prompt obedience.
+#+end_important
