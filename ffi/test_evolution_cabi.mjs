@@ -331,6 +331,101 @@ try {
   assert.equal(verifiedDiamond.nodeCount, 4);
   assert.equal(verifiedDiamond.edgeCount, 4);
 
+  // 4. SweepAdmission: monotonic sealing, lossless registry summary & atomic `$variants` graph admission
+  const summaryBefore = ffi.evolutionRegistrySummary(regMixin.registry);
+  assert.equal(summaryBefore.ok, true);
+  assert.equal(summaryBefore.summary.entryCount, 2);
+  assert.equal(summaryBefore.summary.sealedCount, 1);
+  assert.equal(summaryBefore.summary.mutableCount, 1);
+
+  const sealedOk = ffi.evolutionSealRegistryPrototype({
+    registry: regMixin.registry,
+    name: "aba-fence-mixin",
+  });
+  assert.equal(sealedOk.ok, true);
+  assert.equal(sealedOk.sealedCount, 2);
+  assert.equal(sealedOk.summary.mutableCount, 0);
+
+  // Overwriting newly sealed prototype must now fail closed
+  const overwriteNewlySealed = ffi.evolutionRegisterPrototype({
+    registry: sealedOk.registry,
+    name: "aba-fence-mixin",
+    prototype: { maxDepth: 99 },
+  });
+  assert.equal(overwriteNewlySealed.ok, false);
+
+  // Atomic `$variants` sweep admission into rootGraph + sealedOk.registry
+  const sweepAdmitOk = ffi.evolutionAdmitRegistrySweep({
+    graph: rootGraph,
+    registry: sealedOk.registry,
+    parentId: "root",
+    basePrototype: "base-policy",
+    familySpec: {
+      extends: "aba-fence-mixin",
+      $variants: [
+        { maxDepth: 14, maxExpanded: 128, minHeldOut: 5, "prototypes+": ["atomic-v1"] },
+        { maxDepth: 18, maxExpanded: 256, minHeldOut: 6, "prototypes+": ["atomic-v2"] },
+      ],
+    },
+    bindings: [
+      {
+        childId: "sweep-child-1",
+        protoName: "sweep-proto-1",
+        reasoningTraceId: "trace-sweep-1",
+        rationale: "atomic variant 1",
+        sealVariant: true,
+        newlyDiscovered: [{ defectId: "w-s1", kernelCertified: true, eliminatedAfter: true }],
+      },
+      {
+        childId: "sweep-child-2",
+        protoName: "sweep-proto-2",
+        reasoningTraceId: "trace-sweep-2",
+        rationale: "atomic variant 2",
+        sealVariant: false,
+        newlyDiscovered: [{ defectId: "w-s2", kernelCertified: true, eliminatedAfter: true }],
+      },
+    ],
+  });
+  assert.equal(sweepAdmitOk.ok, true);
+  assert.equal(sweepAdmitOk.admitted, true);
+  assert.equal(sweepAdmitOk.admittedCount, 2);
+  assert.equal(sweepAdmitOk.summary.sealedCount, 3);
+  assert.equal(sweepAdmitOk.summary.mutableCount, 1);
+
+  const verifiedSweep = ffi.evolutionVerifyGraph(sweepAdmitOk.graph);
+  assert.equal(verifiedSweep.ok, true);
+  assert.equal(verifiedSweep.allEdgesCertified, true);
+  assert.equal(verifiedSweep.nodeCount, 3);
+  assert.equal(verifiedSweep.edgeCount, 2);
+
+  // Atomic rejection on duplicate childId in bindings
+  const sweepAdmitDup = ffi.evolutionAdmitRegistrySweep({
+    graph: rootGraph,
+    registry: sealedOk.registry,
+    parentId: "root",
+    basePrototype: "base-policy",
+    familySpec: {
+      extends: "aba-fence-mixin",
+      $variants: [
+        { maxDepth: 14, maxExpanded: 128, minHeldOut: 5 },
+        { maxDepth: 18, maxExpanded: 256, minHeldOut: 6 },
+      ],
+    },
+    bindings: [
+      {
+        childId: "dup-child",
+        protoName: "dup-p1",
+        newlyDiscovered: [{ defectId: "w-d1", kernelCertified: true, eliminatedAfter: true }],
+      },
+      {
+        childId: "dup-child",
+        protoName: "dup-p2",
+        newlyDiscovered: [{ defectId: "w-d2", kernelCertified: true, eliminatedAfter: true }],
+      },
+    ],
+  });
+  assert.equal(sweepAdmitDup.ok, false);
+
   console.log("BUN_FFI_EVOLUTION_CABI_OK");
 } finally {
   ffi.close();

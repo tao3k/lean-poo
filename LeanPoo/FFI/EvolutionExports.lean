@@ -26,6 +26,7 @@ import LeanPoo.Evolution.Frontier
 import LeanPoo.Evolution.PrototypeExtension
 import LeanPoo.Evolution.AdaptiveRegistry
 import LeanPoo.Evolution.VariantAlgebra
+import LeanPoo.Evolution.SweepAdmission
 
 namespace LeanPoo.FFI
 
@@ -395,6 +396,64 @@ def evolutionAdmitRegistryCrossoverJson (req : Json) : Json :=
           ("verdict", .str v.label),
           ("reason", .str reason) ]
 
+/-- Monotonically seal an existing registered prototype in `PrototypeRegistry`. -/
+@[export leanpoo_ffi_evolution_seal_registry_prototype_json]
+def evolutionSealRegistryPrototypeJson (req : Json) : Json :=
+  let parsed : Except String PrototypeRegistry := do
+    let regJson ← reqFieldE req "registry" "evolution.seal_registry_prototype"
+    let reg ← decodePrototypeRegistryE regJson "evolution.seal_registry_prototype.registry"
+    let name ← reqStrFieldE req "name" "evolution.seal_registry_prototype"
+    let ctx ← optStrFieldE req "context" "evolution.seal_registry_prototype" "evolution-seal"
+    sealRegistryPrototypeE reg name ctx
+  match parsed with
+  | .error e => evoFfiErrJson e
+  | .ok reg' =>
+      evoFfiOkJson
+        [ ("registry", reg'.toJson),
+          ("sealedCount", Lean.toJson reg'.sealedPrototypes.length),
+          ("summary", registrySummaryJson reg') ]
+
+/-- Deterministic, lossless structural reflection over a `PrototypeRegistry`. -/
+@[export leanpoo_ffi_evolution_registry_summary_json]
+def evolutionRegistrySummaryJson (regJson : Json) : Json :=
+  match decodePrototypeRegistryE regJson "evolution.registry_summary" with
+  | .error e => evoFfiErrJson e
+  | .ok reg =>
+      evoFfiOkJson
+        [ ("summary", registrySummaryJson reg) ]
+
+/-- Atomically expand a parametric `$variants` family and admit all materialized
+variants into `(EvolutionGraph × PrototypeRegistry)` all-or-nothing. -/
+@[export leanpoo_ffi_evolution_admit_registry_sweep_json]
+def evolutionAdmitRegistrySweepJson (req : Json) : Json :=
+  let parsed : Except String SweepAdmissionResult := do
+    let graphJson ← reqFieldE req "graph" "evolution.admit_registry_sweep"
+    let g ← decodeEvolutionGraphE graphJson "evolution.admit_registry_sweep.graph"
+    let regJson ← reqFieldE req "registry" "evolution.admit_registry_sweep"
+    let reg ← decodePrototypeRegistryE regJson "evolution.admit_registry_sweep.registry"
+    let parentId ← reqStrFieldE req "parentId" "evolution.admit_registry_sweep"
+    let baseProto ← reqStrFieldE req "basePrototype" "evolution.admit_registry_sweep"
+    let familySpec ← reqFieldE req "familySpec" "evolution.admit_registry_sweep"
+    let bindings ←
+      match req.getObjVal? "bindings" with
+      | .ok (.arr xs) =>
+          xs.toList.mapM fun item =>
+            decodeSweepVariantBindingE item "evolution.admit_registry_sweep.bindings"
+      | _ => .error "evolution.admit_registry_sweep: missing required array field 'bindings'"
+    let ctx ← optStrFieldE req "context" "evolution.admit_registry_sweep" "evolution-sweep-admit"
+    g.admitRegistryVariantSweep reg parentId baseProto familySpec bindings ctx
+  match parsed with
+  | .error e => evoFfiErrJson e
+  | .ok res =>
+      evoFfiOkJson
+        [ ("admitted", .bool true),
+          ("admittedCount", Lean.toJson res.admittedChildIds.length),
+          ("admittedChildIds", .arr (res.admittedChildIds.map Json.str).toArray),
+          ("graph", res.graph.toJson),
+          ("registry", res.registry.toJson),
+          ("sweep", res.sweep.toJson),
+          ("summary", registrySummaryJson res.registry) ]
+
 /-! ## 2. Thin UTF-8 Boundary Adapters for C11 String-ABI Callers -/
 
 @[export leanpoo_ffi_evolution_eval_overlay]
@@ -462,5 +521,23 @@ def exportEvolutionAdmitRegistryCrossover (reqJson : String) : String :=
   match Json.parse reqJson with
   | .error e => (evoFfiErrJson e).compress
   | .ok req => (evolutionAdmitRegistryCrossoverJson req).compress
+
+@[export leanpoo_ffi_evolution_seal_registry_prototype]
+def exportEvolutionSealRegistryPrototype (reqJson : String) : String :=
+  match Json.parse reqJson with
+  | .error e => (evoFfiErrJson e).compress
+  | .ok req => (evolutionSealRegistryPrototypeJson req).compress
+
+@[export leanpoo_ffi_evolution_registry_summary]
+def exportEvolutionRegistrySummary (regJson : String) : String :=
+  match Json.parse regJson with
+  | .error e => (evoFfiErrJson e).compress
+  | .ok reg => (evolutionRegistrySummaryJson reg).compress
+
+@[export leanpoo_ffi_evolution_admit_registry_sweep]
+def exportEvolutionAdmitRegistrySweep (reqJson : String) : String :=
+  match Json.parse reqJson with
+  | .error e => (evoFfiErrJson e).compress
+  | .ok req => (evolutionAdmitRegistrySweepJson req).compress
 
 end LeanPoo.FFI

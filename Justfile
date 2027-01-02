@@ -67,6 +67,7 @@ check-business:
         LeanPoo.Evolution.PrototypeExtension \
         LeanPoo.Evolution.AdaptiveRegistry \
         LeanPoo.Evolution.VariantAlgebra \
+        LeanPoo.Evolution.SweepAdmission \
         LeanPoo.Evolution \
         LeanPoo.Challenge.Contract \
         LeanPoo.Challenge.Hyperproperty \
@@ -101,6 +102,7 @@ check-business:
         Tests.EvolutionPrototypeExtension \
         Tests.EvolutionAdaptiveRegistry \
         Tests.EvolutionVariantAlgebra \
+        Tests.EvolutionSweepAdmission \
         Tests.ChallengeReplay \
         Tests.ChallengeJsonHyperReplay \
         Tests.ChallengeSurfaceAndJson

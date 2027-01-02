@@ -92,6 +92,12 @@ char *leanpoo_cabi_evolution_admit_registry_edge(const char *req_json);
 char *leanpoo_cabi_evolution_expand_variants(const char *req_json);
 char *leanpoo_cabi_evolution_admit_registry_crossover(const char *req_json);
 
+/* Atomic Variant-Sweep Admission, Monotonic Sealing & Registry Reflection
+ * (`LeanPoo.Evolution.SweepAdmission`). */
+char *leanpoo_cabi_evolution_seal_registry_prototype(const char *req_json);
+char *leanpoo_cabi_evolution_registry_summary(const char *reg_json);
+char *leanpoo_cabi_evolution_admit_registry_sweep(const char *req_json);
+
 #ifdef __cplusplus
 }
 #endif

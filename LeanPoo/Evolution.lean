@@ -36,6 +36,10 @@
     sweep expansion (`expandRegistryVariantsE`) and dual-parent C3/C4 registry
     diamond crossover (`evaluateRegistryCrossover`,
     `admitRegistryCrossoverEdge`).
+  - `LeanPoo.Evolution.SweepAdmission`: atomic multi-branch `$variants` graph
+    admission (`admitRegistryVariantSweep`), monotonic prototype sealing
+    (`sealRegistryPrototypeE`), and lossless registry reflection
+    (`registrySummaryJson`).
 -/
 
 import LeanPoo.Evolution.Ratchet
@@ -46,3 +50,4 @@ import LeanPoo.Evolution.Frontier
 import LeanPoo.Evolution.PrototypeExtension
 import LeanPoo.Evolution.AdaptiveRegistry
 import LeanPoo.Evolution.VariantAlgebra
+import LeanPoo.Evolution.SweepAdmission
