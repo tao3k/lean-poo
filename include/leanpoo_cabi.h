@@ -149,6 +149,10 @@ char *leanpoo_cabi_evolution_evaluate_certificate_transfer(const char *req_json)
    (`LeanPoo.Evolution.CrossGenerationClosure`). */
 char *leanpoo_cabi_evolution_certify_generation_transition(const char *req_json);
 
+/* Inductive Multi-Generation Transition Chain & Ledger Continuity Certifier
+   (`LeanPoo.Evolution.TransitionChainAudit`). */
+char *leanpoo_cabi_evolution_verify_transition_chain(const char *req_json);
+
 #ifdef __cplusplus
 }
 #endif

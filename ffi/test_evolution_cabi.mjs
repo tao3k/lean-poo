@@ -1551,6 +1551,97 @@ try {
   assert.equal(cgcOk.verdict.nextState.generation, 2);
   assert.equal(cgcOk.verdict.nextLedger.length, 3);
 
+  // 35th export: Inductive Multi-Generation Transition Chain & Ledger Continuity Certifier
+  const tcGenesis = cgBaseReq.priorLedger;
+  const tcGen2Ledger = cgcOk.verdict.nextLedger;
+  const tcGen3Ledger = [
+    tcGen2Ledger[0],
+    {
+      obligationId: "mixin-ni",
+      kind: "mixin",
+      bindingDigest: "sha256:ni-v3",
+      theoremRef: "Proj.Ni.v3",
+      kernelHash: "lean4:k3",
+    },
+    tcGen2Ledger[2],
+  ];
+  const tcStep1 = {
+    fromGeneration: 1,
+    toGeneration: 2,
+    status: "certified",
+    priorLedger: tcGenesis,
+    nextLedger: tcGen2Ledger,
+    transferredObligations: ["base-alpha", "mixin-ni"],
+    reprovedObligations: ["mixin-mig"],
+    inheritedBases: ["base-alpha"],
+    adoptedMixins: ["mixin-ni", "mixin-mig"],
+  };
+  const tcStep2 = {
+    fromGeneration: 2,
+    toGeneration: 3,
+    status: "certified",
+    priorLedger: tcGen2Ledger,
+    nextLedger: tcGen3Ledger,
+    transferredObligations: ["base-alpha", "mixin-mig"],
+    reprovedObligations: ["mixin-ni"],
+    inheritedBases: ["base-alpha"],
+    adoptedMixins: ["mixin-ni", "mixin-mig"],
+  };
+  // (a) Inter-hop ledger tampering (dropping mixin-mig before hop 2) fails closed
+  const tcTamper = ffi.evolutionVerifyTransitionChain({
+    projectId: "chain-cabi",
+    genesisGeneration: 1,
+    genesisLedger: tcGenesis,
+    steps: [tcStep1, { ...tcStep2, priorLedger: tcGenesis }],
+  });
+  assert.equal(tcTamper.ok, true);
+  assert.equal(tcTamper.certified, false);
+  assert.equal(tcTamper.verdict.status, "rejected-ledger-tamper");
+  assert.equal(tcTamper.verdict.firstBreak.hopIndex, 1);
+  assert.equal(tcTamper.verdict.finalLedger.length, 0);
+
+  // (b) Forged unprovenanced entry in nextLedger fails closed
+  const tcUnprov = ffi.evolutionVerifyTransitionChain({
+    projectId: "chain-cabi",
+    genesisGeneration: 1,
+    genesisLedger: tcGenesis,
+    steps: [
+      tcStep1,
+      {
+        ...tcStep2,
+        nextLedger: [
+          ...tcGen3Ledger,
+          {
+            obligationId: "mixin-ghost",
+            kind: "mixin",
+            bindingDigest: "sha256:ghost",
+            theoremRef: "Proj.Ghost",
+            kernelHash: "lean4:k9",
+          },
+        ],
+      },
+    ],
+  });
+  assert.equal(tcUnprov.ok, true);
+  assert.equal(tcUnprov.certified, false);
+  assert.equal(tcUnprov.verdict.status, "rejected-unprovenanced-entry");
+  assert.equal(tcUnprov.verdict.firstBreak.hopIndex, 1);
+
+  // (c) Clean Gen 1 -> Gen 2 -> Gen 3 chain certifies with full provenance
+  const tcOk = ffi.evolutionVerifyTransitionChain({
+    projectId: "chain-cabi",
+    genesisGeneration: 1,
+    genesisLedger: tcGenesis,
+    steps: [tcStep1, tcStep2],
+  });
+  assert.equal(tcOk.ok, true);
+  assert.equal(tcOk.certified, true);
+  assert.equal(tcOk.verdict.status, "certified");
+  assert.equal(tcOk.verdict.finalGeneration, 3);
+  assert.equal(tcOk.verdict.hopCount, 2);
+  assert.equal(tcOk.verdict.provenanceAttestedCount, 3);
+  assert.equal(tcOk.verdict.finalLedger.length, 3);
+
   console.log("BUN_FFI_EVOLUTION_CABI_OK");
 } finally {
   ffi.close();
