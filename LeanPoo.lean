@@ -543,6 +543,7 @@ import LeanPoo.Challenge.Quantitative
 import LeanPoo.Challenge.Concurrency
 import LeanPoo.Challenge.ProtocolConcurrency
 import LeanPoo.Challenge.DispatchAndSafepoint
+import LeanPoo.Challenge.JsonHyperReplay
 import LeanPoo.Challenge.JsonSchedule
 import LeanPoo.Challenge.Synthesis
 import LeanPoo.Challenge.Strengthening

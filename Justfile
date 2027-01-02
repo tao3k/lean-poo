@@ -77,6 +77,7 @@ check-business:
         LeanPoo.Challenge.Concurrency \
         LeanPoo.Challenge.ProtocolConcurrency \
         LeanPoo.Challenge.DispatchAndSafepoint \
+        LeanPoo.Challenge.JsonHyperReplay \
         LeanPoo.Challenge.SurfaceModel \
         LeanPoo.Challenge.JsonSchedule \
         Tests.BusinessSyntax \
@@ -93,6 +94,7 @@ check-business:
         Tests.EvolutionFrontierAndFFI \
         Tests.EvolutionPrototypeExtension \
         Tests.ChallengeReplay \
+        Tests.ChallengeJsonHyperReplay \
         Tests.ChallengeSurfaceAndJson
     just check-business-examples
 
