@@ -1292,4 +1292,246 @@ theorem prepFailureGuard_agrees_with_abort {R E : Type}
       | .ok r => runBody r := by
   cases prep <;> rfl
 
+/-!
+## 12. Staged `Record.` / `StructRecord.`, `defrecord` contract projection & `struct-copy` lenses
+
+Models the Class-style / Typeclass-style staged record architecture in `gerbil-poo`:
+- `types/gerbil-types.ss` (`StructRecord.` `.object<-`/`.<-object` bidirectional
+  isomorphism, zero-copy `.validate`, `struct-copy` `.field-lens`, and sound
+  `poo-type->gerbil-type-syntax` static carrier projection);
+- `types/associative.ss` & `types/relation.ss` (`Record.` / `StructRecord.`
+  `.row-syntax` projection into finite row expressions).
+-/
+
+/-- Abstract fixed-schema record carrier indexed by a finite list of field names. -/
+abbrev StructRow (K V : Type) := List (K × V)
+
+/-- Lookup in an ordered association list matching POO object slot lookup. -/
+def rowLookup {K V : Type} [DecidableEq K] : StructRow K V → K → Option V
+  | [], _ => none
+  | (k', v) :: rest, k => if k' = k then some v else rowLookup rest k
+
+/-- Project a compiled struct's positional fields into an open POO object alist
+(`.object<-`). -/
+def structToObject {K V : Type} (names : List K) (vals : List V) : StructRow K V :=
+  names.zip vals
+
+/-- Pack an open POO object alist back into positional struct fields (`.<-object`). -/
+def objectToStruct {K V : Type} [DecidableEq K]
+    (names : List K) (obj : StructRow K V) : Option (List V) :=
+  names.mapM (rowLookup obj)
+
+private theorem rowLookup_zip_self {K V : Type} [DecidableEq K] :
+    ∀ (names : List K) (vals : List V),
+      names.Nodup → names.length = vals.length →
+      ∀ k v, (k, v) ∈ names.zip vals → rowLookup (names.zip vals) k = some v
+  | [], [], _, _, _, _, hMem => by simp at hMem
+  | n :: ns, v :: vs, hNodup, hLen, k, w, hMem => by
+    rw [List.nodup_cons] at hNodup
+    simp only [List.zip_cons_cons, List.mem_cons, Prod.mk.injEq] at hMem
+    simp only [List.zip_cons_cons, rowLookup]
+    rcases hMem with ⟨rfl, rfl⟩ | hTail
+    · simp
+    · have hNe : n ≠ k := by
+        intro hEq
+        subst hEq
+        exact hNodup.1 (List.of_mem_zip hTail).1
+      simp only [hNe, ↓reduceIte]
+      exact rowLookup_zip_self ns vs hNodup.2 (Nat.succ.inj hLen) k w hTail
+
+private theorem mapM_rowLookup_zip {K V : Type} [DecidableEq K]
+    (full : StructRow K V) :
+    ∀ (names : List K) (vals : List V),
+      names.length = vals.length →
+      (∀ k v, (k, v) ∈ names.zip vals → rowLookup full k = some v) →
+      names.mapM (rowLookup full) = some vals
+  | [], [], _, _ => rfl
+  | n :: ns, v :: vs, hLen, hLookup => by
+    have hHead : rowLookup full n = some v :=
+      hLookup n v (by simp)
+    have hTail : ns.mapM (rowLookup full) = some vs :=
+      mapM_rowLookup_zip full ns vs (Nat.succ.inj hLen) (fun k w hMem =>
+        hLookup k w (by simp [hMem]))
+    simp [List.mapM_cons, hHead, hTail]
+
+/-- Class-style (`StructRecord`) to Typeclass-style (`object`) round-trip isomorphism:
+`.<-object (.object<- s) = some s` for distinct schema field names. -/
+theorem structRecord_object_roundtrip {K V : Type} [DecidableEq K]
+    (names : List K) (vals : List V)
+    (hNodup : names.Nodup) (hLen : names.length = vals.length) :
+    objectToStruct names (structToObject names vals) = some vals := by
+  unfold objectToStruct structToObject
+  exact mapM_rowLookup_zip (names.zip vals) names vals hLen
+    (rowLookup_zip_self names vals hNodup hLen)
+
+/-- Zero-copy `StructRecord.` `.validate`: when every field validator is identity on
+an already-valid value, validation returns the exact original field vector unchanged. -/
+def validateStructFields {V : Type} (validators : List (V → V)) (vals : List V) : List V :=
+  (validators.zip vals).map (fun (f, v) => f v)
+
+theorem structRecord_validate_preserves_valid {V : Type}
+    (validators : List (V → V)) (vals : List V)
+    (hLen : validators.length = vals.length)
+    (hId : ∀ p ∈ validators.zip vals, p.1 p.2 = p.2) :
+    validateStructFields validators vals = vals := by
+  induction validators generalizing vals with
+  | nil =>
+    cases vals with
+    | nil => rfl
+    | cons _ _ => simp at hLen
+  | cons f fs ih =>
+    cases vals with
+    | nil => simp at hLen
+    | cons v vs =>
+      have hHead : f v = v := hId (f, v) (by simp)
+      have hTail : validateStructFields fs vs = vs :=
+        ih vs (Nat.succ.inj hLen) (fun p hMem => hId p (by simp [hMem]))
+      show f v :: validateStructFields fs vs = v :: vs
+      rw [hHead, hTail]
+
+/-- Abstract Gerbil v0.19.1 runtime value tags and POO type descriptors used to
+certify conservative static field-contract projection in `defrecord`. -/
+inductive GerbilCarrier where
+  | any
+  | int
+  | str
+  | sym
+  | bool
+  | bytes
+  | pair
+  | vec
+  | list
+  | proc
+  | maybe (inner : GerbilCarrier)
+  deriving DecidableEq, Repr
+
+inductive PooScalarKind where
+  | integer
+  | uint
+  | uintN (bits : Nat)
+  | string
+  | symbol
+  | bool
+  | bytes
+  | bytesN (len : Nat)
+  | nullable (inner : PooScalarKind)
+  | other
+  deriving DecidableEq, Repr
+
+/-- Projection matching `poo-type->gerbil-type-syntax` in `types/gerbil-types.ss`. -/
+def projectGerbilCarrier : PooScalarKind → GerbilCarrier
+  | .integer => .int
+  | .uint => .int
+  | .uintN _ => .int
+  | .string => .str
+  | .symbol => .sym
+  | .bool => .bool
+  | .bytes => .bytes
+  | .bytesN _ => .bytes
+  | .nullable inner => .maybe (projectGerbilCarrier inner)
+  | .other => .any
+
+/-- Runtime value universe for carrier-projection soundness. -/
+inductive HostVal where
+  | int (n : Int)
+  | str (s : String)
+  | sym (s : String)
+  | bool (b : Bool)
+  | bytes (bs : List Nat)
+  | other
+  deriving DecidableEq, Repr
+
+def satisfiesGerbilCarrier : GerbilCarrier → HostVal → Bool
+  | .any, _ => true
+  | .int, .int _ => true
+  | .str, .str _ => true
+  | .sym, .sym _ => true
+  | .bool, .bool _ => true
+  | .bytes, .bytes _ => true
+  | .maybe _, .bool false => true
+  | .maybe inner, v => satisfiesGerbilCarrier inner v
+  | _, _ => false
+
+def satisfiesPooScalar : PooScalarKind → HostVal → Bool
+  | .integer, .int _ => true
+  | .uint, .int n => decide (n ≥ 0)
+  | .uintN bits, .int n => decide (n ≥ 0 ∧ n < (2 ^ bits : Nat))
+  | .string, .str _ => true
+  | .symbol, .sym _ => true
+  | .bool, .bool _ => true
+  | .bytes, .bytes _ => true
+  | .bytesN len, .bytes bs => decide (bs.length = len)
+  | .nullable _, .bool false => true
+  | .nullable inner, v => satisfiesPooScalar inner v
+  | .other, _ => true
+  | _, _ => false
+
+/-- Soundness of `defrecord`'s static contract projection: every value admitted by a
+POO type satisfies its projected Gerbil v0.19.1 carrier contract (no false rejections). -/
+theorem gerbilCarrierProjection_sound (t : PooScalarKind) (v : HostVal)
+    (hPoo : satisfiesPooScalar t v = true) :
+    satisfiesGerbilCarrier (projectGerbilCarrier t) v = true := by
+  induction t with
+  | integer => cases v <;> simp_all [satisfiesPooScalar, projectGerbilCarrier, satisfiesGerbilCarrier]
+  | uint => cases v <;> simp_all [satisfiesPooScalar, projectGerbilCarrier, satisfiesGerbilCarrier]
+  | uintN bits => cases v <;> simp_all [satisfiesPooScalar, projectGerbilCarrier, satisfiesGerbilCarrier]
+  | string => cases v <;> simp_all [satisfiesPooScalar, projectGerbilCarrier, satisfiesGerbilCarrier]
+  | symbol => cases v <;> simp_all [satisfiesPooScalar, projectGerbilCarrier, satisfiesGerbilCarrier]
+  | bool => cases v <;> simp_all [satisfiesPooScalar, projectGerbilCarrier, satisfiesGerbilCarrier]
+  | bytes => cases v <;> simp_all [satisfiesPooScalar, projectGerbilCarrier, satisfiesGerbilCarrier]
+  | bytesN len => cases v <;> simp_all [satisfiesPooScalar, projectGerbilCarrier, satisfiesGerbilCarrier]
+  | other => simp [projectGerbilCarrier, satisfiesGerbilCarrier]
+  | nullable inner ih =>
+    cases v with
+    | bool b =>
+      cases b <;> simp_all [satisfiesPooScalar, projectGerbilCarrier, satisfiesGerbilCarrier]
+    | _ =>
+      simp_all [satisfiesPooScalar, projectGerbilCarrier, satisfiesGerbilCarrier]
+
+/-- Pure functional `struct-copy` field lens on a positional struct representation. -/
+def structLensGet {V : Type} (idx : Nat) (s : List V) (default : V) : V :=
+  s.getD idx default
+
+def structLensSet {V : Type} (idx : Nat) (v : V) (s : List V) : List V :=
+  s.set idx v
+
+theorem structRecordLens_getPut {V : Type} (idx : Nat) (s : List V) (default : V)
+    (hLt : idx < s.length) :
+    structLensSet idx (structLensGet idx s default) s = s := by
+  simp [structLensGet, structLensSet, List.getD_eq_getElem?_getD,
+        List.getElem?_eq_getElem hLt]
+
+theorem structRecordLens_putGet {V : Type} (idx : Nat) (v : V) (s : List V) (default : V)
+    (hLt : idx < s.length) :
+    structLensGet idx (structLensSet idx v s) default = v := by
+  simp [structLensGet, structLensSet, List.getD_eq_getElem?_getD,
+        List.getElem?_set_self hLt]
+
+theorem structRecordLens_putPut {V : Type} (idx : Nat) (v₁ v₂ : V) (s : List V) :
+    structLensSet idx v₂ (structLensSet idx v₁ s) = structLensSet idx v₂ s := by
+  simp [structLensSet]
+
+/-- Projected finite row representation matching `Record.` and `StructRecord.` `.row-syntax`. -/
+structure RowFieldSpec (K T : Type) where
+  name : K
+  fieldType : T
+  optional : Bool
+  deriving DecidableEq, Repr
+
+structure ProjectedRow (K T : Type) where
+  fields : List (K × T × Bool)
+  closed : Bool
+  deriving DecidableEq, Repr
+
+def projectRecordRow {K T : Type} (specs : List (RowFieldSpec K T)) (sealed : Bool) :
+    ProjectedRow K T :=
+  { fields := specs.map (fun s => (s.name, s.fieldType, s.optional)), closed := sealed }
+
+theorem recordRowProjection_preserves_fields_and_closure {K T : Type}
+    (specs : List (RowFieldSpec K T)) (sealed : Bool) :
+    (projectRecordRow specs sealed).fields.length = specs.length ∧
+    (projectRecordRow specs sealed).closed = sealed ∧
+    (projectRecordRow specs sealed).fields.map Prod.fst = specs.map RowFieldSpec.name := by
+  simp [projectRecordRow, Function.comp_def]
+
 end LeanPoo.Proof.Gerbil.RuntimeCacheAlignment

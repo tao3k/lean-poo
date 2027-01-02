@@ -138,6 +138,14 @@ open LeanPoo.Proof.Gerbil.RuntimeCacheAlignment
   prepFailureGuard (Except.error "bad" : Except String Nat) (fun _ => 99) (· + 1) == 99 &&
   prepFailureGuard (Except.ok 41 : Except String Nat) (fun _ => 99) (· + 1) == 42
 
+-- 9e. Staged StructRecord isomorphism, contract projection, struct-copy lens, and row projection
+#guard
+  objectToStruct ["x", "y"] (structToObject ["x", "y"] [3, 4]) == some [3, 4] &&
+  satisfiesGerbilCarrier (projectGerbilCarrier (.nullable .uint)) (.bool false) &&
+  satisfiesGerbilCarrier (projectGerbilCarrier (.nullable .uint)) (.int 7) &&
+  structLensGet 1 (structLensSet 1 99 [10, 20, 30]) 0 == 99 &&
+  (projectRecordRow [⟨"x", "Integer", false⟩, ⟨"label", "String", true⟩] true).closed == true
+
 -- 10. Axiom hygiene audit (0 sorryAx, 0 native_decide)
 #print axioms prepareSlotPopulationRoots_mem_iff
 #print axioms prepareSlotPopulationRoots_skips_stale
@@ -190,5 +198,12 @@ open LeanPoo.Proof.Gerbil.RuntimeCacheAlignment
 #print axioms hashFindMissing_iff_exists_absent
 #print axioms appendMap_eq_flatten_map
 #print axioms prepFailureGuard_agrees_with_abort
+#print axioms structRecord_object_roundtrip
+#print axioms structRecord_validate_preserves_valid
+#print axioms gerbilCarrierProjection_sound
+#print axioms structRecordLens_getPut
+#print axioms structRecordLens_putGet
+#print axioms structRecordLens_putPut
+#print axioms recordRowProjection_preserves_fields_and_closure
 
 end Tests.RuntimeCacheAlignment
