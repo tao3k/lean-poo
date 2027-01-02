@@ -523,6 +523,9 @@ import LeanPoo.Business.LockFreeSlot
 import LeanPoo.Business.ProtocolConcurrency
 import LeanPoo.Business.TieredDispatch
 import LeanPoo.Business.SpinlockSafepoint
+import LeanPoo.Evolution.Ratchet
+import LeanPoo.Evolution.Graph
+import LeanPoo.Evolution
 import LeanPoo.Challenge.Contract
 import LeanPoo.Challenge.Hyperproperty
 import LeanPoo.Challenge.Inductive

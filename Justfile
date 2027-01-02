@@ -55,8 +55,14 @@ check-business:
         LeanPoo.Business.ProtocolConcurrency \
         LeanPoo.Business.TieredDispatch \
         LeanPoo.Business.SpinlockSafepoint \
+        LeanPoo.Evolution.Ratchet \
+        LeanPoo.Evolution.Graph \
+        LeanPoo.Evolution \
         LeanPoo.Challenge.Contract \
         LeanPoo.Challenge.Hyperproperty \
+        LeanPoo.Challenge.Inductive \
+        LeanPoo.Challenge.Relational \
+        LeanPoo.Challenge.Replay \
         LeanPoo.Challenge.Refutation \
         LeanPoo.Challenge.Extensions \
         LeanPoo.Challenge.Audit \
@@ -78,6 +84,7 @@ check-business:
         Tests.ChallengeProtocolConcurrency \
         Tests.ChallengeDispatchAndSafepoint \
         Tests.ChallengeHyperproperty \
+        Tests.EvolutionGraph \
         Tests.ChallengeReplay \
         Tests.ChallengeSurfaceAndJson
     just check-business-examples

@@ -12,12 +12,13 @@
      - `griefing-liveness` (`category := "liveness-refutation"`): progress traps
      - `assumption-stress` (`category := "assumption-refutation"`): dropped assumptions
 
-  2. Relational, Hyperproperty & Replay Refutation (`relationalAndHyperpropertyRegistry`):
+  2. Relational, Hyperproperty, Replay & Adaptive Evolution Refutation (`relationalAndHyperpropertyRegistry`):
      - `interleaving-schedule` (`category := "concurrency-order-refutation"`)
      - `state-migration` (`category := "migration-refutation"`)
      - `isomorphic-perturbation` (`category := "equivariance-refutation"`)
      - `non-interference` (`category := "hyperproperty-refutation"`)
      - `witness-replay` (`category := "differential-replay-refutation"`)
+     - `monotonic-evolution` (`category := "adaptive-rsi-ratchet"`)
 
   Every stage theorem is proved inside the Lean 4 kernel (`0 sorryAx`,
   `0 native_decide`, `0 Lean.ofReduceBool`).
@@ -401,6 +402,75 @@ theorem witnessReplayStage_rejects_abstain
       rw [hF]
       cases isRef <;> rfl
 
+/-- `monotonic-evolution` evaluator: enforces kernel-guarded monotonic RSI
+across adaptive JSON-POO prototype generations. Rejects kernel tampering,
+floor weakening, archive regression, uncertified witnesses, and vacuous
+no-progress churn (`unchanged`). -/
+def evalMonotonicEvolution (_b : Budget) (target : Target) : Verdict :=
+  if target.evolutionProbes.isEmpty then
+    .vacuous s!"target '{target.name}' has zero monotonic-evolution probes"
+  else
+    match target.evolutionProbes.findSome? fun p =>
+        match p.verdict with
+        | .improved => none
+        | .unchanged => some (p.label, false, p.verdict.label, p.payload)
+        | .regressed => some (p.label, true, p.verdict.label, p.payload)
+        | .weakened => some (p.label, true, p.verdict.label, p.payload)
+        | .kernelTampered => some (p.label, true, p.verdict.label, p.payload) with
+    | some (lbl, true, tag, payload) =>
+        .refuted s!"monotonic-evolution:{lbl}:{tag}" payload
+    | some (lbl, false, _, _) =>
+        .vacuous s!"monotonic-evolution:{lbl} produced zero strict progress (unchanged)"
+    | none =>
+        .passed (Json.mkObj
+          [ ("evolutionProbesChecked", Lean.toJson target.evolutionProbes.length),
+            ("monotonicImprovementsAccepted", Lean.toJson target.evolutionProbes.length) ])
+
+def monotonicEvolutionStage : Stage Target where
+  name := "monotonic-evolution"
+  category := "adaptive-rsi-ratchet"
+  sealed := false
+  run := evalMonotonicEvolution
+
+def monotonicEvolution : Mixin Target := addStage monotonicEvolutionStage
+
+theorem monotonicEvolutionStage_rejects_non_improved
+    (b : Budget) (target : Target) (p : LeanPoo.Evolution.EvolutionProbe)
+    (hMem : p ∈ target.evolutionProbes) (hNotImp : p.verdict ≠ .improved) :
+    (monotonicEvolutionStage.run b target).isPassed = false := by
+  unfold monotonicEvolutionStage evalMonotonicEvolution
+  dsimp only
+  cases hEmp : target.evolutionProbes.isEmpty with
+  | true =>
+      have hNil : target.evolutionProbes = [] := List.isEmpty_iff.mp hEmp
+      rw [hNil] at hMem; cases hMem
+  | false =>
+      have hSome : ∃ y,
+          (match p.verdict with
+           | .improved => none
+           | .unchanged => some (p.label, false, p.verdict.label, p.payload)
+           | .regressed => some (p.label, true, p.verdict.label, p.payload)
+           | .weakened => some (p.label, true, p.verdict.label, p.payload)
+           | .kernelTampered => some (p.label, true, p.verdict.label, p.payload)) = some y := by
+        cases hV : p.verdict with
+        | improved => exact absurd hV hNotImp
+        | unchanged => exact ⟨_, rfl⟩
+        | regressed => exact ⟨_, rfl⟩
+        | weakened => exact ⟨_, rfl⟩
+        | kernelTampered => exact ⟨_, rfl⟩
+      obtain ⟨y, hy⟩ := hSome
+      obtain ⟨⟨lbl, isRef, tag, j⟩, hF⟩ := findSome?_some_of_mem_ext
+        (fun q : LeanPoo.Evolution.EvolutionProbe =>
+          match q.verdict with
+          | .improved => none
+          | .unchanged => some (q.label, false, q.verdict.label, q.payload)
+          | .regressed => some (q.label, true, q.verdict.label, q.payload)
+          | .weakened => some (q.label, true, q.verdict.label, q.payload)
+          | .kernelTampered => some (q.label, true, q.verdict.label, q.payload))
+        target.evolutionProbes p y hMem hy
+      rw [hF]
+      cases isRef <;> rfl
+
 /-! ## 3. Scientific Open Prototype Registries -/
 
 /-- Open registry for inductive, liveness, and assumption refutation stages. -/
@@ -409,13 +479,15 @@ def inductiveAndLivenessRegistry : PrototypeRegistry Target :=
     ("griefing-liveness", griefingLiveness),
     ("assumption-stress", assumptionStress) ]
 
-/-- Open registry for relational, equivariance, hyperproperty, and host-replay stages. -/
+/-- Open registry for relational, equivariance, hyperproperty, host-replay, and
+monotonic-evolution stages. -/
 def relationalAndHyperpropertyRegistry : PrototypeRegistry Target :=
   [ ("interleaving-schedule", interleavingSchedule),
     ("state-migration", stateMigration),
     ("isomorphic-perturbation", isomorphicPerturbation),
     ("non-interference", nonInterference),
-    ("witness-replay", witnessReplay) ]
+    ("witness-replay", witnessReplay),
+    ("monotonic-evolution", monotonicEvolution) ]
 
 /-- Unified open `prototypes+` refutation extension registry composed into
 `defaultScheduleRegistry` for dynamic JSON-POO self-scheduling. -/

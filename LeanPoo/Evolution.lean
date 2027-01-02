@@ -1,0 +1,21 @@
+/-
+  SPDX-FileCopyrightText: 2026 tao3k team and Contributors
+  SPDX-License-Identifier: Apache-2.0 AND LGPL-2.1-or-later
+
+  Top-Level `LeanPoo.Evolution` Umbrella Module.
+
+  Peer core module to `LeanPoo.Challenge`, `LeanPoo.Business`, `LeanPoo.Quint`,
+  and `LeanPoo.Verification`, exposing the pure Evolution Graph interface for
+  external reasoning engines and agent runtimes (which own loop execution and
+  stopping policies):
+  - `LeanPoo.Evolution.Ratchet`: immutable `KernelBoundary`, monotonic
+    JSON-POO `GenerationFloor`, append-only certified defect archive, and
+    multi-round inductive ratchet soundness (`evolutionChain_monotone`).
+  - `LeanPoo.Evolution.Graph`: pure `EvolutionGraph` lineage DAG interface
+    (`LineageNode`, `LineageEdge`, `admitEdge`, `frontierNodes`,
+    `"leanpoo.evolution-graph.v1"`) and multi-hop path monotonicity
+    (`lineagePath_monotone`).
+-/
+
+import LeanPoo.Evolution.Ratchet
+import LeanPoo.Evolution.Graph

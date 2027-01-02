@@ -33,6 +33,7 @@ import LeanPoo.Challenge.Replay
 import LeanPoo.Challenge.Synthesis
 import LeanPoo.Challenge.SurfaceModel
 import LeanPoo.Challenge.Strengthening
+import LeanPoo.Evolution
 import LeanPoo.Business.Projection
 import LeanPoo.Verification.ConformanceModel
 
@@ -308,6 +309,7 @@ structure Target where
   isomorphicProbes : List Relational.IsomorphicProbe := []
   nonInterferenceProbes : List Hyperproperty.NonInterferenceProbe := []
   replayProbes : List Replay.ReplayProbe := []
+  evolutionProbes : List LeanPoo.Evolution.EvolutionProbe := []
   metadata : Json := Json.mkObj []
 
 /-! ## 2. Refutation & Self-Challenge Evaluators -/
