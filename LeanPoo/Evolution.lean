@@ -27,6 +27,11 @@
     chains (`composeOverlayChainE`, `evaluateOverlayChainTransition`) and
     concrete dual-parent C4 overlay crossover (`evaluateOverlayCrossover`,
     `admitOverlayCrossoverEdge`).
+  - `LeanPoo.Evolution.AdaptiveRegistry`: monotonic dynamic C3/C4
+    `PrototypeRegistry` (`registerPrototypeE`, `materializePrototypeE`,
+    `evaluateRegistryOverlayTransition`, `admitRegistryExtensionEdge`) with
+    sealed-prototype immutability, C4 refinement soundness, and ancestry
+    non-bypassability theorems.
 -/
 
 import LeanPoo.Evolution.Ratchet
@@ -35,3 +40,4 @@ import LeanPoo.Evolution.OverlayBridge
 import LeanPoo.Evolution.JsonCodec
 import LeanPoo.Evolution.Frontier
 import LeanPoo.Evolution.PrototypeExtension
+import LeanPoo.Evolution.AdaptiveRegistry

@@ -39,7 +39,7 @@ The bridge is strictly domain-agnostic and lives outside =LeanPoo.Business=:
 |-------+------+----------------|
 | Universal Lean FFI Core | =LeanPoo/FFI/QuintExports.lean= | Pure =Lean.Data.Json= (=FromJson=/=ToJson=) IR feature extraction, frame-aware effect audit, C3/C4 policy materialization, and ITF witness synthesis (=*_json= + UTF-8 boundary exports) |
 | Persistent Lean Bridge | =LeanPoo/Quint/Bridge.lean= | Bracketed =QuintBridgeSession.withSession=, single-pass =Lean.Data.Json= NDJSON codec, and kernel-proved backend roundtrip theorems |
-| Public C11 Headers | =include/leanpoo_quint_ffi.h=, =include/leanpoo_ffi.h= | Standalone plain C11 string-ABI header (no =<lean/lean.h>= required) plus direct =lean_object*= declarations |
+| Public C11 Headers | =include/leanpoo_cabi.h=, =include/leanpoo_ffi.h= | Standalone plain C11 string-ABI header (no =<lean/lean.h>= required) plus direct =lean_object*= declarations |
 | C11 Shared Library Shim | =ffi/leanpoo_cabi.c= | Thread-safe =pthread_once= + =lean_initialize_runtime_module()= wrapper compiled via =just build-ffi= into =libLeanPooCAbi.{dylib,so}= |
 | In-Process JS/Bun Bridge | =ffi/quint_bridge.mjs= | Dynamic =@informalsystems/quint= discovery, in-memory =typecheckSource= / =simulateSource= (=ts= and =rust= backends), and =bun:ffi= client |
 | Persistent NDJSON Worker | =ffi/quint_worker.mjs= | Long-lived worker emitting native nested JSON objects (=ir=, =itf=) in a single serialization pass (zero JSON-in-String escaping) |
@@ -115,7 +115,7 @@ a single domain-agnostic scheduling algebra and runtime executor unifying:
   produces a verified ITF counterexample witness, downstream exhaustive stages
   are skipped immediately (=0 ms=).
 - Direct C11 FFI planner: =leanpoo_cabi_quint_plan_orchestration=
-  ([[file:../include/leanpoo_quint_ffi.h][leanpoo_quint_ffi.h]],
+  ([[file:../include/leanpoo_cabi.h][leanpoo_cabi.h]],
   [[file:../ffi/quint_bridge.mjs][quint_bridge.mjs]] =ffi.planOrchestration=)
   exposes deterministic multi-backend plans to Scheme, Bun, Python, and Rust
   hosts in 3–12 ms.

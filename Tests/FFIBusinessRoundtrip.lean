@@ -48,8 +48,8 @@ private def minimalQntSpec : QntSpec :=
     ] (QntSpec.empty "minimal_business_spec")
 
 #guard exportBusinessQuintNonSmtLocked == 1
-#guard ((exportBusinessEmitQnt minimalQntSpec).splitOn "module minimal_business_spec").length > 1
-#guard ((exportBusinessEmitQnt minimalQntSpec).splitOn "non_neg").length > 1
+#guard ((exportQuintEmit minimalQntSpec).splitOn "module minimal_business_spec").length > 1
+#guard ((exportQuintEmit minimalQntSpec).splitOn "non_neg").length > 1
 
 -- 4. Fail-closed `leanpoo.counterexample.v1` JSON witness validation over FFI
 private def validWitnessJson : String :=

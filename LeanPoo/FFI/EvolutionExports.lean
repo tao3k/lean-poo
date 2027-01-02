@@ -24,6 +24,7 @@ import Lean.Data.Json
 import LeanPoo.Evolution.JsonCodec
 import LeanPoo.Evolution.Frontier
 import LeanPoo.Evolution.PrototypeExtension
+import LeanPoo.Evolution.AdaptiveRegistry
 
 namespace LeanPoo.FFI
 
@@ -236,6 +237,96 @@ def evolutionVerifyGraphJson (graphJson : Json) : Json :=
             Json.mkObj [("nodeId", .str n.nodeId), ("metrics", n.metrics.toJson)]).toArray),
           ("graph", g.toJson) ]
 
+/-- Register a new named JSON-POO prototype or C4-monotonically refine an
+existing non-sealed prototype inside a `PrototypeRegistry`. -/
+@[export leanpoo_ffi_evolution_register_prototype_json]
+def evolutionRegisterPrototypeJson (req : Json) : Json :=
+  let parsed : Except String PrototypeRegistry := do
+    let regJson ← reqFieldE req "registry" "evolution.register_prototype"
+    let reg ← decodePrototypeRegistryE regJson "evolution.register_prototype.registry"
+    let name ← reqStrFieldE req "name" "evolution.register_prototype"
+    let proto ← reqFieldE req "prototype" "evolution.register_prototype"
+    let sealAfter :=
+      match req.getObjVal? "sealAfter" with
+      | .ok (.bool b) => b
+      | _ => false
+    let ctx ← optStrFieldE req "context" "evolution.register_prototype" "evolution-registry"
+    registerPrototypeE reg name proto sealAfter ctx
+  match parsed with
+  | .error e => evoFfiErrJson e
+  | .ok reg' =>
+      evoFfiOkJson
+        [ ("registry", reg'.toJson),
+          ("prototypeCount", Lean.toJson reg'.entries.length),
+          ("sealedCount", Lean.toJson reg'.sealedPrototypes.length) ]
+
+/-- Materialize a named prototype from a `PrototypeRegistry` using C3 diamond
+linearization, optional C4 `overlayPatch`, and `${self.*}` late-binding. -/
+@[export leanpoo_ffi_evolution_materialize_prototype_json]
+def evolutionMaterializePrototypeJson (req : Json) : Json :=
+  let parsed : Except String (Json × GenerationFloor) := do
+    let regJson ← reqFieldE req "registry" "evolution.materialize_prototype"
+    let reg ← decodePrototypeRegistryE regJson "evolution.materialize_prototype.registry"
+    let name ← reqStrFieldE req "name" "evolution.materialize_prototype"
+    let ctx ← optStrFieldE req "context" "evolution.materialize_prototype" "evolution-registry"
+    let mat ←
+      match req.getObjVal? "overlayPatch" with
+      | .ok ov => materializeWithOverlayE reg name ov ctx
+      | .error _ => materializePrototypeE reg name ctx
+    let floor ← extractGenerationFloorE mat s!"{ctx}.floor"
+    pure (mat, floor)
+  match parsed with
+  | .error e => evoFfiErrJson e
+  | .ok (mat, floor) =>
+      evoFfiOkJson
+        [ ("materializedConfig", mat),
+          ("floor", floor.toJson) ]
+
+/-- Dynamically register a candidate JSON-POO prototype, verify C3 ancestry
+from `baseProtoName`, materialize with optional `overlayPatch`, and admit the
+resulting certified edge directly into an `EvolutionGraph`. -/
+@[export leanpoo_ffi_evolution_admit_registry_edge_json]
+def evolutionAdmitRegistryEdgeJson (req : Json) : Json :=
+  let parsed : Except String (AdmissionResult × Option PrototypeRegistry) := do
+    let graphJson ← reqFieldE req "graph" "evolution.admit_registry_edge"
+    let g ← decodeEvolutionGraphE graphJson "evolution.admit_registry_edge.graph"
+    let regJson ← reqFieldE req "registry" "evolution.admit_registry_edge"
+    let reg ← decodePrototypeRegistryE regJson "evolution.admit_registry_edge.registry"
+    let parentId ← reqStrFieldE req "parentId" "evolution.admit_registry_edge"
+    let childId ← reqStrFieldE req "childId" "evolution.admit_registry_edge"
+    let traceId ← optStrFieldE req "reasoningTraceId" "evolution.admit_registry_edge" ""
+    let rationale ← optStrFieldE req "rationale" "evolution.admit_registry_edge" ""
+    let baseProto ← reqStrFieldE req "basePrototype" "evolution.admit_registry_edge"
+    let candProto ← reqStrFieldE req "candidatePrototype" "evolution.admit_registry_edge"
+    let candDef ← reqFieldE req "candidateDefinition" "evolution.admit_registry_edge"
+    let overlayPatch :=
+      match req.getObjVal? "overlayPatch" with
+      | .ok ov => ov
+      | .error _ => Json.mkObj []
+    let sealCandidate :=
+      match req.getObjVal? "sealCandidate" with
+      | .ok (.bool b) => b
+      | _ => false
+    let newlyDiscovered ← optArchiveFieldE req "newlyDiscovered" "evolution.admit_registry_edge"
+    let newlyRepairedCount ← optNatFieldE req "newlyRepairedCount" "evolution.admit_registry_edge" 0
+    let ctx ← optStrFieldE req "context" "evolution.admit_registry_edge" "evolution-registry"
+    pure (g.admitRegistryExtensionEdge reg parentId childId traceId rationale
+      baseProto candProto candDef overlayPatch sealCandidate
+      newlyDiscovered newlyRepairedCount ctx)
+  match parsed with
+  | .error e => evoFfiErrJson e
+  | .ok (.admitted g', reg'?) =>
+      evoFfiOkJson
+        [ ("admitted", .bool true),
+          ("verdict", .str EvolutionVerdict.improved.label),
+          ("graph", g'.toJson),
+          ("registry", match reg'? with | some r => r.toJson | none => .null) ]
+  | .ok (.rejected v reason, _) =>
+      evoFfiOkJson
+        [ ("admitted", .bool false),
+          ("verdict", .str v.label),
+          ("reason", .str reason) ]
+
 /-! ## 2. Thin UTF-8 Boundary Adapters for C11 String-ABI Callers -/
 
 @[export leanpoo_ffi_evolution_eval_overlay]
@@ -273,5 +364,23 @@ def exportEvolutionVerifyGraph (graphJson : String) : String :=
   match Json.parse graphJson with
   | .error e => (evoFfiErrJson e).compress
   | .ok g => (evolutionVerifyGraphJson g).compress
+
+@[export leanpoo_ffi_evolution_register_prototype]
+def exportEvolutionRegisterPrototype (reqJson : String) : String :=
+  match Json.parse reqJson with
+  | .error e => (evoFfiErrJson e).compress
+  | .ok req => (evolutionRegisterPrototypeJson req).compress
+
+@[export leanpoo_ffi_evolution_materialize_prototype]
+def exportEvolutionMaterializePrototype (reqJson : String) : String :=
+  match Json.parse reqJson with
+  | .error e => (evoFfiErrJson e).compress
+  | .ok req => (evolutionMaterializePrototypeJson req).compress
+
+@[export leanpoo_ffi_evolution_admit_registry_edge]
+def exportEvolutionAdmitRegistryEdge (reqJson : String) : String :=
+  match Json.parse reqJson with
+  | .error e => (evoFfiErrJson e).compress
+  | .ok req => (evolutionAdmitRegistryEdgeJson req).compress
 
 end LeanPoo.FFI

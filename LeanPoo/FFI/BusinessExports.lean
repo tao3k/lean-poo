@@ -90,11 +90,6 @@ materializing `baseBusinessStrategyJson` with an optional Agent JSON overlay. -/
 def exportBusinessMaterializeStrategy (overlayJson : String) : String :=
   exportQuintMaterializePolicy baseBusinessStrategyJson.compress overlayJson
 
-/-- Legacy alias forwarding to universal `leanpoo_ffi_quint_emit`. -/
-@[export leanpoo_ffi_business_emit_qnt]
-def exportBusinessEmitQnt (spec : QntSpec) : String :=
-  exportQuintEmit spec
-
 /-- Export dynamic `LeanPoo.Challenge` JSON-prototype capabilities
 (registered prototypes, hydrator slots, sealed stages, C4 default policy)
 over the C11 string ABI. -/

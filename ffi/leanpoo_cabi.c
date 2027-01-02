@@ -12,7 +12,7 @@
  * with ZERO CLI process spawning and ZERO `<lean/lean.h>` dependency.
  */
 
-#include "leanpoo_quint_ffi.h"
+#include "leanpoo_cabi.h"
 
 #include <lean/lean.h>
 #include <pthread.h>
@@ -58,6 +58,9 @@ extern lean_object *leanpoo_ffi_evolution_admit_overlay_edge(lean_object *req_js
 extern lean_object *leanpoo_ffi_evolution_admit_crossover(lean_object *req_json);
 extern lean_object *leanpoo_ffi_evolution_admit_overlay_crossover(lean_object *req_json);
 extern lean_object *leanpoo_ffi_evolution_verify_graph(lean_object *graph_json);
+extern lean_object *leanpoo_ffi_evolution_register_prototype(lean_object *req_json);
+extern lean_object *leanpoo_ffi_evolution_materialize_prototype(lean_object *req_json);
+extern lean_object *leanpoo_ffi_evolution_admit_registry_edge(lean_object *req_json);
 
 static pthread_once_t g_leanpoo_cabi_once = PTHREAD_ONCE_INIT;
 static int g_leanpoo_cabi_ready = 0;
@@ -277,4 +280,28 @@ char *leanpoo_cabi_evolution_verify_graph(const char *graph_json) {
     }
     return leanpoo_cabi_take_lean_str(
         leanpoo_ffi_evolution_verify_graph(leanpoo_cabi_mk_str(graph_json)));
+}
+
+char *leanpoo_cabi_evolution_register_prototype(const char *req_json) {
+    if (!leanpoo_cabi_init()) {
+        return leanpoo_cabi_err_json("leanpoo runtime initialization failed");
+    }
+    return leanpoo_cabi_take_lean_str(
+        leanpoo_ffi_evolution_register_prototype(leanpoo_cabi_mk_str(req_json)));
+}
+
+char *leanpoo_cabi_evolution_materialize_prototype(const char *req_json) {
+    if (!leanpoo_cabi_init()) {
+        return leanpoo_cabi_err_json("leanpoo runtime initialization failed");
+    }
+    return leanpoo_cabi_take_lean_str(
+        leanpoo_ffi_evolution_materialize_prototype(leanpoo_cabi_mk_str(req_json)));
+}
+
+char *leanpoo_cabi_evolution_admit_registry_edge(const char *req_json) {
+    if (!leanpoo_cabi_init()) {
+        return leanpoo_cabi_err_json("leanpoo runtime initialization failed");
+    }
+    return leanpoo_cabi_take_lean_str(
+        leanpoo_ffi_evolution_admit_registry_edge(leanpoo_cabi_mk_str(req_json)));
 }

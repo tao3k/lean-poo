@@ -529,6 +529,7 @@ import LeanPoo.Evolution.OverlayBridge
 import LeanPoo.Evolution.JsonCodec
 import LeanPoo.Evolution.Frontier
 import LeanPoo.Evolution.PrototypeExtension
+import LeanPoo.Evolution.AdaptiveRegistry
 import LeanPoo.Evolution
 import LeanPoo.Challenge.Contract
 import LeanPoo.Challenge.Hyperproperty

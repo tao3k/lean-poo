@@ -29,6 +29,10 @@ build-ffi:
         -Wl,-rpath,"$lean_prefix/lib/lean" \
         -o ".lake/build/lib/libLeanPooCAbi.$ext"
 
+# Run the live zero-CLI Bun (`bun:ffi`) Evolution C11 ABI end-to-end verification.
+check-ffi-evolution: build-ffi
+    bun --no-install ffi/test_evolution_cabi.mjs
+
 # Run the empirical CLI vs Zero-CLI Quint <-> libLeanPoo benchmark (requires `bun` + `quint`).
 bench-quint-zero-cli: build-ffi
     bun --no-install ffi/bench_zero_cli.mjs
@@ -61,6 +65,7 @@ check-business:
         LeanPoo.Evolution.JsonCodec \
         LeanPoo.Evolution.Frontier \
         LeanPoo.Evolution.PrototypeExtension \
+        LeanPoo.Evolution.AdaptiveRegistry \
         LeanPoo.Evolution \
         LeanPoo.Challenge.Contract \
         LeanPoo.Challenge.Hyperproperty \
@@ -93,6 +98,7 @@ check-business:
         Tests.EvolutionOverlayBridge \
         Tests.EvolutionFrontierAndFFI \
         Tests.EvolutionPrototypeExtension \
+        Tests.EvolutionAdaptiveRegistry \
         Tests.ChallengeReplay \
         Tests.ChallengeJsonHyperReplay \
         Tests.ChallengeSurfaceAndJson

@@ -2,12 +2,13 @@
  * SPDX-FileCopyrightText: 2026 tao3k team and Contributors
  * SPDX-License-Identifier: Apache-2.0 AND LGPL-2.1-or-later
  *
- * Plain C11 String-ABI Header for Universal `LeanPoo` + Quint In-Process FFI
- * (`include/leanpoo_quint_ffi.h`).
+ * Plain C11 String-ABI Header for Universal `LeanPoo` In-Process FFI
+ * (`include/leanpoo_cabi.h`).
  *
  * Requires NO `<lean/lean.h>` and NO `lean_object*` refcounting on the caller
  * side, enabling zero-CLI in-process calls from Bun (`bun:ffi`), Node, Python
- * (`ctypes`), Rust (`libloading`), Go (`cgo`), and Gerbil Scheme.
+ * (`ctypes`), Rust (`libloading`), Go (`cgo`), and Gerbil Scheme across Quint,
+ * Business, and Evolution control planes.
  *
  * Ownership contract:
  * - Every `const char *` argument is borrowed for the duration of the call
@@ -16,8 +17,8 @@
  *   MUST be released via `leanpoo_cabi_free`.
  */
 
-#ifndef LEANPOO_QUINT_FFI_H
-#define LEANPOO_QUINT_FFI_H
+#ifndef LEANPOO_CABI_H
+#define LEANPOO_CABI_H
 
 #include <stdint.h>
 
@@ -83,8 +84,13 @@ char *leanpoo_cabi_evolution_admit_crossover(const char *req_json);
 char *leanpoo_cabi_evolution_admit_overlay_crossover(const char *req_json);
 char *leanpoo_cabi_evolution_verify_graph(const char *graph_json);
 
+/* Dynamic C3/C4 Prototype Registry C11 FFI (`LeanPoo.Evolution.AdaptiveRegistry`). */
+char *leanpoo_cabi_evolution_register_prototype(const char *req_json);
+char *leanpoo_cabi_evolution_materialize_prototype(const char *req_json);
+char *leanpoo_cabi_evolution_admit_registry_edge(const char *req_json);
+
 #ifdef __cplusplus
 }
 #endif
 
-#endif /* LEANPOO_QUINT_FFI_H */
+#endif /* LEANPOO_CABI_H */

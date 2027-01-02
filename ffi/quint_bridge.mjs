@@ -423,6 +423,42 @@ export async function openLeanPooFfi(libPath = defaultCAbiLibPath()) {
       args: [FFIType.cstring],
       returns: FFIType.u8,
     },
+    leanpoo_cabi_evolution_eval_overlay: {
+      args: [FFIType.cstring],
+      returns: FFIType.ptr,
+    },
+    leanpoo_cabi_evolution_eval_overlay_chain: {
+      args: [FFIType.cstring],
+      returns: FFIType.ptr,
+    },
+    leanpoo_cabi_evolution_admit_overlay_edge: {
+      args: [FFIType.cstring],
+      returns: FFIType.ptr,
+    },
+    leanpoo_cabi_evolution_admit_crossover: {
+      args: [FFIType.cstring],
+      returns: FFIType.ptr,
+    },
+    leanpoo_cabi_evolution_admit_overlay_crossover: {
+      args: [FFIType.cstring],
+      returns: FFIType.ptr,
+    },
+    leanpoo_cabi_evolution_verify_graph: {
+      args: [FFIType.cstring],
+      returns: FFIType.ptr,
+    },
+    leanpoo_cabi_evolution_register_prototype: {
+      args: [FFIType.cstring],
+      returns: FFIType.ptr,
+    },
+    leanpoo_cabi_evolution_materialize_prototype: {
+      args: [FFIType.cstring],
+      returns: FFIType.ptr,
+    },
+    leanpoo_cabi_evolution_admit_registry_edge: {
+      args: [FFIType.cstring],
+      returns: FFIType.ptr,
+    },
   });
 
   const enc = (s) => Buffer.from(`${s ?? ""}\0`, "utf8");
@@ -483,6 +519,42 @@ export async function openLeanPooFfi(libPath = defaultCAbiLibPath()) {
     validateCounterexample: (cx) => {
       const s = typeof cx === "string" ? cx : JSON.stringify(cx);
       return lib.symbols.leanpoo_cabi_business_validate_counterexample(enc(s)) === 1;
+    },
+    evolutionEvalOverlay: (req) => {
+      const s = typeof req === "string" ? req : JSON.stringify(req);
+      return takeJson(lib.symbols.leanpoo_cabi_evolution_eval_overlay(enc(s)));
+    },
+    evolutionEvalOverlayChain: (req) => {
+      const s = typeof req === "string" ? req : JSON.stringify(req);
+      return takeJson(lib.symbols.leanpoo_cabi_evolution_eval_overlay_chain(enc(s)));
+    },
+    evolutionAdmitOverlayEdge: (req) => {
+      const s = typeof req === "string" ? req : JSON.stringify(req);
+      return takeJson(lib.symbols.leanpoo_cabi_evolution_admit_overlay_edge(enc(s)));
+    },
+    evolutionAdmitCrossover: (req) => {
+      const s = typeof req === "string" ? req : JSON.stringify(req);
+      return takeJson(lib.symbols.leanpoo_cabi_evolution_admit_crossover(enc(s)));
+    },
+    evolutionAdmitOverlayCrossover: (req) => {
+      const s = typeof req === "string" ? req : JSON.stringify(req);
+      return takeJson(lib.symbols.leanpoo_cabi_evolution_admit_overlay_crossover(enc(s)));
+    },
+    evolutionVerifyGraph: (graph) => {
+      const s = typeof graph === "string" ? graph : JSON.stringify(graph);
+      return takeJson(lib.symbols.leanpoo_cabi_evolution_verify_graph(enc(s)));
+    },
+    evolutionRegisterPrototype: (req) => {
+      const s = typeof req === "string" ? req : JSON.stringify(req);
+      return takeJson(lib.symbols.leanpoo_cabi_evolution_register_prototype(enc(s)));
+    },
+    evolutionMaterializePrototype: (req) => {
+      const s = typeof req === "string" ? req : JSON.stringify(req);
+      return takeJson(lib.symbols.leanpoo_cabi_evolution_materialize_prototype(enc(s)));
+    },
+    evolutionAdmitRegistryEdge: (req) => {
+      const s = typeof req === "string" ? req : JSON.stringify(req);
+      return takeJson(lib.symbols.leanpoo_cabi_evolution_admit_registry_edge(enc(s)));
     },
     close: () => lib.close(),
   };
