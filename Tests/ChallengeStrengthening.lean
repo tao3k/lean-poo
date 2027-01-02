@@ -476,7 +476,7 @@ private def designChallengeOverlay : Json :=
   | .ok rep => rep.overallPassed && rep.results.any fun s => s.name == "design-challenge"
   | .error _ => false
 
-/-! ## 5b. Wave 15 Probes: Rounding-Dust Arbitrage, Reentrancy Callback & Zero-Trust ITF -/
+/-! ## 5b. Native Design-Challenge Probes: Rounding-Dust Arbitrage, Reentrancy Callback & Zero-Trust ITF -/
 
 private structure FeeVaultState where
   deposited : Nat
