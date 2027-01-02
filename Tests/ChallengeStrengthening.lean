@@ -24,13 +24,17 @@
 
 import LeanPoo.Challenge.Strengthening
 import LeanPoo.Challenge.Oracle
+import LeanPoo.Challenge.JsonSchedule
+import LeanPoo.Business.Syntax
 
 namespace Tests.ChallengeStrengthening
 
 open LeanPoo.Challenge
 open LeanPoo.Business
+open LeanPoo.Business.Syntax
 open LeanPoo.Verification
 open LeanPoo.Quint.Itf
+open Lean (Json)
 
 /-! ## 1. Finite State Fixture With Two Distinct Fault Mutants -/
 
@@ -268,7 +272,211 @@ theorem tlc_itf_replay_disproves_freeze_mutant :
   Oracle.verifyItf_disproves_safety strengthenedSpec freezeMutant
     decodeGateItfState decodeGateItfAction sampleTlcItfTrace rfl
 
-/-! ## 5. Kernel Axiom Audit (`0 sorryAx`, `0 Lean.ofReduceBool`) -/
+/-! ## 5. Test 4: AI-Amplified Business-Logic Design Challenge (Split Bypass, Replay Arbitrage & Workflow Liveness) -/
+
+private structure PayoutState where
+  balance : Nat
+  withdrawn : Nat
+  txLimit : Nat
+  refunded : Nat
+  refundDone : Bool
+  deriving DecidableEq, Repr
+
+private inductive PayoutAction where
+  | withdraw (amt : Nat)
+  | refund (amt : Nat)
+  deriving DecidableEq, Repr
+
+private def payoutInitState : PayoutState :=
+  { balance := 200, withdrawn := 0, txLimit := 100, refunded := 0, refundDone := false }
+
+private def payoutIsInit (s : PayoutState) : Bool :=
+  s == payoutInitState
+
+/-- Buggy per-step payout design: enforces `amt ≤ s.txLimit` on each individual
+call, so `withdraw 150` is rejected — yet splitting into `withdraw 80; withdraw 70`
+bypasses the daily limit, and `refund` lacks idempotency so replay double-credits. -/
+private def buggyPayoutStep (s : PayoutState) : List (PayoutAction × PayoutState) :=
+  let ws := [70, 80, 150].filterMap fun amt =>
+    if amt ≤ s.txLimit && amt ≤ s.balance then
+      some (.withdraw amt, { s with balance := s.balance - amt, withdrawn := s.withdrawn + amt })
+    else none
+  let rs :=
+    if 25 ≤ s.balance then
+      [(.refund 25, { s with balance := s.balance - 25, refunded := s.refunded + 25, refundDone := true })]
+    else []
+  ws ++ rs
+
+/-- Fixed cumulative-window + idempotent payout design. -/
+private def fixedPayoutStep (s : PayoutState) : List (PayoutAction × PayoutState) :=
+  let ws := [70, 80, 150].filterMap fun amt =>
+    if s.withdrawn + amt ≤ s.txLimit && amt ≤ s.balance then
+      some (.withdraw amt, { s with balance := s.balance - amt, withdrawn := s.withdrawn + amt })
+    else none
+  let rs :=
+    if !s.refundDone && 25 ≤ s.balance then
+      [(.refund 25, { s with balance := s.balance - 25, refunded := s.refunded + 25, refundDone := true })]
+    else []
+  ws ++ rs
+
+/-- Over-constrained ("fake-safe") AI patch that eliminates bugs by blocking all
+payout actions — caught immediately by `workflow_goal` liveness checking. -/
+private def overConstrainedPayoutStep (_s : PayoutState) : List (PayoutAction × PayoutState) :=
+  []
+
+private def payoutSpec : BusinessSpec PayoutState PayoutAction where
+  name := "payout-business-spec"
+  protocol :=
+    { inv := fun s => s.withdrawn ≤ s.txLimit
+      authorized := fun _ _ => True
+      transition := fun s a s' => (a, s') ∈ fixedPayoutStep s
+      step_sound := by
+        intro s a s' hInv _ hStep
+        simp only [fixedPayoutStep, List.mem_append, List.mem_filterMap, List.mem_cons,
+          List.not_mem_nil, or_false] at hStep
+        rcases hStep with ⟨amt, _, hEq⟩ | hRef
+        · split at hEq
+          · rename_i hCond
+            simp only [Bool.and_eq_true, decide_eq_true_eq] at hCond
+            simp only [Option.some.injEq, Prod.mk.injEq] at hEq
+            rcases hEq with ⟨_, rfl⟩
+            exact hCond.1
+          · cases hEq
+        · split at hRef
+          · simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at hRef
+            rcases hRef with ⟨_, rfl⟩
+            exact hInv
+          · cases hRef }
+  threats :=
+    [ threat_query "daily-cap-breached" (s : PayoutState)
+        severity: "critical"
+        ?- (s.withdrawn > s.txLimit) ]
+
+private def dailyCapSplitLaw : SplitBypassLaw PayoutState PayoutAction :=
+  split_law "daily-cap-smurfing" (s0 : PayoutState) (s1 : PayoutState) (big : PayoutAction)
+    severity: "critical"
+    ?- match big with
+      | .withdraw bigAmt => decide (s1.withdrawn - s0.withdrawn ≥ bigAmt)
+      | .refund _ => false
+
+private def refundReplayLaw : SequenceArbitrageLaw PayoutState PayoutAction :=
+  arbitrage_law "refund-replay-double-credit" (_s0 : PayoutState) (s1 : PayoutState) (s2 : PayoutState)
+    kind: "replay-vulnerability"
+    severity: "critical"
+    ?- decide (s2.refunded > s1.refunded)
+
+private def legitimatePayoutGoal : WorkflowGoal PayoutState :=
+  workflow_goal "legitimate-payout-completes" (s : PayoutState)
+    description: "a legitimate within-limit withdrawal succeeds without threats"
+    ?- decide (s.withdrawn ≥ 70 && s.withdrawn ≤ s.txLimit)
+
+private def payoutSeedTraces : List (AttackTrace PayoutState PayoutAction) :=
+  [ { initial := payoutInitState, steps := [] } ]
+
+private def encodeSplitWitness (w : Oracle.SplitBypassWitness PayoutState PayoutAction) : Json :=
+  Json.mkObj
+    [ ("baseWithdrawn", Lean.toJson w.baseState.withdrawn),
+      ("finalWithdrawn", Lean.toJson w.splitFinalState.withdrawn),
+      ("splitSteps", Lean.toJson w.splitSteps.length) ]
+
+private def encodeArbitrageWitness (w : Oracle.SequenceArbitrageWitness PayoutState PayoutAction) : Json :=
+  Json.mkObj
+    [ ("branchARefunded", Lean.toJson w.finalA.refunded),
+      ("branchBRefunded", Lean.toJson w.finalB.refunded) ]
+
+private def buggySplitProbe : Strengthening.DesignChallengeProbe :=
+  Strengthening.DesignChallengeProbe.ofSplitBypass "payout-split-smurfing"
+    dailyCapSplitLaw "buggy-payout" payoutIsInit buggyPayoutStep
+    payoutSeedTraces [(.withdraw 150, [.withdraw 80, .withdraw 70])] encodeSplitWitness
+
+private def fixedSplitProbe : Strengthening.DesignChallengeProbe :=
+  Strengthening.DesignChallengeProbe.ofSplitBypass "payout-split-smurfing"
+    dailyCapSplitLaw "fixed-payout" payoutIsInit fixedPayoutStep
+    payoutSeedTraces [(.withdraw 150, [.withdraw 80, .withdraw 70])] encodeSplitWitness
+
+private def buggyReplayProbe : Strengthening.DesignChallengeProbe :=
+  Strengthening.DesignChallengeProbe.ofSequenceArbitrage "payout-refund-replay"
+    refundReplayLaw "buggy-payout" payoutIsInit buggyPayoutStep
+    payoutSeedTraces (Oracle.commutationAndReplayPairs [.refund 25, .withdraw 70]) encodeArbitrageWitness
+
+private def fixedReplayProbe : Strengthening.DesignChallengeProbe :=
+  Strengthening.DesignChallengeProbe.ofSequenceArbitrage "payout-refund-replay"
+    refundReplayLaw "fixed-payout" payoutIsInit fixedPayoutStep
+    payoutSeedTraces (Oracle.commutationAndReplayPairs [.refund 25, .withdraw 70]) encodeArbitrageWitness
+
+private def overConstrainedLivenessProbe : Strengthening.DesignChallengeProbe :=
+  Strengthening.DesignChallengeProbe.ofWorkflowLiveness "payout-liveness"
+    payoutSpec "over-constrained-payout" payoutIsInit overConstrainedPayoutStep
+    [payoutInitState] legitimatePayoutGoal
+
+private def fixedLivenessProbe : Strengthening.DesignChallengeProbe :=
+  Strengthening.DesignChallengeProbe.ofWorkflowLiveness "payout-liveness"
+    payoutSpec "fixed-payout" payoutIsInit fixedPayoutStep
+    [payoutInitState] legitimatePayoutGoal
+
+-- 1. Split-order smurfing caught on buggy per-step design; survives on fixed cumulative design.
+#guard match buggySplitProbe.run {} with | .refuted "split-order-bypass" _ _ => true | _ => false
+#guard match fixedSplitProbe.run {} with | .survived _ (_ :: _) => true | _ => false
+
+-- 2. Double-refund replay caught on buggy design; survives on idempotent fixed design.
+#guard match buggyReplayProbe.run {} with | .refuted "replay-vulnerability" _ _ => true | _ => false
+#guard match fixedReplayProbe.run {} with | .survived _ (_ :: _) => true | _ => false
+
+-- 3. Over-constrained AI "fake-safe" patch rejected by mandatory workflow liveness; fixed design passes.
+#guard match overConstrainedLivenessProbe.run {} with | .livenessBroken "legitimate-payout-completes" _ _ => true | _ => false
+#guard match fixedLivenessProbe.run {} with | .survived _ (_ :: _) => true | _ => false
+
+-- 4. Kernel disproof theorems (0 sorryAx, 0 native_decide).
+theorem buggy_payout_split_smurfing_disproved :
+    ∃ w : Oracle.SplitBypassWitness PayoutState PayoutAction,
+      Oracle.verifySplitBypass dailyCapSplitLaw
+        (CheckedSystem.ofForwardStep "buggy-payout" payoutIsInit buggyPayoutStep)
+        (Oracle.forwardActionBlocked buggyPayoutStep) w = true :=
+  Strengthening.DesignChallengeProbe.ofSplitBypass_refuted_disproves
+    "payout-split-smurfing" dailyCapSplitLaw "buggy-payout" payoutIsInit buggyPayoutStep
+    payoutSeedTraces [(.withdraw 150, [.withdraw 80, .withdraw 70])] encodeSplitWitness {} _ _ _ rfl
+
+theorem buggy_payout_refund_replay_disproved :
+    ∃ w : Oracle.SequenceArbitrageWitness PayoutState PayoutAction,
+      Oracle.verifySequenceArbitrage refundReplayLaw
+        (CheckedSystem.ofForwardStep "buggy-payout" payoutIsInit buggyPayoutStep) w = true :=
+  Strengthening.DesignChallengeProbe.ofSequenceArbitrage_refuted_disproves
+    "payout-refund-replay" refundReplayLaw "buggy-payout" payoutIsInit buggyPayoutStep
+    payoutSeedTraces (Oracle.commutationAndReplayPairs [.refund 25, .withdraw 70]) encodeArbitrageWitness {} _ _ _ rfl
+
+theorem fixed_payout_liveness_certified :
+    ∃ s, Reachable payoutIsInit (fun s a s' => (a, s') ∈ fixedPayoutStep s) s ∧
+      payoutSpec.anyThreatActive s = false ∧ legitimatePayoutGoal.isReached s = true :=
+  Strengthening.DesignChallengeProbe.ofWorkflowLiveness_survived_certifies
+    "payout-liveness" payoutSpec "fixed-payout" payoutIsInit fixedPayoutStep
+    [payoutInitState] legitimatePayoutGoal {} _ _ rfl
+
+-- 5. Dynamic JSON-POO scheduling via `"prototypes+": ["design-challenge"]`.
+private def mkPayoutTarget (name : String) (probes : List Strengthening.DesignChallengeProbe) : Target :=
+  { name := name
+    positiveWitnesses := [("within-limit-withdrawal", true)]
+    backwardProbes := [BackwardProbe.ofOptionSearch "clean-backward" (fun _ _ => none)]
+    mutants := [{ name := "cap-omitted-mutant", mandatory := true, killed := true }]
+    designChallenges := probes }
+
+private def designChallengeOverlay : Json :=
+  Json.mkObj
+    [ ("pipelineName", .str "ai-business-design-challenge"),
+      ("prototypes+", .arr #[.str "design-challenge"]) ]
+
+#guard match runJsonPrototypeChain defaultPipeline
+    (mkPayoutTarget "buggy-payout" [buggySplitProbe, buggyReplayProbe])
+    [designChallengeOverlay] with
+  | .ok rep => !rep.overallPassed
+  | .error _ => false
+
+#guard match runJsonPrototypeChain defaultPipeline
+    (mkPayoutTarget "fixed-payout" [fixedSplitProbe, fixedReplayProbe, fixedLivenessProbe])
+    [designChallengeOverlay] with
+  | .ok rep => rep.overallPassed && rep.results.any fun s => s.name == "design-challenge"
+  | .error _ => false
+
+/-! ## 6. Kernel Axiom Audit (`0 sorryAx`, `0 Lean.ofReduceBool`) -/
 
 #print axioms LeanPoo.Challenge.Strengthening.applyThreat_preserves_attack
 #print axioms LeanPoo.Challenge.Strengthening.verify_strict_progress
@@ -276,8 +484,20 @@ theorem tlc_itf_replay_disproves_freeze_mutant :
 #print axioms LeanPoo.Challenge.Oracle.fromBackwardSearch_sound
 #print axioms LeanPoo.Challenge.Oracle.fromBackwardSearch_depth_zero_complete
 #print axioms LeanPoo.Challenge.Oracle.verifyItf_disproves_safety
+#print axioms LeanPoo.Challenge.Oracle.verifySplitBypass_disproves_splitSafety
+#print axioms LeanPoo.Challenge.Oracle.searchSplitBypass_sound
+#print axioms LeanPoo.Challenge.Oracle.verifySequenceArbitrage_disproves_equivalence
+#print axioms LeanPoo.Challenge.Oracle.searchSequenceArbitrage_sound
+#print axioms LeanPoo.Challenge.Oracle.verifyWorkflowWitness_certifies_reachability
+#print axioms LeanPoo.Challenge.Oracle.searchWorkflowWitness_sound
+#print axioms LeanPoo.Challenge.Strengthening.DesignChallengeProbe.ofSplitBypass_refuted_disproves
+#print axioms LeanPoo.Challenge.Strengthening.DesignChallengeProbe.ofSequenceArbitrage_refuted_disproves
+#print axioms LeanPoo.Challenge.Strengthening.DesignChallengeProbe.ofWorkflowLiveness_survived_certifies
 #print axioms strengthened_spec_disproves_freeze_mutant
 #print axioms hybrid_backward_oracle_refutes_freeze_mutant
 #print axioms tlc_itf_replay_disproves_freeze_mutant
+#print axioms buggy_payout_split_smurfing_disproved
+#print axioms buggy_payout_refund_replay_disproved
+#print axioms fixed_payout_liveness_certified
 
 end Tests.ChallengeStrengthening

@@ -27,6 +27,7 @@
 
 import LeanPoo.Challenge.Contract
 import LeanPoo.Challenge.SurfaceModel
+import LeanPoo.Challenge.Strengthening
 import LeanPoo.Business.Projection
 import LeanPoo.Verification.ConformanceModel
 
@@ -181,6 +182,7 @@ structure Target where
   surfaceProbes : List SurfaceCoverageProbe := []
   crossTableProbes : List CrossTableProbe := []
   matrixProbes : List MatrixParityProbe := []
+  designChallenges : List Strengthening.DesignChallengeProbe := []
   metadata : Json := Json.mkObj []
 
 /-! ## 2. Refutation & Self-Challenge Evaluators -/
@@ -281,6 +283,13 @@ def evalDifferentialProbe (_b : Budget) (target : Target) : Verdict :=
           go rest
     go target.differentialProbes
 
+/-- `design-challenge` evaluator: runs AI-amplified business-logic design
+challenges (split-order bypass, sequence/replay arbitrage, and mandatory
+workflow liveness) and emits structured remediation hints or next-frontier AI
+escalation obligations. -/
+def evalDesignChallenge (b : Budget) (target : Target) : Verdict :=
+  Strengthening.evalDesignChallengeProbes target.name b target.designChallenges
+
 /-! ## 3. Named Refutation Stages & Open Composable POO Prototypes -/
 
 def nonVacuityStage : Stage Target :=
@@ -298,6 +307,9 @@ def relationalRefuteStage : Stage Target :=
 def differentialProbeStage : Stage Target :=
   { name := "differential-probe", category := "differential-oracle", sealed := false, run := evalDifferentialProbe }
 
+def designChallengeStage : Stage Target :=
+  { name := "design-challenge", category := "business-design-challenge", sealed := false, run := evalDesignChallenge }
+
 /-- Non-vacuity proof-self-challenge prototype (`sealed`). -/
 def nonVacuity : Mixin Target := addStage nonVacuityStage
 
@@ -312,6 +324,10 @@ def relational : Mixin Target := addStage relationalRefuteStage
 
 /-- Differential / metamorphic divergence challenge prototype. -/
 def differential : Mixin Target := addStage differentialProbeStage
+
+/-- AI-amplified business-logic design-challenge prototype (split bypass,
+sequence/replay arbitrage, and mandatory workflow liveness). -/
+def designChallenge : Mixin Target := addStage designChallengeStage
 
 /-! ## 4. Kernel-Proved Refutation & Anti-Translator Theorems -/
 
@@ -457,5 +473,12 @@ theorem differentialStage_rejects_empty_probes
     (hEmpty : target.differentialProbes = []) :
     (differentialProbeStage.run b target).isPassed = false := by
   simp [differentialProbeStage, evalDifferentialProbe, hEmpty, Verdict.isPassed]
+
+theorem designChallengeStage_rejects_empty_probes
+    (b : Budget) (target : Target)
+    (hEmpty : target.designChallenges = []) :
+    (designChallengeStage.run b target).isPassed = false := by
+  simp [designChallengeStage, evalDesignChallenge, hEmpty,
+    Strengthening.evalDesignChallengeProbes_rejects_empty]
 
 end LeanPoo.Challenge

@@ -159,6 +159,33 @@ structure EconomicLaw (Input : Type) where
   witnesses : List Input
   holds : Input → Bool
 
+/-- Mandatory business workflow liveness goal: a legitimate business outcome
+that MUST remain constructively reachable without triggering any threat.
+Defeats AI over-constraining ("safe only because real workflows are deadlocked"). -/
+structure WorkflowGoal (State : Type) where
+  name : String
+  isReached : State → Bool
+  description : String := ""
+
+/-- Anti-structuring / split-order bypass law: detects when an atomic effect
+`big` is blocked at a reachable state `s`, yet a multi-step split sequence from
+`s` reaches `s'` satisfying `isBypass s s' big = true` (e.g. splitting a capped
+transfer, fee-tier threshold, or dual-control approval into smaller steps). -/
+structure SplitBypassLaw (State Effect : Type) where
+  name : String
+  isBypass : State → State → Effect → Bool
+  severity : String := "critical"
+
+/-- 2-sequence order-dependence / commutativity-arbitrage / replay law:
+detects when two valid action sequences launched from the same reachable state
+`s0` reach `s1` and `s2` with `isArbitrage s0 s1 s2 = true` (e.g. `[a, b]` vs
+`[b, a]` privilege/value divergence, or `[a]` vs `[a, a]` replay amplification). -/
+structure SequenceArbitrageLaw (State Effect : Type) where
+  name : String
+  isArbitrage : State → State → State → Bool
+  kind : String := "order-arbitrage"
+  severity : String := "critical"
+
 /-! ## 2. First-Class `BusinessSpec` Prototype & Mixin Type -/
 
 /-- Conjunction of every `SealedGuard` registered on a `BusinessSpec`. -/

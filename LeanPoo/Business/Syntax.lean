@@ -135,6 +135,80 @@ macro_rules
           witnesses := $ws
           holds := fun ($x : $In) => $prop : EconomicLaw $In })
 
+/-! ## 3b. Declarative Business-Logic Design-Challenge Laws -/
+
+/-- Declarative mandatory business workflow liveness goal (`WorkflowGoal`):
+```lean
+workflow_goal "dual-control-settlement" (s : VaultState)
+  description: "legitimate dual-signed transfer completes"
+  ?- (s.settled > 0)
+``` -/
+scoped syntax "workflow_goal " term:max " (" ident " : " term ")"
+    (" description: " term:max)? " ?- " term : term
+
+macro_rules
+  | `(workflow_goal $name ($s : $S) description: $desc ?- $cond) =>
+      `({ name := $name
+          isReached := fun ($s : $S) => $cond
+          description := $desc : WorkflowGoal $S })
+  | `(workflow_goal $name ($s : $S) ?- $cond) =>
+      `({ name := $name
+          isReached := fun ($s : $S) => $cond
+          description := "" : WorkflowGoal $S })
+
+/-- Declarative split-order / smurfing / sub-additivity bypass law
+(`SplitBypassLaw`):
+```lean
+split_law "daily-cap-smurfing" (s0 : VaultState) (s1 : VaultState) (big : VaultAction)
+  severity: "critical"
+  ?- (s1.withdrawn - s0.withdrawn > s0.txLimit)
+``` -/
+scoped syntax "split_law " term:max " (" ident " : " term ")" " (" ident " : " term ")"
+    " (" ident " : " term ")" (" severity: " term:max)? " ?- " term : term
+
+macro_rules
+  | `(split_law $name ($s0 : $S) ($s1 : $_S1) ($big : $E) severity: $sev ?- $cond) =>
+      `({ name := $name
+          isBypass := fun ($s0 : $S) ($s1 : $S) ($big : $E) => $cond
+          severity := $sev : SplitBypassLaw $S $E })
+  | `(split_law $name ($s0 : $S) ($s1 : $_S1) ($big : $E) ?- $cond) =>
+      `({ name := $name
+          isBypass := fun ($s0 : $S) ($s1 : $S) ($big : $E) => $cond
+          severity := "critical" : SplitBypassLaw $S $E })
+
+/-- Declarative 2-sequence order-dependence / replay arbitrage law
+(`SequenceArbitrageLaw`):
+```lean
+arbitrage_law "refund-replay-double-credit" (s0 : OrderState) (s1 : OrderState) (s2 : OrderState)
+  kind: "replay-vulnerability"
+  severity: "critical"
+  ?- (s2.refunded > s1.refunded)
+``` -/
+scoped syntax "arbitrage_law " term:max " (" ident " : " term ")" " (" ident " : " term ")"
+    " (" ident " : " term ")" (" kind: " term:max)? (" severity: " term:max)? " ?- " term : term
+
+macro_rules
+  | `(arbitrage_law $name ($s0 : $S) ($s1 : $_S1) ($s2 : $_S2) kind: $k severity: $sev ?- $cond) =>
+      `({ name := $name
+          isArbitrage := fun ($s0 : $S) ($s1 : $S) ($s2 : $S) => $cond
+          kind := $k
+          severity := $sev : SequenceArbitrageLaw $S _ })
+  | `(arbitrage_law $name ($s0 : $S) ($s1 : $_S1) ($s2 : $_S2) kind: $k ?- $cond) =>
+      `({ name := $name
+          isArbitrage := fun ($s0 : $S) ($s1 : $S) ($s2 : $S) => $cond
+          kind := $k
+          severity := "critical" : SequenceArbitrageLaw $S _ })
+  | `(arbitrage_law $name ($s0 : $S) ($s1 : $_S1) ($s2 : $_S2) severity: $sev ?- $cond) =>
+      `({ name := $name
+          isArbitrage := fun ($s0 : $S) ($s1 : $S) ($s2 : $S) => $cond
+          kind := "order-arbitrage"
+          severity := $sev : SequenceArbitrageLaw $S _ })
+  | `(arbitrage_law $name ($s0 : $S) ($s1 : $_S1) ($s2 : $_S2) ?- $cond) =>
+      `({ name := $name
+          isArbitrage := fun ($s0 : $S) ($s1 : $S) ($s2 : $S) => $cond
+          kind := "order-arbitrage"
+          severity := "critical" : SequenceArbitrageLaw $S _ })
+
 /-! ## 4. Composable POO Mixin Refinement Block (`business_refine`) -/
 
 /-- Scoped syntax category for individual clauses in a `business_refine` block. -/

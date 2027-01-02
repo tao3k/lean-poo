@@ -25,7 +25,7 @@
      the Lean 4 kernel.
 -/
 
-import LeanPoo.Challenge.Synthesis
+import LeanPoo.Challenge.Oracle
 import LeanPoo.Business.Combinators
 
 namespace LeanPoo.Challenge.Strengthening
@@ -386,5 +386,229 @@ theorem runLoop_sound {S A : Type}
     (∀ m ∈ mutants, ¬ (∀ s, Reachable m.isInit m.stepRel s → cert.finalSpec.anyThreatActive s = false)) :=
   runLoopAux_sound baseSpec safeSys posTrace mutants propose
     maxRounds 0 baseSpec [] initialAttacks [] cert (fun _ h => h) hStr
+
+/-! ## 4. AI-Amplified Business-Logic Design-Challenge Probes & Frontier Escalation -/
+
+set_option genSizeOf false in
+set_option genInjectivity false in
+/-- Outcome of executing one business-logic design-challenge probe against a
+candidate system or specification:
+- `refuted`: caught a concrete business-logic flaw (split bypass, order
+  arbitrage, replay double-credit, etc.) with a kernel-verified witness and
+  structured AI remediation hint;
+- `livenessBroken`: caught an over-constrained ("fake-safe") design where a
+  mandatory legitimate business workflow became unreachable;
+- `survived`: current bounded/finite challenge did not refute the design; emits
+  structured `nextFrontier` obligations pushing the AI agent to escalate depth,
+  boundaries, or multi-step compositions rather than stopping prematurely. -/
+inductive DesignChallengeOutcome where
+  | refuted (loopholeClass : String) (witness : Json) (aiHint : String)
+  | livenessBroken (goalName : String) (reason : String) (aiHint : String)
+  | survived (checkedCases : Nat) (nextFrontier : List String)
+
+/-- Domain-agnostic, composable business-logic design-challenge probe evaluated
+at the pipeline's late-bound `Budget`. -/
+structure DesignChallengeProbe where
+  name : String
+  loopholeClass : String
+  run : Budget → DesignChallengeOutcome
+
+/-- Construct a kernel-backed split-order / structuring bypass challenge probe
+powered directly by `Oracle.searchSplitBypass`. -/
+def DesignChallengeProbe.ofSplitBypass {S A : Type} [DecidableEq S] [DecidableEq A]
+    (label : String)
+    (law : SplitBypassLaw S A)
+    (sysName : String)
+    (isInit : S → Bool) (stepFn : S → List (A × S))
+    (seedTraces : List (AttackTrace S A))
+    (candidateSplits : List (A × List A))
+    (encodeWitness : Oracle.SplitBypassWitness S A → Json) : DesignChallengeProbe :=
+  { name := label
+    loopholeClass := "split-order-bypass"
+    run := fun b =>
+      match Oracle.searchSplitBypass law sysName isInit stepFn seedTraces candidateSplits with
+      | some w =>
+          .refuted "split-order-bypass"
+            (Json.mkObj
+              [ ("law", .str law.name),
+                ("severity", .str law.severity),
+                ("splitLength", Lean.toJson w.splitSteps.length),
+                ("witness", encodeWitness w) ])
+            s!"Design flaw refuted: '{law.name}' bypassed by splitting into {w.splitSteps.length} admitted step(s); enforce aggregate/cumulative window guard instead of per-step check."
+      | none =>
+          .survived (seedTraces.length * candidateSplits.length)
+            [ s!"escalate:{label}:probe-3-way-splits-near-threshold",
+              s!"escalate:{label}:increase-seed-depth-to-{b.maxDepth + 2}" ] }
+
+/-- Construct a kernel-backed 2-sequence order-dependence / replay arbitrage
+challenge probe powered directly by `Oracle.searchSequenceArbitrage`. -/
+def DesignChallengeProbe.ofSequenceArbitrage {S A : Type} [DecidableEq S] [DecidableEq A]
+    (label : String)
+    (law : SequenceArbitrageLaw S A)
+    (sysName : String)
+    (isInit : S → Bool) (stepFn : S → List (A × S))
+    (seedTraces : List (AttackTrace S A))
+    (candidatePairs : List (List A × List A))
+    (encodeWitness : Oracle.SequenceArbitrageWitness S A → Json) : DesignChallengeProbe :=
+  { name := label
+    loopholeClass := law.kind
+    run := fun b =>
+      match Oracle.searchSequenceArbitrage law sysName isInit stepFn seedTraces candidatePairs with
+      | some w =>
+          .refuted law.kind
+            (Json.mkObj
+              [ ("law", .str law.name),
+                ("kind", .str law.kind),
+                ("severity", .str law.severity),
+                ("branchALength", Lean.toJson w.branchA.length),
+                ("branchBLength", Lean.toJson w.branchB.length),
+                ("witness", encodeWitness w) ])
+            s!"Design flaw refuted: '{law.name}' ({law.kind}) diverged between branchA ({w.branchA.length} step(s)) and branchB ({w.branchB.length} step(s)); add idempotency/order-serialization guard."
+      | none =>
+          .survived (seedTraces.length * candidatePairs.length)
+            [ s!"escalate:{label}:probe-interleaved-3-step-sequences",
+              s!"escalate:{label}:increase-seed-depth-to-{b.maxDepth + 2}" ] }
+
+/-- Construct a kernel-backed mandatory business-workflow liveness probe powered
+directly by `Oracle.searchWorkflowWitness`. Fails closed if the required
+business workflow cannot reach its goal cleanly within `b.maxDepth`, catching
+AI over-constraining ("safe only because real business flows are broken"). -/
+def DesignChallengeProbe.ofWorkflowLiveness {S A : Type} [DecidableEq S] [DecidableEq A]
+    (label : String)
+    (spec : BusinessSpec S A)
+    (sysName : String)
+    (isInit : S → Bool) (stepFn : S → List (A × S))
+    (initStates : List S)
+    (goal : WorkflowGoal S) : DesignChallengeProbe :=
+  { name := label
+    loopholeClass := "workflow-liveness"
+    run := fun b =>
+      match Oracle.searchWorkflowWitness spec sysName isInit stepFn initStates goal b.maxDepth with
+      | some tr =>
+          .survived (tr.length + 1)
+            [ s!"workflow-verified:{goal.name}:depth-{tr.length}:challenge-adversarial-interleavings" ]
+      | none =>
+          .livenessBroken goal.name
+            s!"mandatory workflow '{goal.name}' unreachable without threats within depth {b.maxDepth}"
+            s!"Possible over-constraining: relax guard or verify preconditions for '{goal.name}' ({goal.description}), or increase maxDepth above {b.maxDepth}." }
+
+/-- **Kernel Soundness (Split-Bypass Probe)**: whenever
+`DesignChallengeProbe.ofSplitBypass` reports `.refuted`, the underlying
+`SplitBypassLaw` is constructively disproved inside the Lean 4 kernel. -/
+theorem DesignChallengeProbe.ofSplitBypass_refuted_disproves {S A : Type} [DecidableEq S] [DecidableEq A]
+    (label : String) (law : SplitBypassLaw S A) (sysName : String)
+    (isInit : S → Bool) (stepFn : S → List (A × S))
+    (seedTraces : List (AttackTrace S A)) (candidateSplits : List (A × List A))
+    (encodeWitness : Oracle.SplitBypassWitness S A → Json) (b : Budget)
+    (cls : String) (wit : Json) (hint : String)
+    (hRef : (DesignChallengeProbe.ofSplitBypass label law sysName isInit stepFn
+      seedTraces candidateSplits encodeWitness).run b = .refuted cls wit hint) :
+    ∃ w : Oracle.SplitBypassWitness S A,
+      Oracle.verifySplitBypass law (CheckedSystem.ofForwardStep sysName isInit stepFn)
+        (Oracle.forwardActionBlocked stepFn) w = true := by
+  unfold DesignChallengeProbe.ofSplitBypass at hRef
+  dsimp only at hRef
+  cases hSearch : Oracle.searchSplitBypass law sysName isInit stepFn seedTraces candidateSplits with
+  | none => rw [hSearch] at hRef; cases hRef
+  | some w =>
+      exact ⟨w, Oracle.searchSplitBypass_sound law sysName isInit stepFn seedTraces candidateSplits w hSearch⟩
+
+/-- **Kernel Soundness (Sequence-Arbitrage Probe)**: whenever
+`DesignChallengeProbe.ofSequenceArbitrage` reports `.refuted`, the underlying
+`SequenceArbitrageLaw` is constructively disproved inside the Lean 4 kernel. -/
+theorem DesignChallengeProbe.ofSequenceArbitrage_refuted_disproves {S A : Type} [DecidableEq S] [DecidableEq A]
+    (label : String) (law : SequenceArbitrageLaw S A) (sysName : String)
+    (isInit : S → Bool) (stepFn : S → List (A × S))
+    (seedTraces : List (AttackTrace S A)) (candidatePairs : List (List A × List A))
+    (encodeWitness : Oracle.SequenceArbitrageWitness S A → Json) (b : Budget)
+    (cls : String) (wit : Json) (hint : String)
+    (hRef : (DesignChallengeProbe.ofSequenceArbitrage label law sysName isInit stepFn
+      seedTraces candidatePairs encodeWitness).run b = .refuted cls wit hint) :
+    ∃ w : Oracle.SequenceArbitrageWitness S A,
+      Oracle.verifySequenceArbitrage law (CheckedSystem.ofForwardStep sysName isInit stepFn) w = true := by
+  unfold DesignChallengeProbe.ofSequenceArbitrage at hRef
+  dsimp only at hRef
+  cases hSearch : Oracle.searchSequenceArbitrage law sysName isInit stepFn seedTraces candidatePairs with
+  | none => rw [hSearch] at hRef; cases hRef
+  | some w =>
+      exact ⟨w, Oracle.searchSequenceArbitrage_sound law sysName isInit stepFn seedTraces candidatePairs w hSearch⟩
+
+/-- **Kernel Soundness (Workflow-Liveness Probe)**: whenever
+`DesignChallengeProbe.ofWorkflowLiveness` reports `.survived`, the mandatory
+`WorkflowGoal` is constructively proved reachable without threats inside the
+Lean 4 kernel. -/
+theorem DesignChallengeProbe.ofWorkflowLiveness_survived_certifies {S A : Type} [DecidableEq S] [DecidableEq A]
+    (label : String) (spec : BusinessSpec S A) (sysName : String)
+    (isInit : S → Bool) (stepFn : S → List (A × S))
+    (initStates : List S) (goal : WorkflowGoal S) (b : Budget)
+    (casesChecked : Nat) (frontier : List String)
+    (hOk : (DesignChallengeProbe.ofWorkflowLiveness label spec sysName isInit stepFn
+      initStates goal).run b = .survived casesChecked frontier) :
+    ∃ s, Reachable isInit (fun s a s' => (a, s') ∈ stepFn s) s ∧
+      spec.anyThreatActive s = false ∧ goal.isReached s = true := by
+  unfold DesignChallengeProbe.ofWorkflowLiveness at hOk
+  dsimp only at hOk
+  cases hSearch : Oracle.searchWorkflowWitness spec sysName isInit stepFn initStates goal b.maxDepth with
+  | none => rw [hSearch] at hOk; cases hOk
+  | some tr =>
+      exact Oracle.verifyWorkflowWitness_certifies_reachability spec
+        (CheckedSystem.ofForwardStep sysName isInit stepFn) goal tr
+        (Oracle.searchWorkflowWitness_sound spec sysName isInit stepFn initStates goal b.maxDepth tr hSearch)
+
+/-- Evaluate a list of `DesignChallengeProbe`s against `b`, failing closed on
+empty probe lists, concrete business-logic design refutations, and broken
+mandatory workflow liveness, while emitting structured AI escalation frontier
+obligations when current probes survive. -/
+def evalDesignChallengeProbes (targetName : String) (b : Budget)
+    (probes : List DesignChallengeProbe) : Verdict :=
+  if probes.isEmpty then
+    .vacuous s!"target '{targetName}' declares zero business-logic design-challenge probes"
+  else
+    let rec go : List DesignChallengeProbe → Nat → List String → Verdict
+      | [], totalCases, frontier =>
+          .passed (Json.mkObj
+            [ ("probesChecked", Lean.toJson probes.length),
+              ("totalCasesChecked", Lean.toJson totalCases),
+              ("recommendedNextDepth", Lean.toJson (b.maxDepth + 2)),
+              ("aiEscalationFrontier", .arr (frontier.map Json.str).toArray) ])
+      | p :: rest, totalCases, frontier =>
+          match p.run b with
+          | .refuted cls wit hint =>
+              .refuted p.name (Json.mkObj
+                [ ("loopholeClass", .str cls),
+                  ("witness", wit),
+                  ("aiRemediationHint", .str hint) ])
+          | .livenessBroken goalName reason hint =>
+              .rejected "workflow-liveness-broken"
+                s!"design probe '{p.name}': {reason}"
+                (Json.mkObj
+                  [ ("probe", .str p.name),
+                    ("goalName", .str goalName),
+                    ("reason", .str reason),
+                    ("aiRemediationHint", .str hint) ])
+          | .survived n nextF =>
+              go rest (totalCases + n) (frontier ++ nextF)
+    go probes 0 []
+
+theorem evalDesignChallengeProbes_rejects_empty (targetName : String) (b : Budget) :
+    (evalDesignChallengeProbes targetName b []).isPassed = false := rfl
+
+theorem evalDesignChallengeProbes_catches_refuted
+    (targetName : String) (b : Budget)
+    (p : DesignChallengeProbe) (rest : List DesignChallengeProbe)
+    (cls : String) (wit : Json) (hint : String)
+    (hHit : p.run b = .refuted cls wit hint) :
+    (evalDesignChallengeProbes targetName b (p :: rest)).isPassed = false := by
+  unfold evalDesignChallengeProbes
+  simp [evalDesignChallengeProbes.go, hHit, Verdict.isPassed]
+
+theorem evalDesignChallengeProbes_catches_broken_liveness
+    (targetName : String) (b : Budget)
+    (p : DesignChallengeProbe) (rest : List DesignChallengeProbe)
+    (goalName reason hint : String)
+    (hHit : p.run b = .livenessBroken goalName reason hint) :
+    (evalDesignChallengeProbes targetName b (p :: rest)).isPassed = false := by
+  unfold evalDesignChallengeProbes
+  simp [evalDesignChallengeProbes.go, hHit, Verdict.isPassed]
 
 end LeanPoo.Challenge.Strengthening
